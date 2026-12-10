@@ -25,7 +25,8 @@ switch ($Core) {
     $options = @('-DLIBRETRO=ON', '-DUSE_FFMPEG=OFF', '-DUSE_DISCORD=OFF', '-DUSE_MINIUPNPC=OFF', '-DUSE_SYSTEM_LIBPNG=OFF',
       '-DUSE_CCACHE=OFF', '-DHEADLESS=OFF', '-DUNITTEST=OFF')
     # draw_text_uwp.cpp is built on every Windows build and uses Microsoft::WRL without including it.
-    $cxxflags = '/FIwrl/client.h'
+    # windows.h (through WRL) would define min and max as macros, which glslang's std::max can't take.
+    $cxxflags = '/DNOMINMAX /FIwrl/client.h'
     $target = 'ppsspp_libretro'; $patches = @('ppsspp-0002-*'); $license = 'LICENSE.TXT'
   }
   'dolphin' {
@@ -53,7 +54,9 @@ switch ($Core) {
   'play' {
     $repo = 'jpd002/Play-'; $rev = '1f27232772e484bfb79364b751b84f41f4c87481'; $modules = @('*')
     # PC: Play!'s x86-64 code generator (iPhone: the interpreter Tools/play-interp adds).
-    $options = @('-DBUILD_PLAY=OFF', '-DBUILD_TESTS=OFF', '-DBUILD_LIBRETRO_CORE=ON', '-DENABLE_AMAZON_S3=OFF')
+    # The runner's OpenSSL is a prebuilt binary; Play! finds it on its own, so it is hidden (cores are built from source).
+    $options = @('-DBUILD_PLAY=OFF', '-DBUILD_TESTS=OFF', '-DBUILD_LIBRETRO_CORE=ON', '-DENABLE_AMAZON_S3=OFF',
+      '-DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON')
     $target = 'play_libretro'; $patches = @(); $license = 'License.txt'
     # Its Framework tests a Windows SDK macro that current SDKs no longer define.
     $cxxflags = "/FI$root/cores/msvc/play-compat.h"; $cflags = $cxxflags
