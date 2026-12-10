@@ -72,6 +72,9 @@ switch ($Core) {
     # A header that uses std::string without including it; newer MSVC headers no longer bring it in.
     $cxxflags = "/FI$root/cores/msvc/std-compat.h"
     $target = 'azahar_libretro'; $patches = @('azahar-0003-*', 'azahar-0004-*', 'azahar-0006-*'); $license = 'license.txt'
+    # Upstream makes some warnings errors (/we4189...); the libretro build leaves variables unused that the desktop
+    # build uses, so they stay warnings here.
+    $prepare = { (Get-Content "$src/src/CMakeLists.txt") -replace '/we(\d{4})', '/w1$1' | Set-Content "$src/src/CMakeLists.txt" }
   }
   default { throw "Unknown core $Core (ppsspp, dolphin, play, azahar)" }
 }
@@ -97,6 +100,8 @@ foreach ($pattern in $patches) {
     }
   }
 }
+
+if ($prepare) { & $prepare }
 
 # Extra flags go through the environment, so CMake keeps its own defaults (/EHsc /GR...).
 if ($cxxflags) { $env:CXXFLAGS = $cxxflags }
