@@ -8,13 +8,17 @@ using Kestrel.Models;
 namespace Kestrel.Emulation;
 
 /// Which libretro core plays each console in this build. The same cores, at the same upstream revisions, as the
-/// iOS app (LibretroCore.Kind.forSystem): Mesen for the NES and Mesen-S for the Super NES.
+/// iOS app (LibretroCore.Kind.forSystem): Mesen for the NES, Mesen-S for the Super NES, and mGBA for the Game Boy,
+/// Game Boy Color and Game Boy Advance.
 public static class CoreCatalog
 {
     private static readonly Dictionary<GameSystem, string> Cores = new()
     {
         [GameSystem.nes] = "mesen_libretro",
         [GameSystem.snes] = "mesens_libretro",
+        [GameSystem.gb] = "mgba_libretro",
+        [GameSystem.gbc] = "mgba_libretro",
+        [GameSystem.gba] = "mgba_libretro",
     };
 
     public static string? CoreName(GameSystem system) => Cores.GetValueOrDefault(system);

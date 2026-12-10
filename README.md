@@ -18,7 +18,8 @@ pages, pause card and quick menu, the same colours and the same button timings.
   connects or disconnects, or you can pick one in Settings.
 - **Game page** with Play, and **full-screen play** with a pause card: Resume, Restart, Exit game, Save state,
   Load state. Open the pause card with Escape, the Guide button, or by holding Menu (Start).
-- **NES** (Mesen) and **Super NES** (Mesen-S): picture, sound, controllers (XInput, DualShock and DualSense,
+- **NES** (Mesen), **Super NES** (Mesen-S), and **Game Boy, Game Boy Color and Game Boy Advance** (mGBA):
+  picture, sound, controllers (XInput, DualShock and DualSense,
   Switch Pro, and others through SDL), battery saves and save states.
 - **Cloud Sync, read-only**: it finds the iPhone app's iCloud folder in iCloud Drive by itself (with iCloud for
   Windows), or you point it at the folder your iPhone syncs to with OneDrive, Dropbox or Google Drive, and it lists
@@ -41,17 +42,18 @@ anywhere and run `KestrelLab.exe`. Windows 10 or 11, 64-bit. Nothing else needs 
 
 - The app: `dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -o out/KestrelLab`
   (.NET 9 SDK).
-- The cores: `bash cores/build-core.sh mesen` (and `mesens`) in MSYS2's MINGW64 shell. Each is built from its
+- The cores: `bash cores/build-core.sh mesen` (and `mesens`, `mgba`) in MSYS2's MINGW64 shell (mGBA also needs
+  the `mingw-w64-x86_64-cmake` and `mingw-w64-x86_64-ninja` packages). Each is built from its
   upstream source at the revision the iPhone app pins, with the iPhone app's patches (cores/patches). Put the DLLs
   in `out/KestrelLab/cores`.
 - CI (`.github/workflows/build.yml`) does both on `windows-latest`, runs each core headless through the app's
-  libretro host (`KestrelLab.exe --selftest`) on two tiny test programs it writes itself, and uploads the app.
+  libretro host (`KestrelLab.exe --selftest`) on tiny test programs it writes itself, and uploads the app.
 
 ## Credits
 
 - [Texel](https://github.com/hernan0078/Texel), which Kestrel Lab is based on.
 - The emulator cores: [Mesen](https://github.com/libretro/Mesen) and [Mesen-S](https://github.com/libretro/Mesen-S)
-  by Sour, and the libretro project.
+  by Sour, [mGBA](https://github.com/mgba-emu/mgba) by endrift and contributors, and the libretro project.
 - [Avalonia UI](https://github.com/AvaloniaUI/Avalonia), [SDL](https://libsdl.org) and .NET.
 
 Full notices and licences: [NOTICE](NOTICE), [LICENSE](LICENSE).

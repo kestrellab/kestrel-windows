@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [mesen, mesens]
+        core: [mesen, mesens, mgba]
     steps:
       - uses: actions/checkout@v4
 
@@ -39,6 +39,8 @@ jobs:
             make
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
 
       - name: Build ${{ matrix.core }} from source
         if: steps.cache.outputs.cache-hit != 'true'
@@ -102,10 +104,10 @@ jobs:
         run: |
           python tools/make_test_roms.py test-roms
           $failed = $false
-          foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'))) {
-            $report = "selftest-$($pair[0]).txt"
+          foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'), @('mgba_libretro', 'selftest.gb'), @('mgba_libretro', 'selftest.gba'))) {
+            $report = "selftest-$($pair[0])-$([IO.Path]::GetExtension($pair[1]).TrimStart('.')).txt"
             $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "out/KestrelLab/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report -Wait -PassThru
-            "== $($pair[0]): exit code $($p.ExitCode)"
+            "== $($pair[0]) with $($pair[1]): exit code $($p.ExitCode)"
             if (Test-Path $report) { Get-Content $report }
             if ($p.ExitCode -ne 0) { $failed = $true }
           }

@@ -22,6 +22,9 @@ Mesen (libretro)     NES                              GPL-3.0          github.co
 Mesen-S (libretro)   Super NES                        GPL-3.0          github.com/libretro/Mesen-S
                                                                        at 9e4fdeb9b336470bc96beb8765b2e79c86a2da1e
                                                                        with cores/patches/mesens-0001-*.patch
+mGBA (libretro)      Game Boy, Game Boy Color, GBA    MPL-2.0          github.com/mgba-emu/mgba
+                                                                       at 0.10.5 (26b7884bc25a5933960f3cdcd98bac1ae14d42e2)
+                                                                       with cores/patches/mgba-0001-*.patch
 SDL 2                Controllers and sound            zlib             libsdl.org (via the Ultz.Native.SDL package)
 Avalonia UI          The app's interface              MIT              github.com/AvaloniaUI/Avalonia
 .NET runtime         The app's runtime                MIT              github.com/dotnet/runtime

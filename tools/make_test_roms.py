@@ -1,5 +1,6 @@
-"""Writes two tiny test programs for the CI self-test: an NES and a Super NES cartridge image whose code only
-loops. They are written from scratch here (no game data), with battery RAM so battery saves can be checked.
+"""Writes tiny test programs for the CI self-test: NES, Super NES, Game Boy and Game Boy Advance cartridge images
+whose code only loops. They are written from scratch here (no game data, no Nintendo logo or BIOS bytes), with
+battery RAM so battery saves can be checked.
 
 Usage: python tools/make_test_roms.py <output folder>
 """
@@ -47,6 +48,43 @@ def snes() -> bytes:
     return bytes(rom)
 
 
+def gb() -> bytes:
+    """A 32 KB Game Boy cartridge. Instead of the boot logo in the header (Nintendo's), it ends with a GBX footer
+    (the open cartridge-description format mGBA reads), which also says MBC1 with 8 KB of battery RAM."""
+    rom = bytearray(32768)
+    # $0100: NOP, JP $0150. $0150: DI, then JR to itself.
+    rom[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])
+    rom[0x150:0x153] = bytes([0xF3, 0x18, 0xFE])
+    rom[0x134:0x134 + 15] = b"KESTREL TEST".ljust(15, b"\0")
+    rom[0x147] = 0x03  # MBC1 + RAM + battery
+    rom[0x148] = 0x00  # 32 KB
+    rom[0x149] = 0x02  # 8 KB RAM
+    rom[0x14D] = (-sum(rom[0x134:0x14D]) - 25) & 0xFF
+    gbx = bytearray(64)
+    gbx[0:4] = b"MBC1"
+    gbx[4] = 1  # battery
+    gbx[8:12] = len(rom).to_bytes(4, "big")
+    gbx[12:16] = (8192).to_bytes(4, "big")
+    gbx[48:52] = (64).to_bytes(4, "big")  # footer size
+    gbx[52:56] = (1).to_bytes(4, "big")  # major version
+    gbx[60:64] = b"GBX!"
+    return bytes(rom) + bytes(gbx)
+
+
+def gba() -> bytes:
+    """A 64 KB Game Boy Advance cartridge: a branch over the header to a loop, with SRAM named for save detection."""
+    rom = bytearray(65536)
+    rom[0:4] = (0xEA00002E).to_bytes(4, "little")  # B $080000C0
+    rom[0xA0:0xAC] = b"KESTRELTEST\0"
+    rom[0xAC:0xB0] = b"KTST"
+    rom[0xB0:0xB2] = b"00"
+    rom[0xB2] = 0x96  # fixed value
+    rom[0xBD] = (-sum(rom[0xA0:0xBD]) - 0x19) & 0xFF
+    rom[0xC0:0xC4] = (0xEAFFFFFE).to_bytes(4, "little")  # B to itself
+    rom[0x100:0x10C] = b"SRAM_V113\0\0\0"
+    return bytes(rom)
+
+
 def main() -> None:
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
@@ -54,6 +92,10 @@ def main() -> None:
         f.write(nes())
     with open(os.path.join(out, "selftest.sfc"), "wb") as f:
         f.write(snes())
+    with open(os.path.join(out, "selftest.gb"), "wb") as f:
+        f.write(gb())
+    with open(os.path.join(out, "selftest.gba"), "wb") as f:
+        f.write(gba())
 
 
 if __name__ == "__main__":
