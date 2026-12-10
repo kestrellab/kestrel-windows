@@ -43,13 +43,13 @@ In order of value and effort. Each gets its row in `cores/build-core.sh`, a self
 | Dreamcast | Flycast | Built (x86-64 recompiler, OpenGL); needs the player's games to test |
 | PSP | PPSSPP | MSVC build in CI, being brought up (x86-64 JIT; FFmpeg off for now) |
 | GameCube, Wii | Dolphin (libretro) | MSVC build in CI, being brought up (JIT, Vulkan and OpenGL) |
-| PlayStation 2 | Play! | Builds (MSVC, x86-64 code generator); player's own BIOS |
+| PlayStation 2 | PCSX2 (libretro) and Play! | As on iPhone (ARMSX2 or Play!): PCSX2 when the player has added a BIOS, Play! without one. Both MSVC builds with x86-64 recompilers |
 | 3DS | Azahar | MSVC build in CI, being brought up (Dynarmic JIT, OpenGL) |
 | Master System, Game Gear, SG-1000 | Gearsystem | Done (not on iPhone); self-tested (blue-screen program) |
-| PC Engine / TurboGrafx | Beetle PCE Fast | Done for HuCards (not on iPhone); CD games need disc identification and the System Card |
+| PC Engine / TurboGrafx | Beetle PCE Fast | Done (not on iPhone): HuCards; CD games (.cue, .chd) with the player's System Card |
 | Atari 2600, Lynx, Jaguar | Stella, Handy, Virtual Jaguar | Done (not on iPhone); 2600 self-tested; Lynx boot ROM optional |
 | Virtual Boy, Neo Geo Pocket, WonderSwan | Beetle VB, NGP, WonderSwan | Done (not on iPhone); load-checked in CI |
-| Saturn | Beetle Saturn | Later; needs the player's BIOS |
+| Saturn | Beetle Saturn | Built (not on iPhone; SH-2 JIT for x86-64); needs the player's BIOS |
 | Arcade | MAME (the iPhone's pin) and FBNeo | Later; sets from the player's own collection |
 
 Host work this needs:
@@ -63,7 +63,7 @@ Host work this needs:
   (the libretro-thumbnails collection by name, or the player's own pictures), a save picker, F12 screenshots,
   reading the iPhone's LZ4-compressed states, writing large states LZ4-compressed too (1 GB cap on automatic saves
   per game), presenting OpenGL cores' frames straight from the GPU (Direct3D shared textures, no read-back).
-- Still to do: `SET_CORE_OPTIONS_V2` (so a core's own option list can be shown), rumble, cheats for GameCube/Wii,
+- Still to do: `SET_CORE_OPTIONS_V2` (so a core's own option list can be shown), cheats for GameCube/Wii,
   PSP, 3DS and Dreamcast (their own formats on iPhone), LZFSE states, memory maps (for achievements).
 
 ## Requested by the owner (PC only)

@@ -21,12 +21,14 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     public static readonly SystemFile SaturnBios = new("saturnBIOS", GameSystem.saturn, "BIOS (sega_101.bin, mpr-17933.bin)",
         "Needed for Saturn games: a 512 KB BIOS dump. sega_101.bin is the Japanese one, mpr-17933.bin the North American and European one; with only one, it is used for every game.", Required: true);
 
-    public static readonly SystemFile[] All = { DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios };
+    public static readonly SystemFile Ps2Bios = new("ps2BIOS", GameSystem.ps2, "BIOS",
+        "Recommended: with a BIOS dumped from your own PS2 (a 4 MB .bin file), PS2 games run on PCSX2, which plays more of them and faster. Without one they run on Play!.");
+
+    public static readonly SystemFile[] All = { Ps2Bios, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios };
 
     /// Consoles that need nothing, with the sentence that says so (shown so nobody goes looking for files).
     public static readonly (GameSystem system, string note)[] NothingNeeded =
     {
-        (GameSystem.ps2, "No BIOS needed: the PS2 core (Play!) runs games without one."),
         (GameSystem.gamecube, "No files needed for GameCube or Wii games."),
         (GameSystem.n3ds, "No files needed for decrypted games (.3ds, .cci, .cxi, .3dsx). Encrypted games can't be played on PC yet."),
         (GameSystem.psp, "No files needed: the PSP's system files come with Kestrel Lab."),
@@ -40,6 +42,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     };
 
     private static string Root => AppPaths.SystemFiles;
+    private static string Ps2Folder => Path.Combine(Root, "pcsx2", "bios");
     private static string DreamcastFolder => Path.Combine(Root, "dc");
 
     private static readonly Dictionary<long, string> DsBySize = new()
@@ -65,6 +68,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 : Enumerable.Empty<string>();
             return (Id switch
             {
+                "ps2BIOS" => In(Ps2Folder, n => n.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)),
                 "dsBIOS" => In(Root, n => n is "bios7.bin" or "bios9.bin" or "firmware.bin"),
                 "ps1BIOS" => In(Root, n => Ps1Names.Contains(n.ToLowerInvariant())),
                 "gbaBIOS" => In(Root, n => n.Equals("gba_bios.bin", StringComparison.OrdinalIgnoreCase)),
@@ -86,6 +90,9 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         var lower = name.ToLowerInvariant();
         switch (Id)
         {
+            case "ps2BIOS":
+                if (size != 4 * 1024 * 1024) throw new InvalidDataException($"{name} isn't a PS2 BIOS. A PS2 BIOS dump is exactly 4 MB.");
+                return Copy(path, Ps2Folder, lower.EndsWith(".bin") ? name : name + ".bin");
             case "dsBIOS":
                 if (!DsBySize.TryGetValue(size, out var ds))
                     throw new InvalidDataException($"{name} isn't a DS BIOS or firmware dump (bios7.bin is 16 KB, bios9.bin 4 KB, firmware.bin 128–512 KB).");
@@ -132,7 +139,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
 
     public void Remove()
     {
-        var folder = Id == "dcBIOS" ? DreamcastFolder : Root;
+        var folder = Id switch { "dcBIOS" => DreamcastFolder, "ps2BIOS" => Ps2Folder, _ => Root };
         foreach (var name in Installed)
             try { File.Delete(Path.Combine(folder, name)); File.Delete(Path.Combine(folder, name + ".standin")); } catch (IOException) { }
     }
@@ -172,6 +179,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             if (lower is "bios7" or "bios9" or "firmware" || lower.StartsWith("nds", StringComparison.Ordinal) && lower.Contains("bios"))
                 return DsBySize.ContainsKey(size) ? DsBios : null;
             if (size == 512 * 1024 && (lower.StartsWith("scph", StringComparison.Ordinal) || RomIdentifier.IsSystemFile(path))) return Ps1Bios;
+            if (size == 4 * 1024 * 1024 && ext == ".bin" && RomIdentifier.IsSystemFile(path)) return Ps2Bios;
             if (lower is "dc_boot" or "dc_flash" || lower.StartsWith("dc_bios", StringComparison.Ordinal)) return size is 2 * 1024 * 1024 or 128 * 1024 ? DreamcastBios : null;
             return null;
         }

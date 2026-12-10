@@ -1,5 +1,5 @@
 # Builds one of the large libretro cores whose Windows builds use Microsoft's compiler (PPSSPP, Dolphin, Play!,
-# Azahar) as a Windows x64 DLL from source, at the revision the iOS app pins (kestrellab/switch-interp-lab, branch
+# Azahar, PCSX2) as a Windows x64 DLL from source, at the revision the iOS app pins (kestrellab/switch-interp-lab, branch
 # app, Tools/build_core_*.sh), with the iOS patches that apply off iOS. Run from a Visual Studio x64 developer
 # shell. Output: build/cores/<core>/<core>_libretro.dll, LICENSE and SOURCE.
 param([Parameter(Mandatory)][string]$Core)
@@ -75,7 +75,15 @@ switch ($Core) {
     # build uses, so they stay warnings here.
     $prepare = { (Get-Content "$src/src/CMakeLists.txt") -replace '/we(\d{4})', '/w1$1' | Set-Content "$src/src/CMakeLists.txt" }
   }
-  default { throw "Unknown core $Core (ppsspp, dolphin, play, azahar)" }
+  'pcsx2' {
+    # PlayStation 2 with the player's own BIOS (the iPhone uses ARMSX2, PCSX2's ARM fork, the same way). This is the
+    # libretro team's PCSX2 core: the x86-64 recompilers, and the OpenGL renderer through the host. No submodules;
+    # its GameIndex is built in.
+    $repo = 'libretro/ps2'; $rev = 'fdfc5c700cd454af7d6804004111caf9a1c18e50'; $modules = @()
+    $options = @()
+    $target = 'pcsx2_libretro'; $patches = @(); $license = 'COPYING.GPLv3'
+  }
+  default { throw "Unknown core $Core (ppsspp, dolphin, play, azahar, pcsx2)" }
 }
 $name = "${Core}_libretro"
 
@@ -85,7 +93,8 @@ if (-not (Test-Path "$src/.git")) {
 }
 git -C $src fetch -q --depth=1 origin $rev
 git -C $src -c advice.detachedHead=false checkout -q --detach $rev
-if ($modules -contains '*') { git -C $src submodule update -q --init --recursive --depth 1 --jobs 8 }
+if ($modules.Count -eq 0) { }
+elseif ($modules -contains '*') { git -C $src submodule update -q --init --recursive --depth 1 --jobs 8 }
 else { git -C $src submodule update -q --init --recursive --depth 1 --jobs 8 -- @modules }
 if ($LASTEXITCODE -ne 0) { throw 'submodules' }
 

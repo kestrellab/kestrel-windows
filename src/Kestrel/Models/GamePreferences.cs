@@ -40,13 +40,14 @@ public sealed class GamePreferences
         GameSystem.gamecube or GameSystem.wii => ("dolphin_efb_scale", new[] { "1", "2", "3", "4", "5", "6" }, "2"),
         GameSystem.n3ds => ("citra_resolution_factor", new[] { "1", "2", "3", "4", "5" }, "2"),
         GameSystem.n64 => ("mupen64plus-43screensize", new[] { "320x240", "640x480", "960x720", "1280x960", "1600x1200", "1920x1440" }, "640x480"),
+        GameSystem.ps2 when Emulation.CoreCatalog.CoreName(GameSystem.ps2) == "pcsx2_libretro" => ("pcsx2_upscale_multiplier", new[] { "1x (Native)", "2x", "4x", "8x" }, "2x"),
         GameSystem.psp => ("ppsspp_internal_resolution", new[] { "480x272", "960x544", "1440x816", "1920x1088", "2400x1360" }, "960x544"),
         _ => null,
     };
 
     /// How a resolution reads in the menu: "2x" for scale factors, the size for the rest.
     public static string ResolutionTitle(GameSystem system, string value) =>
-        value.Contains('x') ? value.Replace("x", " × ") : value + "×";
+        System.Text.RegularExpressions.Regex.IsMatch(value, @"^\d+x( |$)") ? value.Replace("x", "×") : value.Contains('x') ? value.Replace("x", " × ") : value + "×";
 
     public bool HasOwnSettings(GameSystem system) => Resolutions(system) != null || system is GameSystem.gamecube or GameSystem.wii or GameSystem.nds;
 

@@ -226,7 +226,7 @@ public sealed class SettingsView : IPage
             var installed = file.Installed;
             var rows = new List<Control>
             {
-                Row(file.Title, Chevron(installed.Count > 0 ? "Added · " + string.Join(", ", installed) : file.Required ? "Needed" : "Optional"), () => _ = AddSystemFile(file), Icons.Key),
+                Row(file.Title, Chevron(installed.Count > 0 ? "Added · " + string.Join(", ", installed) : file.Required ? "Needed" : file.Id == "ps2BIOS" ? "Recommended" : "Optional"), () => _ = AddSystemFile(file), Icons.Key),
                 Row(installed.Count > 0 ? "Replace…" : "Add…", null, () => _ = AddSystemFile(file), Icons.Plus),
             };
             if (installed.Count > 0) rows.Add(Row("Remove", null, () => { file.Remove(); Build(); }, Icons.Close));

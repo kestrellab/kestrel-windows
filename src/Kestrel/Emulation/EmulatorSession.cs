@@ -46,7 +46,11 @@ public static class CoreCatalog
         [GameSystem.saturn] = "mednafen_saturn_libretro",
     };
 
-    public static string? CoreName(GameSystem system) => Cores.GetValueOrDefault(system);
+    /// PlayStation 2 has two cores, as on iPhone: PCSX2 (the more compatible and faster one) needs a BIOS from the
+    /// player's own console in System\pcsx2\bios; Play! needs none, so it runs when there is no BIOS.
+    public static string? CoreName(GameSystem system) =>
+        system == GameSystem.ps2 && SystemFile.Ps2Bios.Installed.Count > 0 && File.Exists(Path.Combine(AppPaths.Cores, "pcsx2_libretro.dll"))
+            ? "pcsx2_libretro" : Cores.GetValueOrDefault(system);
 
     public static string? CorePath(GameSystem system) =>
         CoreName(system) is string name && File.Exists(Path.Combine(AppPaths.Cores, name + ".dll")) ? Path.Combine(AppPaths.Cores, name + ".dll") : null;

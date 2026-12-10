@@ -48,6 +48,11 @@ public static class CoreOptions
         // PlayStation 2 (Play!): 2x on a PC.
         ["play_res_multi"] = "2x",
         ["play_presentation_mode"] = "Fit Screen",
+        // PlayStation 2 (PCSX2, with the player's BIOS). iPhone (ARMSX2): the interpreter, Vulkan, 1x. PC: the
+        // recompilers (the core's default), OpenGL (the host's renderer), 2x, straight into the game.
+        ["pcsx2_renderer"] = "OpenGL",
+        ["pcsx2_upscale_multiplier"] = "2x",
+        ["pcsx2_fastboot"] = "enabled",
         // 3DS. iPhone: interpreter, Vulkan on Metal, 1x. PC: the JIT (the core's default), OpenGL, 2x.
         ["citra_graphics_api"] = "OpenGL",
         ["citra_resolution_factor"] = "2",
