@@ -547,12 +547,11 @@ public sealed class PlayerWindow : Window
                 BuildPauseCard();
                 try
                 {
-                    var catalog = await GameCheats.CatalogAsync(game.System);
-                    var file = GameCheats.Matches(catalog, Path.GetFileName(game.Path), game.Title).FirstOrDefault();
-                    if (file == null) { ShowToast("No cheats found for this game"); break; }
-                    var found = await GameCheats.DownloadAsync(game.System, file);
+                    var identity = await _session.CheatIdentityAsync();
+                    if (await GameCheats.FindAsync(game, identity) is not { } result) { ShowToast("No cheats found for this game"); break; }
+                    var (found, source) = result;
                     var added = GameCheats.Merge(_cheats, found);
-                    ShowToast(added == 0 ? "No new cheats" : $"Added {added} cheats from {Path.GetFileNameWithoutExtension(file)}");
+                    ShowToast(added == 0 ? "No new cheats" : $"Added {added} cheats from {source}");
                     SaveCheats();
                 }
                 catch (Exception error) { ShowToast("Couldn't reach the cheat catalog"); Log.Write("cheats: " + error.Message); }
@@ -565,7 +564,7 @@ public sealed class PlayerWindow : Window
                     FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("Cheat files") { Patterns = new[] { "*.cht" } } },
                 });
                 if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
-                var parsed = GameCheats.Parse(await File.ReadAllTextAsync(path));
+                var parsed = GameCheats.Parse(await File.ReadAllTextAsync(path), game.System, (await _session.CheatIdentityAsync()).DiscId);
                 var merged = GameCheats.Merge(_cheats, parsed);
                 ShowToast(merged == 0 ? "No cheats this game's core can use in that file" : $"Added {merged} cheats");
                 SaveCheats();
@@ -586,7 +585,7 @@ public sealed class PlayerWindow : Window
     private void AddTypedCheat()
     {
         if (_cheats == null || _cheatCode == null) return;
-        if (GameCheats.Normalize(_cheatCode.Text ?? "") is not string code) { ShowToast("That isn't a code this game's core can use"); return; }
+        if (GameCheats.Normalize(_session.Game.System, _cheatCode.Text ?? "") is not string code) { ShowToast("That isn't a code this game's core can use"); return; }
         var name = string.IsNullOrWhiteSpace(_cheatName?.Text) ? $"Cheat {_cheats.Count + 1}" : _cheatName!.Text!.Trim();
         _cheats.Add(new GameCheat { Name = name, Code = code, Enabled = true });
         _cheatIndex = CheatActions + _cheats.Count - 1;
@@ -617,7 +616,7 @@ public sealed class PlayerWindow : Window
         if (_cheats == null) return;
         var game = _session.Game;
         GameCheats.Save(game.Id, _cheats);
-        _ = _session.ApplyCheatsAsync(GameCheats.CoreCodes(game.System, _cheats));
+        _ = _session.ApplyCheatsAsync(_cheats);
     }
 
     // MARK: Game settings

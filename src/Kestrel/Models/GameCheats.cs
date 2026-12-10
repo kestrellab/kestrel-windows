@@ -18,8 +18,8 @@ public sealed class GameCheat
 }
 
 /// Cheats for each game, kept by library id in cheats.json; codes from the libretro-database catalog on GitHub, a
-/// .cht file, or typed in. Consoles whose cores take libretro cheat codes, as on iPhone. GameCube, Wii, PSP, 3DS and
-/// Dreamcast use their own cheat formats there; they come later here.
+/// .cht file, or typed in. GameCube, Wii, PSP, 3DS and Dreamcast use their own formats (ConsoleCheats), found in
+/// Dolphin's own game settings, the libretro database and FlagBrew's Sharkive, as on iPhone.
 public static class GameCheats
 {
     public static string? CatalogFolder(GameSystem system) => system switch
@@ -33,12 +33,24 @@ public static class GameCheats
         GameSystem.nds => "Nintendo - Nintendo DS",
         GameSystem.n64 => "Nintendo - Nintendo 64",
         GameSystem.ps1 => "Sony - PlayStation",
+        GameSystem.psp => "Sony - PlayStation Portable",
+        GameSystem.dreamcast => "Sega - Dreamcast",
         _ => null,
     };
 
-    public static bool Supports(GameSystem system) => CatalogFolder(system) != null;
+    public static bool Supports(GameSystem system) => CatalogFolder(system) != null || system is GameSystem.gamecube or GameSystem.wii or GameSystem.n3ds;
 
-    /// The code as the core takes it: lines joined by "+", upper case. Null when it isn't a code at all.
+    /// The code as this console's core takes it, or null when it isn't one.
+    public static string? Normalize(GameSystem system, string input) => system switch
+    {
+        GameSystem.gamecube or GameSystem.wii => ConsoleCheats.DolphinCanonical(input),
+        GameSystem.psp => ConsoleCheats.PspCanonical(input),
+        GameSystem.n3ds => ConsoleCheats.N3dsCanonical(input),
+        GameSystem.dreamcast => ConsoleCheats.DreamcastCanonical(input),
+        _ => Normalize(input),
+    };
+
+    /// Codes for the libretro cheat interface: lines joined by "+", upper case. Null when it isn't a code at all.
     public static string? Normalize(string input)
     {
         var lines = input.Split('\n', '\r').Select(line => line.Trim()).Where(line => line.Length > 0);
@@ -60,8 +72,11 @@ public static class GameCheats
     }
 
     /// A RetroArch .cht file: cheatN_desc / cheatN_code; memory-poke entries (handler 1) are skipped as on iPhone.
-    public static List<GameCheat> Parse(string text)
+    public static List<GameCheat> Parse(string text, GameSystem system, string? discId = null)
     {
+        if (system == GameSystem.n3ds) return ConsoleCheats.ParseSharkive(text);
+        if (system == GameSystem.psp && ConsoleCheats.LooksLikePspIni(text)) return ConsoleCheats.ParsePspIni(text, discId);
+        if (system is GameSystem.gamecube or GameSystem.wii && ConsoleCheats.LooksLikeDolphinIni(text)) return ConsoleCheats.ParseDolphinIni(text);
         var entries = new SortedDictionary<int, Dictionary<string, string>>();
         foreach (var line in text.Split('\n'))
         {
@@ -74,10 +89,11 @@ public static class GameCheats
             if (!entries.TryGetValue(number, out var row)) entries[number] = row = new();
             row[match.Groups[2].Value] = line[(at + 1)..].Trim().Trim('"');
         }
+        if (system == GameSystem.dreamcast) return ConsoleCheats.DreamcastFromCht(entries);
         var result = new List<GameCheat>();
         foreach (var (number, row) in entries)
         {
-            if (row.GetValueOrDefault("handler") == "1" || !row.TryGetValue("code", out var raw) || Normalize(raw) is not string code) continue;
+            if (row.GetValueOrDefault("handler") == "1" || !row.TryGetValue("code", out var raw) || Normalize(system, raw) is not string code) continue;
             var name = row.GetValueOrDefault("desc");
             result.Add(new GameCheat { Name = string.IsNullOrEmpty(name) ? $"Cheat {result.Count + 1}" : name, Code = code });
         }
@@ -178,6 +194,35 @@ public static class GameCheats
     {
         var folder = CatalogFolder(system)!;
         var url = "https://raw.githubusercontent.com/libretro/libretro-database/master/cht/" + Uri.EscapeDataString(folder) + "/" + Uri.EscapeDataString(file);
-        return Parse(await Http.GetStringAsync(url, cancel));
+        return Parse(await Http.GetStringAsync(url, cancel), system);
+    }
+
+    /// What identifies the running game to its cheat source: the GameCube/Wii disc ID and revision, the 3DS title ID.
+    public sealed record Identity(string? DiscId = null, int Revision = 0, ulong TitleId = 0);
+
+    /// Finds cheats for a game: Dolphin's own game settings (shipped with the core) by disc ID, Sharkive by 3DS title
+    /// ID, else the libretro database by name. Returns the cheats and where they came from, or null for none.
+    public static async Task<(List<GameCheat> cheats, string source)?> FindAsync(Game game, Identity identity, CancellationToken cancel = default)
+    {
+        switch (game.System)
+        {
+            case GameSystem.gamecube or GameSystem.wii:
+                if (identity.DiscId is not string disc) return null;
+                var local = ConsoleCheats.DolphinLocal(AppPaths.SystemFiles, disc, identity.Revision);
+                return local.Count == 0 ? null : (local, "Dolphin's game settings");
+            case GameSystem.n3ds:
+                if (identity.TitleId == 0) return null;
+                using (var response = await Http.GetAsync($"https://raw.githubusercontent.com/FlagBrew/Sharkive/master/3ds/{identity.TitleId:X16}.txt", cancel))
+                {
+                    if (!response.IsSuccessStatusCode) return null;
+                    var sharkive = ConsoleCheats.ParseSharkive(await response.Content.ReadAsStringAsync(cancel));
+                    return sharkive.Count == 0 ? null : (sharkive, "Sharkive");
+                }
+            default:
+                var catalog = await CatalogAsync(game.System, cancel);
+                var file = Matches(catalog, Path.GetFileName(game.Path), game.Title).FirstOrDefault();
+                if (file == null) return null;
+                return (await DownloadAsync(game.System, file, cancel), Path.GetFileNameWithoutExtension(file));
+        }
     }
 }

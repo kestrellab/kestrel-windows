@@ -137,7 +137,7 @@ public sealed class EmulatorSession : IDisposable
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = pad.Axis;
                 core.Start(Archives.Playable(game));
-                if (GameCheats.Supports(game.System)) core.SetCheats(GameCheats.CoreCodes(game.System, GameCheats.For(game.Id)));
+                if (GameCheats.Supports(game.System)) core.InstallCheats(game.System, GameCheats.For(game.Id));
                 session.LoadBattery();
                 if (pad.AudioAvailable) session._audioDevice = Sdl.OpenOutput(OutputRate, 1024);
                 ready.SetResult(session);
@@ -429,7 +429,14 @@ public sealed class EmulatorSession : IDisposable
         return true;
     });
 
-    public Task<bool> ApplyCheatsAsync(List<string> codes) => Invoke(() => { Core.SetCheats(codes); return true; });
+    public Task<bool> ApplyCheatsAsync(List<GameCheat> cheats)
+    {
+        var copy = cheats.ToList();
+        return Invoke(() => { Core.InstallCheats(Game.System, copy); return true; });
+    }
+
+    /// The running game's disc ID (GameCube/Wii) or title ID (3DS), as its core reports them, for finding cheats.
+    public Task<GameCheats.Identity> CheatIdentityAsync() => Invoke(() => Core.CheatIdentity());
 
     /// Applies a game's changed settings to the running core.
     public Task<bool> ApplyOptionsAsync(Dictionary<string, string> options) => Invoke(() =>

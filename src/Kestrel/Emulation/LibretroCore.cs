@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using Kestrel.Models;
 
 namespace Kestrel.Emulation;
 
@@ -145,6 +146,57 @@ public sealed unsafe class LibretroCore : IDisposable
             finally { Marshal.FreeCoTaskMem(text); }
         }
     }
+    // Kestrel Lab's (Texel's) core patches: direct cheat writes and the game's identity.
+    private delegate* unmanaged<uint*, nuint, byte> _dolphinCheats, _pspCheats;
+    private delegate* unmanaged<uint*, uint, void> _dreamcastCheats;
+    private delegate* unmanaged<byte*, ushort*, byte> _dolphinDiscId;
+    private delegate* unmanaged<ulong> _n3dsTitleId;
+
+    /// Installs the enabled cheats the way this console's core takes them (iOS installCheats). On the core's thread.
+    public void InstallCheats(GameSystem system, IEnumerable<GameCheat> cheats)
+    {
+        var enabled = cheats.Where(cheat => cheat.Enabled).ToList();
+        uint[] Words(Func<string, uint[]?> parse) => enabled.Select(cheat => parse(cheat.Code)).OfType<uint[]>().SelectMany(w => w).ToArray();
+        switch (system)
+        {
+            case GameSystem.gamecube or GameSystem.wii:
+                if (_dolphinCheats == null) return;
+                var dolphin = Words(ConsoleCheats.DolphinWords);
+                fixed (uint* words = dolphin) _dolphinCheats(words, (nuint)(dolphin.Length / 2));
+                return;
+            case GameSystem.psp:
+                if (_pspCheats == null) return;
+                var psp = Words(ConsoleCheats.PspWords);
+                fixed (uint* words = psp) _pspCheats(words, (nuint)(psp.Length / 2));
+                return;
+            case GameSystem.dreamcast:
+                if (_dreamcastCheats == null) return;
+                var triples = enabled.Select(cheat => ConsoleCheats.DreamcastWrite(cheat.Code)).OfType<(uint offset, uint width, uint value)>()
+                    .Take(256).SelectMany(w => new[] { w.offset, w.width, w.value }).ToArray();
+                fixed (uint* words = triples) _dreamcastCheats(words, (uint)(triples.Length / 3));
+                return;
+            default:
+                SetCheats(GameCheats.CoreCodes(system, enabled));
+                return;
+        }
+    }
+
+    public GameCheats.Identity CheatIdentity()
+    {
+        if (_dolphinDiscId != null)
+        {
+            var id = stackalloc byte[8];
+            ushort revision = 0;
+            if (_dolphinDiscId(id, &revision) != 0)
+            {
+                var text = System.Text.Encoding.ASCII.GetString(id, 6);
+                if (text.All(char.IsAsciiLetterOrDigit)) return new GameCheats.Identity(text, revision);
+            }
+        }
+        if (_n3dsTitleId != null) return new GameCheats.Identity(TitleId: _n3dsTitleId());
+        return new GameCheats.Identity();
+    }
+
     private delegate* unmanaged<uint, void*> _getMemoryData;
     private delegate* unmanaged<uint, nuint> _getMemorySize;
 
@@ -218,6 +270,12 @@ public sealed unsafe class LibretroCore : IDisposable
         _unserialize = (delegate* unmanaged<void*, nuint, byte>)Export("retro_unserialize");
         _getMemoryData = (delegate* unmanaged<uint, void*>)Export("retro_get_memory_data");
         _getMemorySize = (delegate* unmanaged<uint, nuint>)Export("retro_get_memory_size");
+        IntPtr Optional(string name) => NativeLibrary.TryGetExport(_library, name, out var address) ? address : IntPtr.Zero;
+        _dolphinCheats = (delegate* unmanaged<uint*, nuint, byte>)Optional("texel_dolphin_set_direct_cheats");
+        _pspCheats = (delegate* unmanaged<uint*, nuint, byte>)Optional("retro_texel_set_psp_cheats");
+        _dreamcastCheats = (delegate* unmanaged<uint*, uint, void>)Optional("retro_texel_set_dreamcast_ram_cheats");
+        _dolphinDiscId = (delegate* unmanaged<byte*, ushort*, byte>)Optional("texel_dolphin_get_disc_id");
+        _n3dsTitleId = (delegate* unmanaged<ulong>)Optional("retro_texel_get_3ds_title_id");
     }
 
     private IntPtr Utf8(string text)

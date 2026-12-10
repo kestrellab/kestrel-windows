@@ -71,7 +71,7 @@ switch ($Core) {
       '-DCITRA_WARNINGS_AS_ERRORS=OFF', '-DCITRA_USE_PRECOMPILED_HEADERS=OFF')
     # A header that uses std::string without including it; newer MSVC headers no longer bring it in.
     $cxxflags = "/FI$root/cores/msvc/std-compat.h"
-    $target = 'azahar_libretro'; $patches = @('azahar-0003-*', 'azahar-0006-*'); $license = 'license.txt'
+    $target = 'azahar_libretro'; $patches = @('azahar-0003-*', 'azahar-0004-*', 'azahar-0006-*'); $license = 'license.txt'
   }
   default { throw "Unknown core $Core (ppsspp, dolphin, play, azahar)" }
 }
