@@ -110,7 +110,7 @@ jobs:
           $failed = $false
           foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'), @('mgba_libretro', 'selftest.gb'), @('mgba_libretro', 'selftest.gba'))) {
             $report = "selftest-$($pair[0])-$([IO.Path]::GetExtension($pair[1]).TrimStart('.')).txt"
-            $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "out/KestrelLab/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report -Wait -PassThru
+            $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "out/KestrelLab/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report, "frame-$($pair[1]).bmp" -Wait -PassThru
             "== $($pair[0]) with $($pair[1]): exit code $($p.ExitCode)"
             if (Test-Path $report) { Get-Content $report }
             if ($p.ExitCode -ne 0) { $failed = $true }
@@ -159,10 +159,30 @@ jobs:
           $shot.Save("$PWD/home-screen.png")
           Stop-Process -Id $p.Id
 
+      # The player on the NES test program, whose picture is solid blue: what reaches the screen, not just the core.
+      - name: Play the NES test program and screenshot the player
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--play', (Resolve-Path test-roms/selftest.nes) -PassThru
+          Start-Sleep -Seconds 10
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $shot.Save("$PWD/player-screen.png")
+          $middle = $shot.GetPixel([int]($bounds.Width / 2), [int]($bounds.Height / 2))
+          "middle of the screen: R $($middle.R) G $($middle.G) B $($middle.B)"
+          $log = Join-Path $env:APPDATA 'Kestrel Lab/Logs/kestrel.log'
+          if (Test-Path $log) { Get-Content $log -Tail 20 }
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id }
+
       - uses: actions/upload-artifact@v4
         with:
           name: screenshot
-          path: home-screen.png
+          path: |
+            home-screen.png
+            player-screen.png
+            frame-*.bmp
           retention-days: 7
 
       # The artifact download is itself the zip: KestrelLab-win-x64.zip, with KestrelLab.exe at its top.

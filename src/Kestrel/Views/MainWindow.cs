@@ -80,6 +80,8 @@ public sealed class MainWindow : Window
         Opened += async (_, _) =>
         {
             ShowHome();
+            if (Program.PlayOnStart is string file && RomIdentifier.Classify(file) is GameSystem system)
+                await Model.PlayAsync(new Game { Title = Game.CleanTitle(file), System = system, Path = file });
             await Model.RescanAsync();
         };
         Closing += (_, _) => Model.Library.Save();

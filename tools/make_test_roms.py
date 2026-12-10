@@ -12,11 +12,23 @@ def nes() -> bytes:
     # iNES header: 1 x 16 KB PRG, 1 x 8 KB CHR, mapper 0, battery-backed PRG RAM.
     header = b"NES\x1a" + bytes([1, 1, 0x02, 0x00]) + bytes(8)
     prg = bytearray(16384)
-    # $C000: SEI, CLD, LDA #0, STA $2000, then JMP to itself at $C007. $C010: RTI for NMI and IRQ.
-    code = bytes([0x78, 0xD8, 0xA9, 0x00, 0x8D, 0x00, 0x20, 0x4C, 0x07, 0xC0])
+    # $C000: wait two vertical blanks, set the backdrop colour ($3F00) to blue ($11), turn the background on, then
+    # loop. The picture is a known solid blue, so the self-test and the screenshots can check colours. $C100: RTI.
+    code = bytes([
+        0x78, 0xD8,                    # SEI, CLD
+        0xA9, 0x00, 0x8D, 0x00, 0x20,  # LDA #0, STA $2000
+        0x8D, 0x01, 0x20,              # STA $2001
+        0x2C, 0x02, 0x20, 0x10, 0xFB,  # $C00A: BIT $2002, BPL $C00A
+        0x2C, 0x02, 0x20, 0x10, 0xFB,  # $C00F: BIT $2002, BPL $C00F
+        0xA9, 0x3F, 0x8D, 0x06, 0x20,  # LDA #$3F, STA $2006
+        0xA9, 0x00, 0x8D, 0x06, 0x20,  # LDA #$00, STA $2006
+        0xA9, 0x11, 0x8D, 0x07, 0x20,  # LDA #$11, STA $2007
+        0xA9, 0x08, 0x8D, 0x01, 0x20,  # LDA #$08, STA $2001
+        0x4C, 0x28, 0xC0,              # $C028: JMP $C028
+    ])
     prg[0:len(code)] = code
-    prg[0x10] = 0x40
-    vectors = bytes([0x10, 0xC0, 0x00, 0xC0, 0x10, 0xC0])  # NMI, RESET, IRQ
+    prg[0x100] = 0x40
+    vectors = bytes([0x00, 0xC1, 0x00, 0xC0, 0x00, 0xC1])  # NMI, RESET, IRQ
     prg[0x3FFA:0x4000] = vectors
     chr_rom = bytes(8192)
     return header + bytes(prg) + chr_rom

@@ -19,8 +19,12 @@ public static class Program
                 $"{Path.GetFileName(file)}: {Kestrel.Models.RomIdentifier.Classify(file)?.ToString() ?? "none"} / drive scan: {Kestrel.Models.RomIdentifier.Classify(file, strict: true)?.ToString() ?? "none"}"));
             return 0;
         }
+        if (args.Length > 1 && args[0] == "--play") PlayOnStart = Path.GetFullPath(args[1]);
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
+
+    /// `KestrelLab.exe --play <game file>`: opens the game in the player as soon as the window is up.
+    public static string? PlayOnStart { get; private set; }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
 }
@@ -78,6 +82,15 @@ public static class SelfTest
                 samples += core.TakeAudio(audio) / 2;
             }
             report.Add($"frames: serial {core.FrameSerial}, last {core.FrameWidth}x{core.FrameHeight}, aspect {core.AspectRatio:0.###}");
+            lock (core.FrameLock)
+            {
+                if (core.FrameWidth > 0)
+                {
+                    var middle = core.Frame[core.FrameHeight / 2 * core.FrameWidth + core.FrameWidth / 2];
+                    report.Add($"middle pixel: #{middle & 0xFFFFFF:X6}");
+                    if (args.Length > 3) WriteBmp(args[3], core.Frame, core.FrameWidth, core.FrameHeight);
+                }
+            }
             report.Add($"audio: {samples} sample frames in 300 video frames");
             var state = core.Serialize();
             report.Add($"state: {(state == null ? "none" : state.Length + " bytes")}");
@@ -94,6 +107,17 @@ public static class SelfTest
         }
         report.Add(ok ? "PASS" : "FAIL");
         return ok ? 0 : 1;
+    }
+
+    /// A 32-bit top-down BMP of 0xAARRGGBB pixels (Windows opens it as is).
+    private static void WriteBmp(string path, uint[] pixels, int width, int height)
+    {
+        using var file = new BinaryWriter(File.Create(path));
+        var size = 54 + width * height * 4;
+        file.Write((ushort)0x4D42); file.Write(size); file.Write(0); file.Write(54);
+        file.Write(40); file.Write(width); file.Write(-height); file.Write((ushort)1); file.Write((ushort)32);
+        file.Write(0); file.Write(width * height * 4); file.Write(2835); file.Write(2835); file.Write(0); file.Write(0);
+        for (var i = 0; i < width * height; i++) file.Write(pixels[i]);
     }
 
     private sealed class Progress(string path)
