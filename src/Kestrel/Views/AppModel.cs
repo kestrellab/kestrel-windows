@@ -77,6 +77,7 @@ public sealed class AppModel
         Library.NotifyChanged();
         Window.ShowToast(added == 0 ? "No new games in that folder" : added == 1 ? "Added 1 game" : $"Added {added} games");
         _ = Library.HashMissingAsync();
+        FetchCovers();
     }
 
     /// The player picks one or more game files; each is played from where it is.
@@ -100,6 +101,7 @@ public sealed class AppModel
             _ => $"Added {added}; {unknown.Count} not recognised as games",
         });
         _ = Library.HashMissingAsync();
+        FetchCovers();
     }
 
     private CancellationTokenSource? _driveScan;
@@ -156,12 +158,42 @@ public sealed class AppModel
         var drive = root.TrimEnd('\\');
         Window.ShowToast(added.Count == 0 ? $"No new games on {drive}" : $"Added {added.Count} game{(added.Count == 1 ? "" : "s")} from {drive}{(stopped ? " (stopped early)" : "")}");
         _ = Library.HashMissingAsync();
+        FetchCovers();
     }
 
     public void StopDriveScan() => _driveScan?.Cancel();
 
     /// Rescans every library folder (at launch and from Settings).
     /// The first drive scan believed file extensions alone and took cache files for games; take those out once.
+    private bool _fetchingCovers;
+
+    /// Fetches box art for games without a picture, one at a time in the background. A game that wasn't found is
+    /// remembered for two weeks, so it isn't asked for at every start.
+    public async void FetchCovers()
+    {
+        if (_fetchingCovers || !Settings.FetchCovers) return;
+        _fetchingCovers = true;
+        try
+        {
+            var missed = CoverArt.Missed();
+            var found = 0;
+            foreach (var game in Library.Games.ToList())
+            {
+                if (!Settings.FetchCovers) break;
+                if (missed.Contains(game.Id) || CoverArt.PathFor(game) != null) continue;
+                if (await CoverArt.FetchAsync(game))
+                {
+                    found++;
+                    if (found % 8 == 1) Library.NotifyChanged();
+                }
+                else CoverArt.RememberMiss(game.Id);
+            }
+            if (found > 0) Library.NotifyChanged();
+        }
+        catch (Exception error) { Log.Write("covers: " + error.Message); }
+        finally { _fetchingCovers = false; }
+    }
+
     public async void TidyDriveScanOnce()
     {
         if (Settings.DriveScanTidied) return;
@@ -194,6 +226,7 @@ public sealed class AppModel
         if (added > 0) Library.NotifyChanged();
         if (report) Window.ShowToast(added == 0 ? "No new games in your folders" : added == 1 ? "Added 1 new game" : $"Added {added} new games");
         _ = Library.HashMissingAsync();
+        FetchCovers();
     }
 
     public void OpenGame(Game game) => Window.ShowDetail(game);

@@ -100,6 +100,18 @@ public sealed class SettingsView : IPage
             Row("Home layout", layout, () => _app.CycleLayout()),
             Row("Hide game names in the grid", hideNames, () => hideNames.IsChecked = !(hideNames.IsChecked == true))));
 
+        var covers = new ToggleSwitch { IsChecked = settings.FetchCovers, OnContent = null, OffContent = null };
+        covers.IsCheckedChanged += (_, _) =>
+        {
+            settings.FetchCovers = covers.IsChecked == true;
+            settings.Save();
+            if (settings.FetchCovers) _app.FetchCovers();
+        };
+        form.Children.Add(Section("Box art",
+            "Covers are looked up by the game's name in the libretro-thumbnails collection on GitHub; only the name is sent. Your own picture wins: put a PNG or JPG with the same name beside the game, or in the Covers folder in the data folder.",
+            Row("Find box art online", covers, () => covers.IsChecked = !(covers.IsChecked == true)),
+            Row("Open the Covers folder", KTheme.Icon(Icons.Folder, 14), () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(CoverArt.Folder) { UseShellExecute = true }))));
+
         var folderRows = new List<Control>();
         foreach (var folder in settings.LibraryFolders.ToList())
         {

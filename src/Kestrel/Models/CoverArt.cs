@@ -1,0 +1,249 @@
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Avalonia.Media.Imaging;
+using SkiaSharp;
+
+namespace Kestrel.Models;
+
+/// Box art (iOS CoverFiles and CoverArt). In order: the player's own picture (beside the game file with the same
+/// name, or in the data folder's Covers folder named after the game), then one fetched from the libretro-thumbnails
+/// database on GitHub by name, kept as Covers/<id>-box.jpg. The iOS app's other shapes come from SteamGridDB, which
+/// needs an API key, so a PC shows box scans only for now.
+public static class CoverArt
+{
+    public static string Folder => AppPaths.Ensure(Path.Combine(AppPaths.Root, "Covers"));
+    private static string IndexFolder => AppPaths.Ensure(Path.Combine(AppPaths.Root, "Cache", "CoverIndex"));
+    private static readonly string[] PictureExtensions = { ".png", ".jpg", ".jpeg", ".webp" };
+
+    // MARK: Finding a game's picture
+
+    public static string FetchedPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-box.jpg");
+
+    /// The picture to show for a game, or null for the generated cover.
+    public static string? PathFor(Game game)
+    {
+        foreach (var candidate in OwnPictures(game))
+            if (File.Exists(candidate)) return candidate;
+        var fetched = FetchedPath(game);
+        return File.Exists(fetched) ? fetched : null;
+    }
+
+    private static IEnumerable<string> OwnPictures(Game game)
+    {
+        var folder = Path.GetDirectoryName(game.Path);
+        var stem = Path.GetFileNameWithoutExtension(game.Path);
+        if (folder != null)
+            foreach (var ext in PictureExtensions) yield return Path.Combine(folder, stem + ext);
+        var safe = SafeName(game.DisplayTitle);
+        foreach (var ext in PictureExtensions)
+        {
+            yield return Path.Combine(Folder, stem + ext);
+            yield return Path.Combine(Folder, safe + ext);
+        }
+    }
+
+    private static string SafeName(string name) => string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+
+    private static readonly Dictionary<string, Bitmap?> Cache = new();
+    private static readonly Queue<string> CacheOrder = new();
+
+    /// The decoded picture, scaled to at most `width` pixels across; cached.
+    public static Bitmap? Load(Game game, int width = 480)
+    {
+        var path = PathFor(game);
+        if (path == null) return null;
+        var key = $"{path}|{File.GetLastWriteTimeUtc(path).Ticks}|{width}";
+        lock (Cache)
+            if (Cache.TryGetValue(key, out var cached)) return cached;
+        Bitmap? bitmap = null;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            bitmap = Bitmap.DecodeToWidth(stream, width, BitmapInterpolationMode.HighQuality);
+        }
+        catch (Exception error) { Log.Write($"cover {path}: {error.Message}"); }
+        lock (Cache)
+        {
+            Cache[key] = bitmap;
+            CacheOrder.Enqueue(key);
+            while (CacheOrder.Count > 400) Cache.Remove(CacheOrder.Dequeue());
+        }
+        return bitmap;
+    }
+
+    private static string MissedFile => Path.Combine(IndexFolder, "missed.json");
+
+    /// Games looked up in the last two weeks and not found.
+    public static HashSet<Guid> Missed()
+    {
+        try
+        {
+            if (File.Exists(MissedFile) && DateTime.UtcNow - File.GetCreationTimeUtc(MissedFile) < TimeSpan.FromDays(14))
+                return JsonSerializer.Deserialize<HashSet<Guid>>(File.ReadAllText(MissedFile)) ?? new();
+            File.Delete(MissedFile);
+        }
+        catch (Exception) { }
+        return new();
+    }
+
+    public static void RememberMiss(Guid id)
+    {
+        var missed = Missed();
+        if (missed.Add(id)) try { File.WriteAllText(MissedFile, JsonSerializer.Serialize(missed)); } catch (IOException) { }
+    }
+
+    // MARK: The libretro-thumbnails database
+
+    private static readonly HttpClient Http = CreateClient();
+
+    private static HttpClient CreateClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("KestrelLab");
+        return client;
+    }
+
+    private static string? Repository(GameSystem system) => system switch
+    {
+        GameSystem.nes => "Nintendo_-_Nintendo_Entertainment_System",
+        GameSystem.snes => "Nintendo_-_Super_Nintendo_Entertainment_System",
+        GameSystem.genesis => "Sega_-_Mega_Drive_-_Genesis",
+        GameSystem.segaCD => "Sega_-_Mega-CD_-_Sega_CD",
+        GameSystem.masterSystem => "Sega_-_Master_System_-_Mark_III",
+        GameSystem.gameGear => "Sega_-_Game_Gear",
+        GameSystem.saturn => "Sega_-_Saturn",
+        GameSystem.dreamcast => "Sega_-_Dreamcast",
+        GameSystem.gb => "Nintendo_-_Game_Boy",
+        GameSystem.gbc => "Nintendo_-_Game_Boy_Color",
+        GameSystem.gba => "Nintendo_-_Game_Boy_Advance",
+        GameSystem.n64 => "Nintendo_-_Nintendo_64",
+        GameSystem.nds => "Nintendo_-_Nintendo_DS",
+        GameSystem.n3ds => "Nintendo_-_Nintendo_3DS",
+        GameSystem.gamecube => "Nintendo_-_GameCube",
+        GameSystem.wii => "Nintendo_-_Wii",
+        GameSystem.wiiu => "Nintendo_-_Wii_U",
+        GameSystem.ps1 => "Sony_-_PlayStation",
+        GameSystem.ps2 => "Sony_-_PlayStation_2",
+        GameSystem.psp => "Sony_-_PlayStation_Portable",
+        GameSystem.vita => "Sony_-_PlayStation_Vita",
+        GameSystem.pcEngine => "NEC_-_PC_Engine_-_TurboGrafx_16",
+        GameSystem.atari2600 => "Atari_-_2600",
+        GameSystem.lynx => "Atari_-_Lynx",
+        GameSystem.wonderSwan => "Bandai_-_WonderSwan",
+        // No Switch collection in the database (as on iOS).
+        _ => null,
+    };
+
+    private static readonly Dictionary<GameSystem, List<string>> Listings = new();
+
+    /// Looks up and saves box art for one game. True when a picture was saved.
+    public static async Task<bool> FetchAsync(Game game, CancellationToken cancel = default)
+    {
+        if (Repository(game.System) is not string repository) return false;
+        var original = Path.GetFileNameWithoutExtension(game.Path);
+        // The database replaces these characters in file names.
+        var direct = string.Concat(original.Select(c => "&*/:`<>?\\|\"".Contains(c) ? '_' : c));
+        var data = await DownloadAsync(repository, direct, cancel);
+        if (data == null && BestMatch(game.Title, await ListingAsync(game.System, repository, cancel)) is string name)
+            data = await DownloadAsync(repository, name, cancel);
+        if (data == null || Normalized(data) is not byte[] jpeg) return false;
+        await File.WriteAllBytesAsync(FetchedPath(game), jpeg, cancel);
+        return true;
+    }
+
+    private static async Task<byte[]?> DownloadAsync(string repository, string name, CancellationToken cancel, int followLinks = 2)
+    {
+        var url = $"https://raw.githubusercontent.com/libretro-thumbnails/{repository}/master/Named_Boxarts/{Uri.EscapeDataString(name)}.png";
+        try
+        {
+            using var response = await Http.GetAsync(url, cancel);
+            if (!response.IsSuccessStatusCode) return null;
+            var data = await response.Content.ReadAsByteArrayAsync(cancel);
+            // Some names are symbolic links: GitHub serves the target's file name instead of the picture.
+            if (data.Length < 512 && followLinks > 0)
+            {
+                var target = System.Text.Encoding.UTF8.GetString(data).Trim();
+                if (target.EndsWith(".png", StringComparison.Ordinal) && !target.Contains('/'))
+                    return await DownloadAsync(repository, target[..^4], cancel, followLinks - 1);
+            }
+            return data;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException) { return null; }
+    }
+
+    /// Scales a picture to at most 960 pixels on its long side, as JPEG (iOS CoverFiles.normalized).
+    private static byte[]? Normalized(byte[] data)
+    {
+        using var source = SKBitmap.Decode(data);
+        if (source == null) return null;
+        var scale = Math.Min(1, 960.0 / Math.Max(source.Width, source.Height));
+        using var scaled = scale < 1
+            ? source.Resize(new SKImageInfo((int)(source.Width * scale), (int)(source.Height * scale)), SKFilterQuality.High)
+            : source.Copy();
+        using var image = SKImage.FromBitmap(scaled);
+        using var jpeg = image.Encode(SKEncodedImageFormat.Jpeg, 86);
+        return jpeg?.ToArray();
+    }
+
+    /// Names of every box scan for a console, cached on disk for two weeks. Only the box art folder is listed:
+    /// the whole tree is too large for GitHub to answer for the biggest consoles.
+    private static async Task<List<string>> ListingAsync(GameSystem system, string repository, CancellationToken cancel)
+    {
+        lock (Listings) if (Listings.TryGetValue(system, out var cached)) return cached;
+        var file = Path.Combine(IndexFolder, system.RawValue() + ".json");
+        List<string>? names = null;
+        try
+        {
+            if (File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < TimeSpan.FromDays(14))
+                names = JsonSerializer.Deserialize<List<string>>(await File.ReadAllTextAsync(file, cancel));
+        }
+        catch (Exception) { names = null; }
+        if (names == null)
+        {
+            names = new List<string>();
+            var root = await TreeAsync(repository, "master", cancel);
+            var folder = root?.FirstOrDefault(entry => entry.path == "Named_Boxarts");
+            if (folder != null && await TreeAsync(repository, folder.sha, cancel) is { } boxes)
+                names = boxes.Where(entry => entry.path.EndsWith(".png", StringComparison.Ordinal)).Select(entry => entry.path[..^4]).ToList();
+            if (names.Count > 0) await File.WriteAllTextAsync(file, JsonSerializer.Serialize(names), cancel);
+        }
+        lock (Listings) Listings[system] = names;
+        return names;
+    }
+
+    private sealed record TreeEntry(string path, string sha);
+    private sealed record Tree(List<TreeEntry> tree);
+
+    private static async Task<List<TreeEntry>?> TreeAsync(string repository, string reference, CancellationToken cancel)
+    {
+        try
+        {
+            var json = await Http.GetStringAsync($"https://api.github.com/repos/libretro-thumbnails/{repository}/git/trees/{reference}", cancel);
+            return JsonSerializer.Deserialize<Tree>(json)?.tree;
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException) { return null; }
+    }
+
+    // MARK: Matching (iOS CoverArt.key / bestMatch)
+
+    /// A name reduced to comparable words: no region tags, punctuation, articles, accents or case.
+    public static string Key(string name)
+    {
+        var untagged = Regex.Replace(name, @"\s*[\(\[][^\)\]]*[\)\]]", "");
+        var folded = string.Concat(untagged.Normalize(System.Text.NormalizationForm.FormD)
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark));
+        var words = Regex.Split(folded.ToLowerInvariant(), "[^a-z0-9]+").Where(w => w.Length > 0 && w != "the" && w != "and");
+        return string.Concat(words);
+    }
+
+    public static string? BestMatch(string title, List<string> names)
+    {
+        var wanted = Key(title);
+        if (wanted.Length < 3) return null;
+        var candidates = names.Where(name => Key(name) == wanted).ToList();
+        if (candidates.Count == 0 && wanted.Length >= 6) candidates = names.Where(name => Key(name).StartsWith(wanted, StringComparison.Ordinal)).ToList();
+        static int Rank(string name) => name.Contains("(USA") ? 0 : name.Contains("(World") ? 1 : name.Contains("(Europe") ? 2 : 3;
+        return candidates.OrderBy(Rank).ThenBy(name => name.Length).FirstOrDefault();
+    }
+}

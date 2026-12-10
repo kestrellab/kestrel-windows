@@ -118,6 +118,8 @@ public sealed class AppSettings
     public double SoundLevel { get; set; } = 0.4;
     public double GameLevel { get; set; } = 1;
     public bool KeepAwake { get; set; } = true;
+    /// Look up box art by name in the libretro-thumbnails database (iOS does this on import).
+    public bool FetchCovers { get; set; } = true;
     public List<string> LibraryFolders { get; set; } = new();
     /// Set once the library has been tidied of files the first drive scan wrongly took for games.
     public bool DriveScanTidied { get; set; }

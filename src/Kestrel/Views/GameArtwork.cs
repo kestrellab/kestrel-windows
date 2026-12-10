@@ -4,16 +4,23 @@ using Kestrel.Models;
 
 namespace Kestrel.Views;
 
-/// A game's cover (iOS GameArtwork). Box art lookups come later (PLAN.md); every game shows its generated cover:
-/// the system's gradient, a texel pattern seeded by the title, and the title itself.
+/// A game's cover (iOS GameArtwork): its box art when it has some (CoverArt), else a generated cover: the system's
+/// gradient, a texel pattern seeded by the title, and the title itself.
 public sealed class GameArtwork : Grid
 {
     public GameArtwork(Game game, bool showsTitle = true, bool showsSystemTag = true)
     {
         ClipToBounds = true;
         Children.Add(new Border { Background = game.System.Gradient() });
-        Children.Add(new TexelPattern(Seed(game.Title)));
-        Children.Add(new Border
+        if (CoverArt.Load(game) is { } picture)
+        {
+            // A box scan rarely has the tile's shape: it fills the tile, over a blurred copy for any margin.
+            Children.Add(new Image { Source = picture, Stretch = Stretch.UniformToFill, Opacity = 0.55, Effect = new BlurEffect { Radius = 18 } });
+            Children.Add(new Image { Source = picture, Stretch = Stretch.Uniform });
+            showsTitle = false;
+        }
+        else Children.Add(new TexelPattern(Seed(game.Title)));
+        if (showsTitle) Children.Add(new Border
         {
             Background = KTheme.Vertical((Colors.Transparent, 0.5), (Colors.Black.Opacity(0.55), 1)),
             IsHitTestVisible = false,
