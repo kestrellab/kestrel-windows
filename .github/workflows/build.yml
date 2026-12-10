@@ -96,10 +96,22 @@ jobs:
         with:
           path: build/emulators/xenia
           key: emu-xenia-${{ hashFiles('emulators/build-xenia.ps1') }}
+      # Xenia compiles its Vulkan shaders with glslangValidator and spirv-opt: MSYS2's builds of them (from source),
+      # found at the end of PATH so Visual Studio's own tools come first.
+      - uses: msys2/setup-msys2@v2
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            mingw-w64-x86_64-glslang
+            mingw-w64-x86_64-spirv-tools
       - name: Build Xenia Canary from source
         if: steps.cache.outputs.cache-hit != 'true'
         shell: pwsh
-        run: ./emulators/build-xenia.ps1
+        run: |
+          $env:PATH = "$env:PATH;$env:RUNNER_TEMP\msys64\mingw64\bin"
+          ./emulators/build-xenia.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: emu-xenia
