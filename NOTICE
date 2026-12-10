@@ -52,6 +52,7 @@ Azahar               Nintendo 3DS                     GPL-2.0+         github.co
                                                                        at 6f293a24daa292bd02b4ffee1a2adb5435e1ae00
                                                                        with cores/patches/azahar-*.patch
 SDL 2                Controllers and sound            zlib             libsdl.org (via the Ultz.Native.SDL package)
+SharpCompress        Reading .7z archives             MIT              github.com/adamhathcock/sharpcompress
 Avalonia UI          The app's interface              MIT              github.com/AvaloniaUI/Avalonia
 .NET runtime         The app's runtime                MIT              github.com/dotnet/runtime
 SkiaSharp / Skia     Drawing (through Avalonia)       MIT / BSD-3      github.com/mono/SkiaSharp

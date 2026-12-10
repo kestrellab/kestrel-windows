@@ -1,30 +1,63 @@
 using System.IO.Compression;
+using SharpCompress.Archives.SevenZip;
 
 namespace Kestrel.Models;
 
-/// Cartridge games kept in a .zip, as most collections keep them (the iOS importer unpacks them on import). The
-/// library keeps the .zip; playing unpacks the game once into the data folder's Cache\Unpacked, which keeps the most
-/// recently played few.
+/// Cartridge games kept in a .zip or .7z, as most collections keep them (the iOS importer unpacks them on import). The
+/// library keeps the archive; playing unpacks the game once into the data folder's Cache\Unpacked, which keeps the
+/// most recently played few. .7z is read with SharpCompress (MIT).
 public static class Archives
 {
     private const long LargestGame = 512L << 20;
     private const int KeepUnpacked = 8;
 
     /// The game file inside, its console and extension: the largest entry with a cartridge extension.
-    public static (string entry, GameSystem system, string ext)? GameInside(string zip)
+    public static bool IsArchive(string path) =>
+        path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".7z", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSevenZip(string path) => path.EndsWith(".7z", StringComparison.OrdinalIgnoreCase);
+
+    /// Every file in the archive: its name inside and its size.
+    private static List<(string name, long size)> Entries(string path)
+    {
+        if (IsSevenZip(path))
+        {
+            using var seven = SevenZipArchive.Open(path);
+            return seven.Entries.Where(entry => !entry.IsDirectory && entry.Key != null).Select(entry => (entry.Key!, entry.Size)).ToList();
+        }
+        using var zip = ZipFile.OpenRead(path);
+        return zip.Entries.Where(entry => !entry.FullName.EndsWith('/')).Select(entry => (entry.FullName, entry.Length)).ToList();
+    }
+
+    private static void Extract(string path, string name, string target)
+    {
+        if (IsSevenZip(path))
+        {
+            using var seven = SevenZipArchive.Open(path);
+            var entry = seven.Entries.FirstOrDefault(e => e.Key == name) ?? throw new InvalidDataException("The game in this archive couldn't be read.");
+            using var input = entry.OpenEntryStream();
+            using var output = File.Create(target);
+            input.CopyTo(output);
+            return;
+        }
+        using var zip = ZipFile.OpenRead(path);
+        var file = zip.GetEntry(name) ?? throw new InvalidDataException("The game in this archive couldn't be read.");
+        file.ExtractToFile(target, overwrite: true);
+    }
+
+    public static (string entry, GameSystem system, string ext)? GameInside(string archive)
     {
         try
         {
-            using var archive = ZipFile.OpenRead(zip);
             (string, GameSystem, string)? best = null;
             long bestSize = -1;
-            foreach (var entry in archive.Entries)
+            foreach (var (name, size) in Entries(archive))
             {
-                if (entry.Length == 0 || entry.Length > LargestGame || entry.FullName.EndsWith('/')) continue;
-                var ext = Path.GetExtension(entry.Name).TrimStart('.').ToLowerInvariant();
-                if (RomIdentifier.CartridgeSystem(ext) is not GameSystem system || entry.Length <= bestSize) continue;
-                best = (entry.FullName, system, ext);
-                bestSize = entry.Length;
+                if (size == 0 || size > LargestGame) continue;
+                var ext = Path.GetExtension(name).TrimStart('.').ToLowerInvariant();
+                if (RomIdentifier.CartridgeSystem(ext) is not GameSystem system || size <= bestSize) continue;
+                best = (name, system, ext);
+                bestSize = size;
             }
             return best;
         }
@@ -36,16 +69,14 @@ public static class Archives
     /// The game's file to hand the core: the zip's game unpacked (reused while the zip is unchanged), or the path as is.
     public static string Playable(Game game)
     {
-        if (!game.Path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return game.Path;
-        if (GameInside(game.Path) is not { } inside) throw new InvalidDataException("This .zip has no game in it that Kestrel Lab can play.");
+        if (!IsArchive(game.Path)) return game.Path;
+        if (GameInside(game.Path) is not { } inside) throw new InvalidDataException("This archive has no game in it that Kestrel Lab can play.");
         var folder = AppPaths.Ensure(Path.Combine(Folder, game.Id.ToString().ToUpperInvariant()));
         var target = Path.Combine(folder, Path.GetFileName(inside.entry));
         var zipTime = File.GetLastWriteTimeUtc(game.Path);
         if (!File.Exists(target) || File.GetLastWriteTimeUtc(target) < zipTime)
         {
-            using var archive = ZipFile.OpenRead(game.Path);
-            var entry = archive.GetEntry(inside.entry) ?? throw new InvalidDataException("The game in this .zip couldn't be read.");
-            entry.ExtractToFile(target + ".tmp", overwrite: true);
+            Extract(game.Path, inside.entry, target + ".tmp");
             File.Move(target + ".tmp", target, overwrite: true);
         }
         Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow);

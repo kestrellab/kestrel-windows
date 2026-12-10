@@ -24,9 +24,8 @@ switch ($Core) {
     # submodule, which is source plus its build scripts; it is off until it can be built here from that source.
     $options = @('-DLIBRETRO=ON', '-DUSE_FFMPEG=OFF', '-DUSE_DISCORD=OFF', '-DUSE_MINIUPNPC=OFF', '-DUSE_SYSTEM_LIBPNG=OFF',
       '-DUSE_CCACHE=OFF', '-DHEADLESS=OFF', '-DUNITTEST=OFF')
-    # draw_text_uwp.cpp is built on every Windows build and uses Microsoft::WRL without including it. WRL is
-    # force-included into that file only: windows.h's macros break glslang's grammar when included everywhere.
-    $options += "-DCMAKE_PROJECT_INCLUDE=$root/cores/msvc/ppsspp-wrl.cmake"
+    # draw_text_uwp.cpp, which a libretro build can't compile and doesn't use, is left out (see the file).
+    $options += "-DCMAKE_PROJECT_INCLUDE=$root/cores/msvc/ppsspp-libretro.cmake"
     $target = 'ppsspp_libretro'; $patches = @('ppsspp-0002-*'); $license = 'LICENSE.TXT'
   }
   'dolphin' {

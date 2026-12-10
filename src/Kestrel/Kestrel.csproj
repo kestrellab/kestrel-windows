@@ -39,6 +39,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
     <!-- SDL2.dll (zlib licence) for controllers and sound. Our own P/Invoke declarations are in Controller/Sdl.cs. -->
     <PackageReference Include="Ultz.Native.SDL" Version="2.32.10" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
   </ItemGroup>
 
 </Project>
