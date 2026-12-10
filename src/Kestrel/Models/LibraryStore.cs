@@ -119,6 +119,8 @@ public sealed class AppSettings
     public bool HideGameNames { get; set; }
     public double SoundLevel { get; set; } = 0.4;
     public double GameLevel { get; set; } = 1;
+    /// Menu music (an ambient chord, as on iPhone); off by default there too.
+    public double MusicLevel { get; set; }
     public bool KeepAwake { get; set; } = true;
     /// Look up box art by name in the libretro-thumbnails database (iOS does this on import).
     public bool FetchCovers { get; set; } = true;

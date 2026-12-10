@@ -21,7 +21,8 @@ public sealed class AppModel
     public AppModel(MainWindow window)
     {
         Window = window;
-        Audio = new MenuAudio(() => Settings.SoundLevel);
+        Audio = new MenuAudio(() => Settings.SoundLevel, () => Settings.MusicLevel);
+        Audio.MusicChanged();
         Pad.OnCommand = command =>
         {
             if (MenuAudio.CueFor(command) is MenuAudio.Cue cue) Audio.Play(cue);
@@ -260,6 +261,8 @@ public sealed class AppModel
             Window.ShowHome();
         };
         Window.Aurora.Animating = false;
+        Audio.GamePlaying = true;
+        player.Closed += (_, _) => Audio.GamePlaying = false;
         player.Show();
         player.Activate();
         // The library steps aside while a game plays, so it can't cover the game or keep the taskbar up.

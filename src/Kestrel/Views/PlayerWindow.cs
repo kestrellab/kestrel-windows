@@ -63,7 +63,7 @@ public sealed class PlayerWindow : Window
         if (TestScript != null) { Width = 1280; Height = 800; }
         _screen.Children.Add(_image);
         _session.Volume = () => _app.Settings.GameLevel;
-        _latestSlot = SaveStateStore.Slots(session.Game.Id).FirstOrDefault();
+        _latestSlot = SaveStateStore.Timeline(session.Game.Id).FirstOrDefault();
         _prefs = GamePreferences.For(session.Game.Id);
         ApplyPictureSettings();
 
@@ -193,7 +193,7 @@ public sealed class PlayerWindow : Window
             var state = await _session.SaveStateAsync();
             var picture = Thumbnail();
             var id = _session.Game.Id;
-            if (state != null) await Task.Run(() => SaveStateStore.Write(state, picture, id, "auto"));
+            if (state != null && await Task.Run(() => SaveStateStore.Write(state, picture, id, "auto")) is SaveSlot slot) _latestSlot ??= slot;
         }
         catch (Exception error) { Log.Write("automatic save: " + error.Message); }
         finally { _autoSaving = false; }
@@ -753,7 +753,7 @@ public sealed class PlayerWindow : Window
     {
         if (_picking == null || _pickIndex >= _picking.Count) return;
         SaveStateStore.Delete(_picking[_pickIndex]);
-        _latestSlot = SaveStateStore.Slots(_session.Game.Id).FirstOrDefault();
+        _latestSlot = SaveStateStore.Timeline(_session.Game.Id).FirstOrDefault();
         _picking.RemoveAt(_pickIndex);
         if (_picking.Count == 0) { ClosePicker(); return; }
         _pickIndex = Math.Min(_pickIndex, _picking.Count - 1);

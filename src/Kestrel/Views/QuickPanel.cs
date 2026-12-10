@@ -9,7 +9,7 @@ namespace Kestrel.Views;
 /// controller. A small panel hanging from the top-right controls.
 public sealed class QuickPanel : IPage
 {
-    private enum Row { game, sounds, keepAwake, layout }
+    private enum Row { game, sounds, music, keepAwake, layout }
 
     private readonly AppModel _app;
     private readonly Border _root;
@@ -55,6 +55,7 @@ public sealed class QuickPanel : IPage
         _rows.Children.Clear();
         _rows.Children.Add(Level(Row.game, "Game", Icons.Controller, _app.Settings.GameLevel, value => _app.Settings.GameLevel = value));
         _rows.Children.Add(Level(Row.sounds, "Sounds", Icons.Waveform, _app.Settings.SoundLevel, value => _app.Settings.SoundLevel = value));
+        _rows.Children.Add(Level(Row.music, "Music", Icons.Music, _app.Settings.MusicLevel, value => { _app.Settings.MusicLevel = value; _app.Audio.MusicChanged(); }));
         var toggles = new UniformGrid { Columns = 2 };
         toggles.Children.Add(Toggle(Row.keepAwake, "Keep awake", _app.Settings.KeepAwake ? "On" : "Off", Icons.Moon, ToggleKeepAwake).Pad(0, 0, 5, 0));
         toggles.Children.Add(Toggle(Row.layout, "Layout", AppSettings.LayoutLabel(_app.Settings.Layout), Icons.Grid, () => _app.CycleLayout()).Pad(5, 0, 0, 0));
@@ -122,7 +123,7 @@ public sealed class QuickPanel : IPage
         switch (command)
         {
             case PadCommand.up:
-                _selection = _selection == (int)Row.layout ? (int)Row.sounds : Math.Max(0, _selection - 1);
+                _selection = _selection == (int)Row.layout ? (int)Row.music : Math.Max(0, _selection - 1);
                 Build();
                 break;
             case PadCommand.down:
@@ -135,6 +136,10 @@ public sealed class QuickPanel : IPage
                 {
                     case Row.game: _app.Settings.GameLevel = Math.Clamp(Math.Round((_app.Settings.GameLevel + step) * 10) / 10, 0, 1); break;
                     case Row.sounds: _app.Settings.SoundLevel = Math.Clamp(Math.Round((_app.Settings.SoundLevel + step) * 10) / 10, 0, 1); break;
+                    case Row.music:
+                        _app.Settings.MusicLevel = Math.Clamp(Math.Round((_app.Settings.MusicLevel + step) * 10) / 10, 0, 1);
+                        _app.Audio.MusicChanged();
+                        break;
                     case Row.keepAwake when command == PadCommand.right: _selection = (int)Row.layout; break;
                     case Row.layout when command == PadCommand.left: _selection = (int)Row.keepAwake; break;
                 }

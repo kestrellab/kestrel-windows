@@ -42,6 +42,7 @@ public static class Icons
     public const string Code = "";            // chevron.left.forwardslash.chevron.right
     public const string History = "";         // clock.arrow.circlepath
     public const string Photo = "";            // photo
+    public const string Music = "";            // music.note
     public const string FastForward = "";       // forward.fill
     public const string Rewind = "";            // backward.fill
 }

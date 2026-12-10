@@ -118,6 +118,13 @@ public sealed class GameDetailView : IPage
         cells.Children.Add(CoverArt.PathFor(game) != null
             ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
             : Focusable(Cell("Find box art", Icons.Search), () => _ = FindArtAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+        // The console's buttons and keys (iOS: the game page's Controls row).
+        cells.Children.Add(Focusable(Cell("Controls", Icons.Controller), () =>
+        {
+            var settings = new SettingsView(_app, null);
+            _app.Window.ShowSheet(settings);
+            settings.Navigate("Controls:" + game.System.RawValue());
+        }, 18, 1.03).Pad(5, 5, 5, 5));
 
         var notice = playable ? null : KTheme.Body($"{game.System.Name()} games can't be played in this build yet; more consoles are on the way.", 13, opacity: 0.65);
         var right = UI.VStack(12, titleBlock, chips, play, notice, cells);
