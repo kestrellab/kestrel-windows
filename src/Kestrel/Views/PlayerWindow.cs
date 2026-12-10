@@ -885,7 +885,9 @@ public sealed class PlayerWindow : Window
                 break;
             case PauseItem.save:
                 var state = await _session.SaveStateAsync();
-                var slot = state == null ? null : SaveStateStore.Write(state, Thumbnail(), _session.Game.Id);
+                var picture = Thumbnail();
+                var gameId = _session.Game.Id;
+                var slot = state == null ? null : await Task.Run(() => SaveStateStore.Write(state, picture, gameId));
                 if (slot != null) _latestSlot = slot;
                 ShowToast(slot != null ? "Saved" : "Couldn't save");
                 Resume();

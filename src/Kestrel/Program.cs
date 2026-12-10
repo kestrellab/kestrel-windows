@@ -35,6 +35,27 @@ public static class Program
             File.WriteAllLines(args[1], lines);
             return failed ? 1 : 0;
         }
+        if (args.Length > 2 && args[0] == "--pack")
+        {
+            // `KestrelLab.exe --pack <report.txt> <files...>`: packs each file as a large save state is packed and unpacks
+            // it again (the save-state compression check): sizes, times, and whether the bytes came back the same.
+            var lines = new List<string>();
+            var failed = false;
+            foreach (var file in args.Skip(2))
+            {
+                var data = File.ReadAllBytes(file);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var packed = Kestrel.Emulation.AppleLz4.Encode(data);
+                var packMs = clock.ElapsedMilliseconds;
+                clock.Restart();
+                var back = packed == null ? data : Kestrel.Emulation.AppleLz4.Decode(packed);
+                var same = back != null && back.AsSpan().SequenceEqual(data);
+                failed |= !same;
+                lines.Add($"{Path.GetFileName(file)}: {data.Length} -> {packed?.Length.ToString() ?? "not smaller"} bytes, pack {packMs} ms, unpack {clock.ElapsedMilliseconds} ms, {(same ? "same" : "DIFFERENT")}");
+            }
+            File.WriteAllLines(args[1], lines);
+            return failed ? 1 : 0;
+        }
         if (args.Length > 1 && args[0] == "--play") PlayOnStart = Path.GetFullPath(args[1]);
         if (args.Length > 1 && args[0] == "--open") OpenOnStart = args[1];
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

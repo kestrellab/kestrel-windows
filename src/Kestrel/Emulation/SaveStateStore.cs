@@ -37,6 +37,12 @@ public static class SaveStateStore
     }
 
     public const int AutoLimit = 40;
+    /// Automatic saves of one game stop at this much disk (the newest few are always kept): a GameCube or Wii state is
+    /// 25-100 MB even packed, and 40 of them would fill gigabytes.
+    public const long AutoBytes = 1L << 30;
+    private const int AutoKeep = 5;
+    /// States from this size up are packed (iOS SaveStateStore.largeState); smaller ones save instantly as they are.
+    private const int LargeState = 8 << 20;
 
     /// Manual and automatic saves together, newest first (the rewind timeline).
     public static List<SaveSlot> Timeline(Guid gameId) =>
@@ -48,10 +54,32 @@ public static class SaveStateStore
         var existing = Slots(gameId, kind);
         var next = (existing.Select(slot => slot.Index).DefaultIfEmpty(0).Max()) + 1;
         var slot = new SaveSlot(gameId, kind, next, DateTime.UtcNow);
-        if (kind == "auto") foreach (var old in existing.Skip(AutoLimit - 1)) Delete(old);
-        AtomicFile.Write(slot.StatePath, state);
+        var stored = state;
+        if (state.Length >= LargeState && AppleLz4.Encode(state) is { } packed)
+        {
+            stored = new byte[packed.Length + 4];
+            "TXL4"u8.CopyTo(stored);
+            packed.CopyTo(stored, 4);
+        }
+        if (kind == "auto")
+        {
+            foreach (var old in existing.Skip(AutoLimit - 1)) Delete(old);
+            // Then by size: the oldest go until this one fits in AutoBytes.
+            long used = stored.Length;
+            foreach (var old in existing.Take(AutoLimit - 1).Select((slot, index) => (slot, index)))
+            {
+                used += SizeOf(old.slot);
+                if (old.index >= AutoKeep - 1 && used > AutoBytes) Delete(old.slot);
+            }
+        }
+        AtomicFile.Write(slot.StatePath, stored);
         if (thumbnailPng != null) AtomicFile.Write(slot.ThumbnailPath, thumbnailPng);
         return slot;
+    }
+
+    private static long SizeOf(SaveSlot slot)
+    {
+        try { return new FileInfo(slot.StatePath).Length; } catch (IOException) { return 0; }
     }
 
     public static void Delete(SaveSlot slot)
@@ -60,7 +88,8 @@ public static class SaveStateStore
         catch (IOException) { }
     }
 
-    /// The state's bytes. The iPhone compresses large states: TXL4 (Apple's LZ4) is read here; TXLZ (LZFSE) not yet.
+    /// The state's bytes. Large states are packed: TXL4 (Apple's LZ4, written by both apps) is read here; TXLZ (the
+    /// iPhone's LZFSE) not yet.
     public static byte[]? Read(SaveSlot slot)
     {
         var data = File.ReadAllBytes(slot.StatePath);
