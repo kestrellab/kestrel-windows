@@ -275,16 +275,16 @@ def main() -> None:
     # Cue sheets: a PlayStation track and a Mega CD track, and a playlist naming the first.
     with open(os.path.join(discs, "ps1-raw.iso"), "rb") as f:
         track = f.read()
-    with open(os.path.join(discs, "ps1 track.bin"), "wb") as f:
+    with open(os.path.join(discs, "ps1-track.bin"), "wb") as f:
         f.write(track)
     with open(os.path.join(discs, "ps1.cue"), "w") as f:
-        f.write('FILE "ps1 track.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n')
+        f.write('FILE "ps1-track.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n')
     with open(os.path.join(discs, "segacd.iso"), "rb") as f:
         track = f.read()
-    with open(os.path.join(discs, "segacd track.bin"), "wb") as f:
+    with open(os.path.join(discs, "segacd-track.bin"), "wb") as f:
         f.write(track)
     with open(os.path.join(discs, "segacd.cue"), "w") as f:
-        f.write('FILE "segacd track.bin" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')
+        f.write('FILE "segacd-track.bin" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')
     with open(os.path.join(discs, "ps1.m3u"), "w") as f:
         f.write("ps1.cue\n")
 
