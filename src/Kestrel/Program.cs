@@ -109,7 +109,9 @@ public static class SelfTest
             var again = state != null && core.Unserialize(state);
             report.Add($"restore: {restored}, after 10 frames: {again}");
             report.Add($"battery RAM: {core.SaveRam.Length} bytes");
-            ok = core.FrameSerial > 0 && core.FrameWidth > 0 && samples > 0 && restored && again;
+            // A test program that never starts the sound hardware (the N64 one) makes no sound: KESTREL_SELFTEST_SILENT.
+            var silentOk = System.Environment.GetEnvironmentVariable("KESTREL_SELFTEST_SILENT") == "1";
+            ok = core.FrameSerial > 0 && core.FrameWidth > 0 && (samples > 0 || silentOk) && restored && again;
         }
         catch (Exception error)
         {

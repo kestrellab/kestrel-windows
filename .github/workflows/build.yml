@@ -112,14 +112,17 @@ jobs:
         run: |
           python tools/make_test_roms.py test-roms
           $failed = $false
-          foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'), @('mgba_libretro', 'selftest.gb'), @('mgba_libretro', 'selftest.gba'), @('clownmdemu_libretro', 'selftest.md'), @('pcsx_rearmed_libretro', 'selftest.exe'), @('melonds_libretro', 'selftest.nds'))) {
+          foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'), @('mgba_libretro', 'selftest.gb'), @('mgba_libretro', 'selftest.gba'), @('clownmdemu_libretro', 'selftest.md'), @('pcsx_rearmed_libretro', 'selftest.exe'), @('melonds_libretro', 'selftest.nds'), @('mupen64plus_next_libretro', 'selftest.z64'))) {
+            # No GPU on the runner: the N64 test draws with the core's software renderer (angrylion).
+            $env:KESTREL_CORE_OPTIONS = if ($pair[1] -eq 'selftest.z64') { 'mupen64plus-rdp-plugin=angrylion' } else { '' }
+            $env:KESTREL_SELFTEST_SILENT = if ($pair[1] -eq 'selftest.z64') { '1' } else { '' }
             $report = "selftest-$($pair[0])-$([IO.Path]::GetExtension($pair[1]).TrimStart('.')).txt"
             $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "out/KestrelLab/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report, "frame-$($pair[1]).bmp" -Wait -PassThru
             "== $($pair[0]) with $($pair[1]): exit code $($p.ExitCode)"
             if (Test-Path $report) { Get-Content $report }
             if ($p.ExitCode -ne 0) { $failed = $true }
             # Test programs that paint the screen blue must show blue in the middle.
-            if ($pair[1] -in 'selftest.nes', 'selftest.md', 'selftest.exe', 'selftest.nds') {
+            if ($pair[1] -in 'selftest.nes', 'selftest.md', 'selftest.exe', 'selftest.nds', 'selftest.z64') {
               $line = (Get-Content $report | Where-Object { $_ -like 'middle pixel: #*' }) -replace 'middle pixel: #', ''
               $r = [Convert]::ToInt32($line.Substring(0, 2), 16); $b = [Convert]::ToInt32($line.Substring(4, 2), 16)
               if (-not ($b -gt 180 -and $r -lt 60)) { "wrong picture: $($pair[1]) shows #$line, expected blue"; $failed = $true }
