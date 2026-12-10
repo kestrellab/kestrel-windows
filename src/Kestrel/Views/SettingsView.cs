@@ -65,6 +65,7 @@ public sealed class SettingsView : IPage
         else if (_detail == "Cloud Sync") BuildCloudSync(form);
         else if (_detail == AddGamesPage) BuildAddGames(form);
         else if (_detail == ControlsPage) BuildControls(form);
+        else if (_detail == SystemFilesPage) BuildSystemFiles(form);
         else if (DetailSystem is GameSystem system) BuildConsoleControls(form, system);
         else BuildMain(form);
         _scroll.Content = form;
@@ -149,7 +150,7 @@ public sealed class SettingsView : IPage
             Row("Cloud Sync", Chevron(settings.SyncFolder != null ? "Folder" : settings.EffectiveSyncFolder != null ? "iCloud Drive" : "Off"), () => { _detail = "Cloud Sync"; _focus = 0; Build(); }, Icons.Cloud)));
 
         form.Children.Add(Section(null, "Keys, BIOS and firmware from your own consoles. Most games don't need them.",
-            Row("System files", Chevron("Open folder"), () => OpenFolder(AppPaths.SystemFiles), Icons.Key)));
+            Row("System files", Chevron(SystemFile.All.Count(f => f.Installed.Count > 0) is var n && n > 0 ? $"{n} added" : ""), () => { _detail = SystemFilesPage; _focus = 0; Build(); }, Icons.Key)));
 
         form.Children.Add(Section(null,
             "Where Kestrel Lab keeps your saves, save states, settings and system files. Changing it moves them there. Your games stay where they are.",
@@ -213,13 +214,55 @@ public sealed class SettingsView : IPage
 
     // MARK: Add games
 
+    public const string SystemFilesPage = "System files";
+
+    /// The iPhone's System files page: what each console can use, whether it's added, and Add / Replace / Remove.
+    private void BuildSystemFiles(StackPanel form)
+    {
+        form.Children.Add(KTheme.Body("Kestrel Lab never includes or downloads these files. Dump them from consoles you own, then add them here. Every game runs without them.", 13, opacity: 0.65)
+            .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(4, 0, 4, 4); }));
+        foreach (var file in SystemFile.All)
+        {
+            var installed = file.Installed;
+            var rows = new List<Control>
+            {
+                Row(file.Title, Chevron(installed.Count > 0 ? "Added · " + string.Join(", ", installed) : "Optional"), () => _ = AddSystemFile(file), Icons.Key),
+                Row(installed.Count > 0 ? "Replace…" : "Add…", null, () => _ = AddSystemFile(file), Icons.Plus),
+            };
+            if (installed.Count > 0) rows.Add(Row("Remove", null, () => { file.Remove(); Build(); }, Icons.Close));
+            form.Children.Add(Section(file.System.Name(), file.Detail, rows.ToArray()));
+        }
+        form.Children.Add(Section("Other consoles", null, SystemFile.NothingNeeded.Select(n => (Control)KTheme.Body(
+                (n.system == GameSystem.gamecube ? "GameCube and Wii" : n.system.Name()) + ": " + n.note, 13, opacity: 0.75)
+            .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(16, 10); })).ToArray()));
+        form.Children.Add(Section(null, null, Row("Open the System folder", Chevron(""), () => OpenFolder(AppPaths.SystemFiles), Icons.Folder)));
+    }
+
+    private async System.Threading.Tasks.Task AddSystemFile(SystemFile file)
+    {
+        var picked = await _app.Window.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = $"Add the {file.System.Name()} {file.Title}",
+            AllowMultiple = file.Id is "dsBIOS" or "dcBIOS",
+        });
+        var paths = picked.Select(p => p.TryGetLocalPath()).OfType<string>().ToList();
+        if (paths.Count == 0) return;
+        try
+        {
+            foreach (var path in paths) file.Install(path);
+            _app.Window.ShowToast($"{file.System.Name()} {file.Title.Split(' ')[0]} added");
+        }
+        catch (Exception error) { _app.Window.ShowToast(error.Message); }
+        Build();
+    }
+
     private void BuildAddGames(StackPanel form)
     {
         _scanText = null;
         _builtForScan = _app.ScanningDrive;
         form.Children.Add(Section(null,
-            "Games are played from where they are and never copied, so they take no extra space. Folders are checked for new games each time Kestrel Lab opens.",
-            Row("Game files", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFilesAsync()), Icons.Document),
+            "Games are played from where they are and never copied, so they take no extra space. Folders are checked for new games each time Kestrel Lab opens. BIOS files go where their console looks for them, and manuals (PDF) go to the game they're named after.",
+            Row("Game files, BIOS or manuals", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFilesAsync()), Icons.Document),
             Row("A folder", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFolderAsync()), Icons.Folder)));
 
         var rows = new List<Control>();

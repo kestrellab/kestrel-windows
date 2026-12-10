@@ -472,8 +472,10 @@ public sealed unsafe class LibretroCore : IDisposable
 
     public void Dispose()
     {
-        if (_gl != null && _contextDestroy != null) { try { _contextDestroy(); } catch { } }
+        // RetroArch's order: the game is unloaded while its GL context still works (Dolphin's unload stops its CPU
+        // and video threads, which need it), then the context goes.
         if (_loaded) _unloadGame();
+        if (_gl != null && _contextDestroy != null) { try { _contextDestroy(); } catch { } }
         if (_initialized) _deinit();
         _loaded = _initialized = false;
         if (_current == this) _current = null;

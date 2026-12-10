@@ -125,6 +125,13 @@ public sealed class GameDetailView : IPage
             _app.Window.ShowSheet(settings);
             settings.Navigate("Controls:" + game.System.RawValue());
         }, 18, 1.03).Pad(5, 5, 5, 5));
+        // The game's manual: opens in Windows' own viewer, or picks one to add.
+        if (Manuals.Find(game) != null)
+        {
+            cells.Children.Add(Focusable(Cell("Manual", Icons.Document), () => Manuals.Open(game), 18, 1.03).Pad(5, 5, 5, 5));
+            cells.Children.Add(Focusable(Cell("Remove manual", Icons.Close), () => { Manuals.Remove(game); Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
+        }
+        else cells.Children.Add(Focusable(Cell("Add manual", Icons.Document), () => _ = AddManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
 
         var notice = playable ? null : KTheme.Body(CoreCatalog.Unplayable(game.System), 13, opacity: 0.65);
         var right = UI.VStack(12, titleBlock, chips, play, notice, cells);
@@ -218,6 +225,23 @@ public sealed class GameDetailView : IPage
         var ok = await Task.Run(() => CoverArt.Choose(_game, path));
         _app.Window.ShowToast(ok ? "Box art changed" : "That file isn't a picture Kestrel Lab can read");
         if (ok) ArtChanged();
+    }
+
+    private async Task AddManualAsync()
+    {
+        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = $"Manual for {_game.DisplayTitle}",
+            FileTypeFilter = new[] { new FilePickerFileType("Manuals") { Patterns = Manuals.Extensions.Select(e => "*." + e).ToList() } },
+        });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
+        try
+        {
+            await Task.Run(() => Manuals.Add(_game, path));
+            _app.Window.ShowToast("Manual added");
+        }
+        catch (Exception error) { _app.Window.ShowToast("Couldn't add the manual: " + error.Message); }
+        Rebuild();
     }
 
     private async Task FindArtAsync()

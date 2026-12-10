@@ -20,7 +20,7 @@ public static class CoreCatalog
         [GameSystem.gbc] = "mgba_libretro",
         [GameSystem.gba] = "mgba_libretro",
         [GameSystem.genesis] = "clownmdemu_libretro",
-        // Mega CD needs the player's own BIOS in the system files folder.
+        // Mega CD: ClownMDEmu starts discs without a BIOS.
         [GameSystem.segaCD] = "clownmdemu_libretro",
         [GameSystem.ps1] = "pcsx_rearmed_libretro",
         [GameSystem.nds] = "melonds_libretro",

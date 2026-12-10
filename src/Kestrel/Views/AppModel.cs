@@ -77,7 +77,9 @@ public sealed class AppModel
         }
         var added = await Task.Run(() => Library.Scan(path));
         Library.NotifyChanged();
-        Window.ShowToast(added == 0 ? "No new games in that folder" : added == 1 ? "Added 1 game" : $"Added {added} games");
+        // BIOS files and manuals kept beside the games are picked up too.
+        var extras = await Task.Run(() => ImportExtras(FilesIn(path).Where(file => Manuals.IsManual(file) || SystemFile.Recognise(file) != null), quietUnmatched: true));
+        Window.ShowToast((added == 0 ? "No new games in that folder" : added == 1 ? "Added 1 game" : $"Added {added} games") + extras.Summary);
         _ = Library.HashMissingAsync();
         FetchCovers();
     }
@@ -85,25 +87,87 @@ public sealed class AppModel
     /// The player picks one or more game files; each is played from where it is.
     public async Task AddFilesAsync()
     {
-        var games = new FilePickerFileType("Games") { Patterns = RomIdentifier.KnownExtensions.Select(ext => "*." + ext).ToList() };
+        var games = new FilePickerFileType("Games, BIOS and manuals")
+        {
+            Patterns = RomIdentifier.KnownExtensions.Concat(Manuals.Extensions).Concat(new[] { "bin", "rom", "bios" }).Distinct().Select(ext => "*." + ext).ToList(),
+        };
         var files = await Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Add game files",
+            Title = "Add games, BIOS files or manuals",
             AllowMultiple = true,
             FileTypeFilter = new[] { games, FilePickerFileTypes.All },
         });
         var paths = files.Select(file => file.TryGetLocalPath()).OfType<string>().ToList();
         if (paths.Count == 0) return;
-        var (added, unknown) = await Task.Run(() => Library.AddFiles(paths));
+        // BIOS files and manuals go to their places; everything else is offered to the library as a game.
+        var extras = await Task.Run(() => ImportExtras(paths, quietUnmatched: false));
+        var gamePaths = paths.Except(extras.Taken).ToList();
+        var (added, unknown) = gamePaths.Count == 0 ? (0, new List<string>()) : await Task.Run(() => Library.AddFiles(gamePaths));
         Library.NotifyChanged();
-        Window.ShowToast(unknown.Count switch
+        var gamesText = gamePaths.Count == 0 ? "" : unknown.Count switch
         {
             0 => added == 0 ? "Already in your library" : added == 1 ? "Added 1 game" : $"Added {added} games",
             1 when added == 0 => $"Kestrel Lab can't tell which console {unknown[0]} is for",
             _ => $"Added {added}; {unknown.Count} not recognised as games",
-        });
+        };
+        var text = (gamesText + extras.Summary).TrimStart(';', ' ');
+        if (text.Length > 0) Window.ShowToast(char.ToUpperInvariant(text[0]) + text[1..]);
         _ = Library.HashMissingAsync();
         FetchCovers();
+    }
+
+    /// What ImportExtras did: the files it took, and a sentence ("; 2 BIOS files; a manual for Jeopardy!") to add
+    /// to the games toast.
+    private sealed record Extras(List<string> Taken, string Summary);
+
+    /// Installs BIOS files where their cores look and matches manuals to games by name. Files that aren't either are
+    /// left for the library. Runs off the UI thread.
+    private Extras ImportExtras(IEnumerable<string> paths, bool quietUnmatched)
+    {
+        var taken = new List<string>();
+        var bios = new List<string>();
+        var manuals = new List<string>();
+        var unmatched = new List<string>();
+        var games = Library.Games.ToList();
+        foreach (var path in paths)
+        {
+            try
+            {
+                if (SystemFile.Recognise(path) is SystemFile file)
+                {
+                    file.Install(path);
+                    bios.Add($"{file.System.Name()} {file.Title.Split(' ')[0]}");
+                    taken.Add(path);
+                }
+                else if (Manuals.IsManual(path))
+                {
+                    if (Manuals.Match(path, games) is Game game)
+                    {
+                        Manuals.Add(game, path);
+                        manuals.Add(game.DisplayTitle);
+                    }
+                    else unmatched.Add(Path.GetFileName(path));
+                    taken.Add(path);
+                }
+            }
+            catch (Exception error) { Log.Write($"extras: {path}: {error.Message}"); }
+        }
+        var parts = new List<string>();
+        if (bios.Count > 0) parts.Add(bios.Count == 1 ? $"added the {bios[0]}" : $"added {bios.Count} BIOS files");
+        if (manuals.Count > 0) parts.Add(manuals.Count == 1 ? $"added the manual for {manuals[0]}" : $"added {manuals.Count} manuals");
+        if (unmatched.Count > 0 && !quietUnmatched)
+            parts.Add(unmatched.Count == 1 ? $"couldn't tell which game {unmatched[0]} is for; add it from the game's page" : $"couldn't match {unmatched.Count} manuals to games; add them from each game's page");
+        return new Extras(taken, string.Concat(parts.Select(part => "; " + part)));
+    }
+
+    /// Files in a folder and its subfolders (up to 4 deep), skipping ones that can't be read.
+    private static IEnumerable<string> FilesIn(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true }).ToList();
+        }
+        catch (Exception) { return Array.Empty<string>(); }
     }
 
     private CancellationTokenSource? _driveScan;

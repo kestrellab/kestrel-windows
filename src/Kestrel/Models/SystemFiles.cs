@@ -1,0 +1,126 @@
+namespace Kestrel.Models;
+
+/// Files a core can use that Kestrel Lab can't ship: BIOS and firmware dumped from the player's own consoles
+/// (the iPhone's SystemFile, for the cores this build has). Every console here runs games without them.
+public sealed record SystemFile(string Id, GameSystem System, string Title, string Detail, bool Required = false)
+{
+    public static readonly SystemFile DsBios = new("dsBIOS", GameSystem.nds, "BIOS and firmware",
+        "Not needed: Kestrel Lab includes a free replacement. The originals (bios7.bin 16 KB, bios9.bin 4 KB, firmware.bin 128–512 KB) improve compatibility with a few games.");
+    public static readonly SystemFile Ps1Bios = new("ps1BIOS", GameSystem.ps1, "BIOS",
+        "Not needed: Kestrel Lab includes a replacement. The original (a 512 KB file such as scph5501.bin) improves compatibility with a few games.");
+    public static readonly SystemFile GbaBios = new("gbaBIOS", GameSystem.gba, "BIOS (gba_bios.bin)",
+        "Not needed: Kestrel Lab includes a replacement. The original (16 KB) shows the boot logo and helps a few games.");
+    public static readonly SystemFile DreamcastBios = new("dcBIOS", GameSystem.dreamcast, "BIOS (dc_boot.bin, dc_flash.bin)",
+        "Not needed: Kestrel Lab includes a replacement. The originals (dc_boot.bin 2 MB, dc_flash.bin 128 KB) show the boot screen and help a few games.");
+
+    public static readonly SystemFile[] All = { DsBios, Ps1Bios, GbaBios, DreamcastBios };
+
+    /// Consoles that need nothing, with the sentence that says so (shown so nobody goes looking for files).
+    public static readonly (GameSystem system, string note)[] NothingNeeded =
+    {
+        (GameSystem.ps2, "No BIOS needed: the PS2 core (Play!) runs games without one."),
+        (GameSystem.gamecube, "No files needed for GameCube or Wii games."),
+        (GameSystem.n3ds, "No files needed for decrypted games (.3ds, .cci, .cxi, .3dsx). Encrypted games can't be played on PC yet."),
+        (GameSystem.psp, "No files needed: the PSP's system files come with Kestrel Lab."),
+        (GameSystem.segaCD, "No BIOS needed: the Mega CD core starts games without one."),
+    };
+
+    private static string Root => AppPaths.SystemFiles;
+    private static string DreamcastFolder => Path.Combine(Root, "dc");
+
+    private static readonly Dictionary<long, string> DsBySize = new()
+    {
+        [16_384] = "bios7.bin", [4_096] = "bios9.bin", [131_072] = "firmware.bin", [262_144] = "firmware.bin", [524_288] = "firmware.bin",
+    };
+    private static readonly string[] Ps1Names =
+    {
+        "scph5500.bin", "scph5501.bin", "scph5502.bin", "scph1001.bin", "scph7001.bin", "scph101.bin",
+        "scph7003.bin", "scph7502.bin", "scph1000.bin", "scph3500.bin",
+    };
+
+    /// What is installed now, by name. Empty when nothing is.
+    public IReadOnlyList<string> Installed
+    {
+        get
+        {
+            IEnumerable<string> In(string folder, Func<string, bool> keep) => Directory.Exists(folder)
+                ? Directory.EnumerateFiles(folder).Select(Path.GetFileName).OfType<string>().Where(keep).OrderBy(n => n)
+                : Enumerable.Empty<string>();
+            return (Id switch
+            {
+                "dsBIOS" => In(Root, n => n is "bios7.bin" or "bios9.bin" or "firmware.bin"),
+                "ps1BIOS" => In(Root, n => Ps1Names.Contains(n.ToLowerInvariant())),
+                "gbaBIOS" => In(Root, n => n.Equals("gba_bios.bin", StringComparison.OrdinalIgnoreCase)),
+                "dcBIOS" => In(DreamcastFolder, n => n is "dc_boot.bin" or "dc_flash.bin"),
+                _ => Enumerable.Empty<string>(),
+            }).ToList();
+        }
+    }
+
+    /// Checks and copies one file. Returns the name it was installed as; throws with a sentence for the player when
+    /// the file isn't the right kind.
+    public string Install(string path)
+    {
+        var size = new FileInfo(path).Length;
+        var name = Path.GetFileName(path);
+        var lower = name.ToLowerInvariant();
+        switch (Id)
+        {
+            case "dsBIOS":
+                if (!DsBySize.TryGetValue(size, out var ds))
+                    throw new InvalidDataException($"{name} isn't a DS BIOS or firmware dump (bios7.bin is 16 KB, bios9.bin 4 KB, firmware.bin 128–512 KB).");
+                // 16 KB is also the GBA BIOS's size: a file named for the GBA isn't the DS's bios7.
+                if (ds == "bios7.bin" && lower.Contains("gba")) throw new InvalidDataException($"{name} looks like a GBA BIOS. Add it under Game Boy Advance.");
+                return Copy(path, Root, ds);
+            case "ps1BIOS":
+                if (size != 512 * 1024) throw new InvalidDataException($"{name} isn't a PlayStation BIOS. Those dumps are exactly 512 KB.");
+                return Copy(path, Root, Ps1Names.Contains(lower) ? lower : "scph5501.bin");
+            case "gbaBIOS":
+                if (size != 16 * 1024) throw new InvalidDataException($"{name} isn't a GBA BIOS. That dump is exactly 16 KB.");
+                return Copy(path, Root, "gba_bios.bin");
+            case "dcBIOS":
+                if (size == 2 * 1024 * 1024) return Copy(path, DreamcastFolder, "dc_boot.bin");
+                if (size == 128 * 1024) return Copy(path, DreamcastFolder, "dc_flash.bin");
+                throw new InvalidDataException($"{name} isn't a Dreamcast BIOS (dc_boot.bin is 2 MB, dc_flash.bin 128 KB).");
+            default:
+                throw new InvalidDataException($"{name} isn't a system file Kestrel Lab uses.");
+        }
+    }
+
+    public void Remove()
+    {
+        var folder = Id == "dcBIOS" ? DreamcastFolder : Root;
+        foreach (var name in Installed)
+            try { File.Delete(Path.Combine(folder, name)); } catch (IOException) { }
+    }
+
+    private static string Copy(string source, string folder, string name)
+    {
+        Directory.CreateDirectory(folder);
+        var target = Path.Combine(folder, name);
+        var staged = target + ".adding";
+        File.Copy(source, staged, overwrite: true);
+        File.Move(staged, target, overwrite: true);
+        return name;
+    }
+
+    /// Which system file a file dropped in with games is, by its name and size; null when it doesn't look like one.
+    /// Only clear cases: a BIOS-like name and the right size.
+    public static SystemFile? Recognise(string path)
+    {
+        try
+        {
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            if (ext is not (".bin" or ".rom" or ".bios")) return null;
+            var lower = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+            var size = new FileInfo(path).Length;
+            if (size == 16 * 1024 && (lower.Contains("gba") || lower == "gba_bios")) return GbaBios;
+            if (lower is "bios7" or "bios9" or "firmware" || lower.StartsWith("nds", StringComparison.Ordinal) && lower.Contains("bios"))
+                return DsBySize.ContainsKey(size) ? DsBios : null;
+            if (size == 512 * 1024 && (lower.StartsWith("scph", StringComparison.Ordinal) || RomIdentifier.IsSystemFile(path))) return Ps1Bios;
+            if (lower is "dc_boot" or "dc_flash" || lower.StartsWith("dc_bios", StringComparison.Ordinal)) return size is 2 * 1024 * 1024 or 128 * 1024 ? DreamcastBios : null;
+            return null;
+        }
+        catch (Exception) { return null; }
+    }
+}
