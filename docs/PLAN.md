@@ -44,7 +44,7 @@ In order of value and effort. Each gets its row in `cores/build-core.sh`, a self
 | PSP | PPSSPP | MSVC build in CI, being brought up (x86-64 JIT; FFmpeg off for now) |
 | GameCube, Wii | Dolphin (libretro) | MSVC build in CI, being brought up (JIT, Vulkan and OpenGL) |
 | PlayStation 2 | PCSX2 (libretro) and Play! | As on iPhone (ARMSX2 or Play!): PCSX2 when the player has added a BIOS, Play! without one. Both MSVC builds with x86-64 recompilers |
-| 3DS | Azahar | MSVC build in CI, being brought up (Dynarmic JIT, OpenGL) |
+| 3DS | Azahar | MSVC build in CI (Dynarmic JIT, OpenGL); encrypted games decrypted once into the data folder with the player's aes_keys.txt (the iPhone's n3ds-crypto library) |
 | Master System, Game Gear, SG-1000 | Gearsystem | Done (not on iPhone); self-tested (blue-screen program) |
 | PC Engine / TurboGrafx | Beetle PCE Fast | Done (not on iPhone): HuCards; CD games (.cue, .chd) with the player's System Card |
 | Atari 2600, Lynx, Jaguar | Stella, Handy, Virtual Jaguar | Done (not on iPhone); 2600 self-tested; Lynx boot ROM optional |

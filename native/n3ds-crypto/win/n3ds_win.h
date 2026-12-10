@@ -7,6 +7,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <direct.h>
 #include <io.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -125,6 +126,16 @@ static inline size_t kestrel_strlcpy(char *dst, const char *src, size_t size)
     return n;
 }
 #define strlcpy kestrel_strlcpy
+#endif
+
+#ifndef HAVE_STRLCAT
+static inline size_t kestrel_strlcat(char *dst, const char *src, size_t size)
+{
+    size_t used = strnlen(dst, size);
+    if (used == size) return size + strlen(src);
+    return used + kestrel_strlcpy(dst + used, src, size - used);
+}
+#define strlcat kestrel_strlcat
 #endif
 
 #define open kestrel_open

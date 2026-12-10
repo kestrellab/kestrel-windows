@@ -81,7 +81,7 @@ switch ($Core) {
     # its GameIndex is built in.
     $repo = 'libretro/ps2'; $rev = '6e8791da85006393d5d5f5af87457f68c3669338'; $modules = @()
     $options = @()
-    $target = 'pcsx2_libretro'; $patches = @(); $license = 'COPYING.GPLv3'
+    $target = 'pcsx2_libretro'; $patches = @('pcsx2-0001-*'); $license = 'COPYING.GPLv3'
   }
   default { throw "Unknown core $Core (ppsspp, dolphin, play, azahar, pcsx2)" }
 }

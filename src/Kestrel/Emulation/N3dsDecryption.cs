@@ -29,7 +29,7 @@ public static unsafe class N3dsDecryption
         /// What happened and what to do, in plain words for the player (the iPhone's sentences, for a PC).
         private static string Explain(int status, string message) => status switch
         {
-            MissingKey => $"Your aes_keys.txt is missing {MissingKeyNames(message) is { Length: > 0 } names ? names : "a key this game needs"}. Add it to the file, add the file again in Settings › System files › Nintendo 3DS, then press Play.",
+            MissingKey => $"Your aes_keys.txt is missing {(MissingKeyNames(message) is { Length: > 0 } names ? names : "a key this game needs")}. Add it to the file, add the file again in Settings › System files › Nintendo 3DS, then press Play.",
             KeysFileError => "Your aes_keys.txt can't be read. Add it again in Settings › System files › Nintendo 3DS.",
             NeedsSeed => "This game also needs its seed: the small .dat file named after the game's title ID (or a seeddb.bin), from your own 3DS. Add it in Settings › System files › Nintendo 3DS, then press Play.",
             UnsupportedFormat => "Kestrel Lab can't decrypt this kind of 3DS file. Add the game itself (a .3ds, .cci, .cxi or .cia), not an update, DLC or DSiWare.",
