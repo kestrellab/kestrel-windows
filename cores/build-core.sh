@@ -74,11 +74,11 @@ case "$core" in
     dll=$(find "$work" -maxdepth 2 -name "$name.dll" | head -1)
     ;;
   pcsx_rearmed)
-    make -C "$src" -f Makefile.libretro -j"$jobs" platform=win DYNAREC=lightrec LDFLAGS="$LDFLAGS"
+    make -C "$src" -f Makefile.libretro -j"$jobs" platform=win DYNAREC=lightrec
     dll="$src/$name.dll"
     ;;
   melonds)
-    make -C "$src" -j"$jobs" platform=win HAVE_OPENGL=0 HAVE_THREADS=1 LDFLAGS="$LDFLAGS"
+    make -C "$src" -j"$jobs" platform=win HAVE_OPENGL=0 HAVE_THREADS=1
     dll="$src/$name.dll"
     ;;
   *)
