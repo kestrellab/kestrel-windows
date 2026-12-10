@@ -126,8 +126,8 @@ public sealed class AppModel
         long used = 1;
         try
         {
-            var drive = new DriveInfo(root);
-            used = Math.Max(1, drive.TotalSize - drive.TotalFreeSpace);
+            var volume = new DriveInfo(root);
+            used = Math.Max(1, volume.TotalSize - volume.TotalFreeSpace);
         }
         catch (Exception) { }
         Window.ShowToast($"Looking for games on {root.TrimEnd('\\')}");
