@@ -180,10 +180,14 @@ public sealed class AppModel
             game.PlaySeconds += (DateTime.UtcNow - started).TotalSeconds;
             Library.NotifyChanged();
             Window.Aurora.Animating = true;
+            Window.Show();
             Window.Activate();
             Window.ShowHome();
         };
         Window.Aurora.Animating = false;
         player.Show();
+        player.Activate();
+        // The library steps aside while a game plays, so it can't cover the game or keep the taskbar up.
+        Window.Hide();
     }
 }
