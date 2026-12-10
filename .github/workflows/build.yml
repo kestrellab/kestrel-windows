@@ -121,6 +121,23 @@ jobs:
           }
           if ($failed) { exit 1 }
 
+      - name: Check which console each test disc is identified as
+        shell: pwsh
+        run: |
+          $expected = [ordered]@{
+            'ps2.iso' = 'ps2'; 'ps1-raw.iso' = 'ps1'; 'psp.iso' = 'psp'; 'gamecube.iso' = 'gamecube'; 'wii.iso' = 'wii'
+            'segacd.iso' = 'segaCD'; 'installer.iso' = 'none'
+          }
+          $files = $expected.Keys | ForEach-Object { "test-roms/discs/$_" }
+          Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList (@('--identify', 'identify.txt') + $files) -Wait
+          $lines = Get-Content identify.txt
+          $lines
+          $failed = $false
+          foreach ($name in $expected.Keys) {
+            if (-not ($lines -contains "${name}: $($expected[$name]) / drive scan: $($expected[$name])")) { "wrong: $name (expected $($expected[$name]))"; $failed = $true }
+          }
+          if ($failed) { exit 1 }
+
       - name: Launch the app and check it stays up
         shell: pwsh
         run: |

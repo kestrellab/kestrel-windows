@@ -19,12 +19,17 @@ public sealed class SettingsView : IPage
     private readonly List<(FocusRing ring, Action action)> _focusables = new();
     private int _focus;
     private string? _detail;
+    /// The page the sheet was opened on (Add games from the + button), so Back closes the sheet from there.
+    private readonly string? _openedOn;
+
+    public const string AddGamesPage = "Add games";
 
     public Control View => _root;
 
-    public SettingsView(AppModel app)
+    public SettingsView(AppModel app, string? page = null)
     {
         _app = app;
+        _detail = _openedOn = page;
         _root = new Border
         {
             CornerRadius = new CornerRadius(28),
@@ -46,9 +51,10 @@ public sealed class SettingsView : IPage
         var title = KTheme.Display(_detail ?? "Settings", 17, FontWeight.SemiBold);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.VerticalAlignment = VerticalAlignment.Center;
-        var done = KTheme.Body(_detail == null ? "Done" : "Back", 15, FontWeight.SemiBold).With(t => { t.Foreground = new SolidColorBrush(KTheme.V); t.TextWrapping = TextWrapping.NoWrap; });
-        var doneButton = new Border { Child = done, Padding = new Thickness(16, 14), HorizontalAlignment = _detail == null ? HorizontalAlignment.Right : HorizontalAlignment.Left }
-            .Tap(() => { if (_detail == null) _app.Window.CloseSheet(); else { _detail = null; Build(); } });
+        var atTop = _detail == null || _detail == _openedOn;
+        var done = KTheme.Body(atTop ? "Done" : "Back", 15, FontWeight.SemiBold).With(t => { t.Foreground = new SolidColorBrush(KTheme.V); t.TextWrapping = TextWrapping.NoWrap; });
+        var doneButton = new Border { Child = done, Padding = new Thickness(16, 14), HorizontalAlignment = atTop ? HorizontalAlignment.Right : HorizontalAlignment.Left }
+            .Tap(GoBack);
         var bar = new Grid { Height = 52 };
         bar.Children.Add(title);
         bar.Children.Add(doneButton);
@@ -57,6 +63,7 @@ public sealed class SettingsView : IPage
         var form = new StackPanel { Spacing = 22, Margin = new Thickness(20, 8, 20, 28) };
         if (_detail == "Open-source licenses") BuildLicenses(form);
         else if (_detail == "Cloud Sync") BuildCloudSync(form);
+        else if (_detail == AddGamesPage) BuildAddGames(form);
         else BuildMain(form);
         _scroll.Content = form;
         Grid.SetRow(_scroll, 1);
@@ -102,10 +109,10 @@ public sealed class SettingsView : IPage
                 Build();
             }, Icons.Folder));
         }
-        folderRows.Add(Row("Add games", null, () => _ = AddGamesThenRebuild(), Icons.Tray));
+        folderRows.Add(Row("Add games", Chevron(""), () => { _detail = AddGamesPage; _focus = 0; Build(); }, Icons.Tray));
         folderRows.Add(Row("Look for new games", null, () => _ = _app.RescanAsync(), Icons.Sync));
         form.Children.Add(Section("Library",
-            "Kestrel Lab plays games from folders you choose and leaves the files where they are. It looks for new games in these folders each time it opens.",
+            "Kestrel Lab plays games where they are and never copies them. It looks for new games in these folders each time it opens.",
             folderRows.ToArray()));
 
         form.Children.Add(Section(null, null,
@@ -132,10 +139,70 @@ public sealed class SettingsView : IPage
             Row("Source code", Chevron("GitHub"), () => Open("https://github.com/kestrellab/kestrel-windows"), Icons.Code)));
     }
 
-    private async System.Threading.Tasks.Task AddGamesThenRebuild()
+    // MARK: Add games
+
+    private void BuildAddGames(StackPanel form)
     {
-        await _app.AddGamesAsync();
+        form.Children.Add(Section(null,
+            "Games are played from where they are and never copied, so they take no extra space. Folders are checked for new games each time Kestrel Lab opens.",
+            Row("Game files", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFilesAsync()), Icons.Document),
+            Row("A folder", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFolderAsync()), Icons.Folder)));
+
+        var rows = new List<Control>();
+        foreach (var drive in Drives())
+        {
+            var root = drive.RootDirectory.FullName;
+            var scanning = string.Equals(_app.ScanningDrive, root, StringComparison.OrdinalIgnoreCase);
+            var label = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? DriveKind(drive) : drive.VolumeLabel;
+            var detail = scanning ? $"Looking… {_app.ScanFound} found" : SizeText(drive);
+            rows.Add(Row($"{label} ({root.TrimEnd('\\')})", Chevron(detail), () =>
+            {
+                if (_app.ScanningDrive == null) _ = _app.ScanDriveAsync(root);
+            }, Icons.Drive));
+        }
+        if (_app.ScanningDrive != null) rows.Add(Row("Stop looking", null, _app.StopDriveScan, Icons.Close));
+        if (rows.Count == 0) rows.Add(Labeled("No drives found", ""));
+        form.Children.Add(Section("Scan a drive",
+            "Looks once through the whole drive, except Windows, installed programs and app data, and adds every game it recognises. A large drive takes a few minutes; you can keep using Kestrel Lab meanwhile.",
+            rows.ToArray()));
+    }
+
+    private async System.Threading.Tasks.Task AfterwardsRebuild(System.Threading.Tasks.Task task)
+    {
+        await task;
         Build();
+    }
+
+    private static IEnumerable<DriveInfo> Drives() => DriveInfo.GetDrives().Where(drive =>
+    {
+        try { return drive.DriveType is DriveType.Fixed or DriveType.Removable or DriveType.Network && drive.IsReady; }
+        catch (IOException) { return false; }
+    });
+
+    private static string DriveKind(DriveInfo drive) => drive.DriveType switch
+    {
+        DriveType.Removable => "USB drive",
+        DriveType.Network => "Network drive",
+        _ => "Local disk",
+    };
+
+    private static string SizeText(DriveInfo drive)
+    {
+        try { return $"{Gigabytes(drive.TotalSize - drive.TotalFreeSpace)} of {Gigabytes(drive.TotalSize)} used"; }
+        catch (IOException) { return ""; }
+    }
+
+    private static string Gigabytes(long bytes) => bytes >= 1L << 40 ? $"{bytes / (double)(1L << 40):0.#} TB" : $"{bytes / (double)(1L << 30):0} GB";
+
+    private void GoBack()
+    {
+        if (_detail == null || _detail == _openedOn) _app.Window.CloseSheet();
+        else { _detail = null; _focus = 0; Build(); }
+    }
+
+    private void OnScanChanged()
+    {
+        if (_detail == AddGamesPage) Build();
     }
 
     // MARK: Cloud Sync (read-only in this version)
@@ -285,9 +352,17 @@ public sealed class SettingsView : IPage
         if (scroll && _focus < _focusables.Count) UI.ScrollToCenter(_scroll, _focusables[_focus].ring);
     }
 
-    public void Activate() => _app.Pad.Push("settings", Handle);
+    public void Activate()
+    {
+        _app.Pad.Push("settings", Handle);
+        _app.ScanChanged += OnScanChanged;
+    }
 
-    public void Deactivate() => _app.Pad.Pop("settings");
+    public void Deactivate()
+    {
+        _app.Pad.Pop("settings");
+        _app.ScanChanged -= OnScanChanged;
+    }
 
     public void Refresh() => Build();
 
@@ -298,10 +373,7 @@ public sealed class SettingsView : IPage
             case PadCommand.up: _focus = Math.Max(0, _focus - 1); UpdateFocus(); break;
             case PadCommand.down: _focus = Math.Min(_focusables.Count - 1, _focus + 1); UpdateFocus(); break;
             case PadCommand.confirm: if (_focus < _focusables.Count) _focusables[_focus].action(); break;
-            case PadCommand.back:
-                if (_detail != null) { _detail = null; _focus = 0; Build(); }
-                else _app.Window.CloseSheet();
-                break;
+            case PadCommand.back: GoBack(); break;
         }
     }
 }

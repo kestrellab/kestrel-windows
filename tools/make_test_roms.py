@@ -85,6 +85,60 @@ def gba() -> bytes:
     return bytes(rom)
 
 
+def iso(system_id: str, files: dict, raw: bool = False) -> bytes:
+    """A minimal ISO 9660 image: volume descriptors, a root directory and small files. raw=True writes 2352-byte
+    MODE2 sectors (data at 24), as CD rips of PlayStation discs often are."""
+    sectors = {}
+
+    def both16(n):
+        return n.to_bytes(2, "little") + n.to_bytes(2, "big")
+
+    def both32(n):
+        return n.to_bytes(4, "little") + n.to_bytes(4, "big")
+
+    def record(name: bytes, lba: int, size: int, directory: bool) -> bytes:
+        body = bytes([0]) + both32(lba) + both32(size) + bytes(7) + bytes([2 if directory else 0, 0, 0]) + both16(1)
+        body += bytes([len(name)]) + name
+        if len(body) % 2 == 0:
+            body += b"\0"
+        rec = bytes([len(body) + 1]) + body
+        return rec
+
+    root_lba = 18
+    entries = [record(b"\0", root_lba, 2048, True), record(b"\1", root_lba, 2048, True)]
+    lba = 19
+    for name, data in files.items():
+        entries.append(record(name.encode() + b";1", lba, len(data), False))
+        sectors[lba] = data.ljust(2048, b"\0")
+        lba += 1
+    sectors[root_lba] = b"".join(entries).ljust(2048, b"\0")
+    pvd = bytearray(2048)
+    pvd[0] = 1
+    pvd[1:6] = b"CD001"
+    pvd[6] = 1
+    pvd[8:40] = system_id.encode().ljust(32, b" ")
+    pvd[40:72] = b"KESTREL_TEST".ljust(32, b" ")
+    pvd[80:88] = both32(lba)
+    pvd[128:132] = both16(2048)
+    pvd[156:156 + 34] = record(b"\0", root_lba, 2048, True)
+    sectors[16] = bytes(pvd)
+    sectors[17] = bytes([255]) + b"CD001" + bytes([1]) + bytes(2041)
+    out = bytearray()
+    for i in range(lba):
+        data = sectors.get(i, bytes(2048))
+        if raw:
+            out += bytes([0] + [0xFF] * 10 + [0]) + bytes(4) + bytes(8) + data + bytes(280)
+        else:
+            out += data
+    return bytes(out)
+
+
+def disc_header(offset: int, magic: bytes, size: int = 0x8000) -> bytes:
+    image = bytearray(size)
+    image[offset:offset + len(magic)] = magic
+    return bytes(image)
+
+
 def main() -> None:
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
@@ -96,6 +150,21 @@ def main() -> None:
         f.write(gb())
     with open(os.path.join(out, "selftest.gba"), "wb") as f:
         f.write(gba())
+    # Disc images for the identifier check (`KestrelLab.exe --identify`): each names its console as real discs do.
+    discs = os.path.join(out, "discs")
+    os.makedirs(discs, exist_ok=True)
+    images = {
+        "ps2.iso": iso("PLAYSTATION", {"SYSTEM.CNF": b"BOOT2 = cdrom0:\\SLUS_000.00;1\r\nVER = 1.00\r\n"}),
+        "ps1-raw.iso": iso("PLAYSTATION", {"SYSTEM.CNF": b"BOOT = cdrom:\\SLUS_000.00;1\r\nTCB = 4\r\n"}, raw=True),
+        "psp.iso": iso("PSP GAME", {"UMD_DATA.BIN": b"KTST-00000|0000000000000000|0001|G"}),
+        "installer.iso": iso("LINUX", {"README.TXT": b"not a game"}),
+        "gamecube.iso": disc_header(0x1C, bytes([0xC2, 0x33, 0x9F, 0x3D])),
+        "wii.iso": disc_header(0x18, bytes([0x5D, 0x1C, 0x9E, 0xA3])),
+        "segacd.iso": disc_header(0, b"SEGADISCSYSTEM  "),
+    }
+    for name, data in images.items():
+        with open(os.path.join(discs, name), "wb") as f:
+            f.write(data)
 
 
 if __name__ == "__main__":

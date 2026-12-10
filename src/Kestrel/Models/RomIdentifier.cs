@@ -1,8 +1,10 @@
 namespace Kestrel.Models;
 
-/// Which console a file belongs to, by its extension. Ported from the iOS app's RomIdentifier.classify for the
-/// extensions that name one console. Shared ones (.bin, .iso, .cue, .chd, .zip, .7z, .m3u, .pbp, .cso, .rvz, .wad, .elf)
-/// need the header and disc sniffing the iOS importer does; they come with the disc consoles (PLAN.md) and are skipped for now.
+/// Which console a file belongs to: by its extension (the iOS app's RomIdentifier), and by the disc header when the
+/// extension is shared. .iso, .rvz and .wia are read the way the iOS importer reads them (Texel/Import/RomIdentifier.swift
+/// sniffDisc and sniffWIA), plus PlayStation 1, Sega CD and Saturn discs, which name themselves too. A disc that names
+/// no console (a Windows or Linux installer, a backup) is not a game and is left out.
+/// Still to come with their cores: .bin/.cue, .chd, .m3u, .zip/.7z and .elf, which need their companion files read.
 public static class RomIdentifier
 {
     private static readonly Dictionary<string, GameSystem> ByExtension = new(StringComparer.OrdinalIgnoreCase)
@@ -33,7 +35,16 @@ public static class RomIdentifier
         ["cdi"] = GameSystem.dreamcast, ["gdi"] = GameSystem.dreamcast,
         ["wud"] = GameSystem.wiiu, ["wux"] = GameSystem.wiiu, ["wua"] = GameSystem.wiiu, ["rpx"] = GameSystem.wiiu, ["tmd"] = GameSystem.wiiu,
         ["nsp"] = GameSystem.nintendoSwitch, ["nro"] = GameSystem.nintendoSwitch, ["xci"] = GameSystem.nintendoSwitch,
-        ["cbn"] = GameSystem.ps1,
+        ["cbn"] = GameSystem.ps1, ["pbp"] = GameSystem.ps1,
+        ["cso"] = GameSystem.psp,
+        ["wad"] = GameSystem.wii,
+    };
+
+    /// Extensions that only mean a game in a folder the player chose. A whole-drive scan skips them: other programs use
+    /// them too (.abs, .cof and .axf for object files, .tmd for tool metadata, .mv for video, .bs for scripts...).
+    private static readonly HashSet<string> Ambiguous = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "abs", "cof", "axf", "tmd", "rpx", "mv", "bs", "fig", "swc", "ids", "sg", "neo", "j64", "jag", "ngc", "pc2", "unf", "unif",
     };
 
     /// The extensions each console's engine opens (RomIdentifier.coreExtensions), for the cores this build has.
@@ -41,13 +52,140 @@ public static class RomIdentifier
     {
         [GameSystem.nes] = new[] { "nes", "fds", "unf", "unif" },
         [GameSystem.snes] = new[] { "sfc", "smc", "fig", "swc", "bs" },
+        [GameSystem.gb] = new[] { "gb", "sgb" },
+        [GameSystem.gbc] = new[] { "gbc" },
+        [GameSystem.gba] = new[] { "gba" },
     };
 
-    public static GameSystem? Classify(string path)
+    public static GameSystem? Classify(string path, bool strict = false)
     {
-        var ext = System.IO.Path.GetExtension(path).TrimStart('.');
-        if (ext.Equals("md", StringComparison.OrdinalIgnoreCase)) return IsMegaDriveImage(path) ? GameSystem.genesis : null;
+        var ext = System.IO.Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
+        if (strict && Ambiguous.Contains(ext)) return null;
+        switch (ext)
+        {
+            case "md": return IsMegaDriveImage(path) ? GameSystem.genesis : null;
+            case "iso": return SniffDisc(path);
+            case "rvz": case "wia": return SniffWia(path);
+        }
         return ByExtension.TryGetValue(ext, out var system) ? system : null;
+    }
+
+    /// Extensions the add-files picker offers.
+    public static IEnumerable<string> KnownExtensions => ByExtension.Keys.Concat(new[] { "md", "iso", "rvz", "wia" });
+
+    // MARK: Discs
+
+    /// GameCube and Wii discs carry magic words in their first 32 bytes. ISO 9660 discs name their console in the
+    /// primary volume descriptor's system field (sector 16): "PSP GAME", "PLAYSTATION" (PS1 and PS2, told apart by
+    /// SYSTEM.CNF's BOOT2 or BOOT line, as the iOS GameIdentifier does). Sega discs start with their own header.
+    /// Images of 2048-byte sectors and of raw 2352-byte sectors (MODE1 and MODE2) are both read.
+    private static GameSystem? SniffDisc(string path)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            var head = Read(file, 0, 0x30);
+            if (head == null) return null;
+            if (head[0x1C] == 0xC2 && head[0x1D] == 0x33 && head[0x1E] == 0x9F && head[0x1F] == 0x3D) return GameSystem.gamecube;
+            if (head[0x18] == 0x5D && head[0x19] == 0x1C && head[0x1A] == 0x9E && head[0x1B] == 0xA3) return GameSystem.wii;
+            foreach (var start in new[] { 0, 0x10 })
+            {
+                var text = System.Text.Encoding.ASCII.GetString(head, start, 0x30 - start);
+                if (text.StartsWith("SEGADISCSYSTEM", StringComparison.Ordinal)) return GameSystem.segaCD;
+                if (text.StartsWith("SEGA SEGASATURN", StringComparison.Ordinal)) return GameSystem.saturn;
+                if (text.StartsWith("SEGA SEGAKATANA", StringComparison.Ordinal)) return GameSystem.dreamcast;
+            }
+            // Sector layouts: plain 2048-byte sectors, raw MODE1 (data at 16), raw MODE2 form 1 (data at 24).
+            foreach (var (size, data) in new[] { (2048, 0), (2352, 24), (2352, 16) })
+            {
+                var descriptor = Read(file, 16L * size + data, 2048);
+                if (descriptor == null || descriptor[0] != 1 || System.Text.Encoding.ASCII.GetString(descriptor, 1, 5) != "CD001") continue;
+                var system = System.Text.Encoding.ASCII.GetString(descriptor, 8, 32);
+                if (system.Contains("PSP GAME")) return GameSystem.psp;
+                if (!system.Contains("PLAYSTATION")) return null;
+                var config = FindRootFile(file, descriptor, size, data, "SYSTEM.CNF");
+                if (config == null) return GameSystem.ps2;
+                var lines = System.Text.Encoding.ASCII.GetString(config).Split('\n').Select(line => line.TrimStart());
+                if (lines.Any(line => line.StartsWith("BOOT2", StringComparison.OrdinalIgnoreCase))) return GameSystem.ps2;
+                if (lines.Any(line => line.StartsWith("BOOT", StringComparison.OrdinalIgnoreCase))) return GameSystem.ps1;
+                return GameSystem.ps2;
+            }
+            return null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    /// A file in the root directory of an ISO 9660 image, read whole (small files only).
+    private static byte[]? FindRootFile(FileStream file, byte[] descriptor, int sectorSize, int dataOffset, string name)
+    {
+        var root = BitConverter.ToUInt32(descriptor, 156 + 2);
+        var length = Math.Min(BitConverter.ToUInt32(descriptor, 156 + 10), 64u * 2048);
+        var directory = ReadExtent(file, root, (int)length, sectorSize, dataOffset);
+        if (directory == null) return null;
+        var position = 0;
+        while (position < directory.Length)
+        {
+            int recordLength = directory[position];
+            if (recordLength == 0)
+            {
+                position = (position / 2048 + 1) * 2048; // records don't cross sectors; the rest of this one is padding
+                continue;
+            }
+            if (position + 33 > directory.Length) break;
+            int nameLength = directory[position + 32];
+            if (position + 33 + nameLength > directory.Length) break;
+            var entry = System.Text.Encoding.ASCII.GetString(directory, position + 33, nameLength).Split(';')[0];
+            if (entry.Equals(name, StringComparison.OrdinalIgnoreCase))
+            {
+                var extent = BitConverter.ToUInt32(directory, position + 2);
+                var size = BitConverter.ToUInt32(directory, position + 10);
+                return size > 16384 ? null : ReadExtent(file, extent, (int)size, sectorSize, dataOffset);
+            }
+            position += recordLength;
+        }
+        return null;
+    }
+
+    private static byte[]? ReadExtent(FileStream file, uint sector, int length, int sectorSize, int dataOffset)
+    {
+        var result = new byte[length];
+        for (var done = 0; done < length; done += 2048)
+        {
+            var chunk = Read(file, (long)(sector + done / 2048) * sectorSize + dataOffset, Math.Min(2048, length - done));
+            if (chunk == null) return null;
+            chunk.CopyTo(result, done);
+        }
+        return result;
+    }
+
+    /// RVZ and WIA keep the disc type as a big-endian word at 0x48: 1 is GameCube, 2 is Wii.
+    private static GameSystem? SniffWia(string path)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            var word = Read(file, 0x48, 4);
+            if (word == null || word[0] != 0 || word[1] != 0 || word[2] != 0) return null;
+            return word[3] == 1 ? GameSystem.gamecube : word[3] == 2 ? GameSystem.wii : null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private static byte[]? Read(FileStream file, long offset, int count)
+    {
+        if (offset + count > file.Length) return null;
+        file.Position = offset;
+        var buffer = new byte[count];
+        var done = 0;
+        while (done < count)
+        {
+            var read = file.Read(buffer, done, count - done);
+            if (read <= 0) return null;
+            done += read;
+        }
+        return buffer;
     }
 
     /// A .md file is a Mega Drive image unless it reads as text (a Markdown document beside a game).

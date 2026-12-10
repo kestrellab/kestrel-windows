@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 using Kestrel.Controller;
@@ -48,12 +49,19 @@ public sealed class AppModel
         _ => AppSettings.LayoutMode.automatic,
     });
 
-    /// Add games: the player picks a folder of their own games; it is scanned now and on every launch.
-    public async Task AddGamesAsync()
+    /// Add games: a page offering game files, a folder, or a scan of a whole drive. Nothing is ever copied.
+    public Task AddGamesAsync()
+    {
+        Window.ShowSheet(new SettingsView(this, SettingsView.AddGamesPage));
+        return Task.CompletedTask;
+    }
+
+    /// The player picks a folder of their own games; it is scanned now and on every launch.
+    public async Task AddFolderAsync()
     {
         var folders = await Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            Title = "Add games",
+            Title = "Add a folder of games",
             AllowMultiple = false,
         });
         var path = folders.FirstOrDefault()?.TryGetLocalPath();
@@ -68,6 +76,74 @@ public sealed class AppModel
         Window.ShowToast(added == 0 ? "No new games in that folder" : added == 1 ? "Added 1 game" : $"Added {added} games");
         _ = Library.HashMissingAsync();
     }
+
+    /// The player picks one or more game files; each is played from where it is.
+    public async Task AddFilesAsync()
+    {
+        var games = new FilePickerFileType("Games") { Patterns = RomIdentifier.KnownExtensions.Select(ext => "*." + ext).ToList() };
+        var files = await Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Add game files",
+            AllowMultiple = true,
+            FileTypeFilter = new[] { games, FilePickerFileTypes.All },
+        });
+        var paths = files.Select(file => file.TryGetLocalPath()).OfType<string>().ToList();
+        if (paths.Count == 0) return;
+        var (added, unknown) = await Task.Run(() => Library.AddFiles(paths));
+        Library.NotifyChanged();
+        Window.ShowToast(unknown.Count switch
+        {
+            0 => added == 0 ? "Already in your library" : added == 1 ? "Added 1 game" : $"Added {added} games",
+            1 when added == 0 => $"Kestrel Lab can't tell which console {unknown[0]} is for",
+            _ => $"Added {added}; {unknown.Count} not recognised as games",
+        });
+        _ = Library.HashMissingAsync();
+    }
+
+    private CancellationTokenSource? _driveScan;
+
+    /// The drive being scanned (its root), or null.
+    public string? ScanningDrive { get; private set; }
+    /// Games found so far on the drive being scanned.
+    public int ScanFound { get; private set; }
+    /// Raised on the UI thread when a scan starts, makes progress or ends.
+    public event Action? ScanChanged;
+
+    /// Looks through a whole drive once, in the background. The games found are added when it ends (or is stopped).
+    public async Task ScanDriveAsync(string root)
+    {
+        if (_driveScan != null) return;
+        var cancel = _driveScan = new CancellationTokenSource();
+        ScanningDrive = root;
+        ScanFound = 0;
+        ScanChanged?.Invoke();
+        Window.ShowToast($"Looking for games on {root.TrimEnd('\\')}");
+        var known = Library.Games.Select(game => game.Path).ToList();
+        var lastReport = DateTime.UtcNow;
+        var found = await Task.Run(() => LibraryStore.ScanDrive(root, known, (_, count) =>
+        {
+            if ((DateTime.UtcNow - lastReport).TotalSeconds < 0.5) return;
+            lastReport = DateTime.UtcNow;
+            Dispatcher.UIThread.Post(() =>
+            {
+                ScanFound = count;
+                ScanChanged?.Invoke();
+            });
+        }, cancel.Token));
+        var paths = new HashSet<string>(Library.Games.Select(game => game.Path), StringComparer.OrdinalIgnoreCase);
+        var added = found.Where(game => paths.Add(game.Path)).ToList();
+        Library.Games.AddRange(added);
+        Library.NotifyChanged();
+        var stopped = cancel.IsCancellationRequested;
+        _driveScan = null;
+        ScanningDrive = null;
+        ScanChanged?.Invoke();
+        var drive = root.TrimEnd('\\');
+        Window.ShowToast(added.Count == 0 ? $"No new games on {drive}" : $"Added {added.Count} game{(added.Count == 1 ? "" : "s")} from {drive}{(stopped ? " (stopped early)" : "")}");
+        _ = Library.HashMissingAsync();
+    }
+
+    public void StopDriveScan() => _driveScan?.Cancel();
 
     /// Rescans every library folder (at launch and from Settings).
     public async Task RescanAsync()

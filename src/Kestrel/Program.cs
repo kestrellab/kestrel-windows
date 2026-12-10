@@ -12,6 +12,13 @@ public static class Program
     public static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "--selftest") return SelfTest.Run(args.Skip(1).ToArray());
+        if (args.Length > 1 && args[0] == "--identify")
+        {
+            // `KestrelLab.exe --identify <report.txt> <files...>`: which console each file is for, as the library sees it.
+            File.WriteAllLines(args[1], args.Skip(2).Select(file =>
+                $"{Path.GetFileName(file)}: {Kestrel.Models.RomIdentifier.Classify(file)?.ToString() ?? "none"} / drive scan: {Kestrel.Models.RomIdentifier.Classify(file, strict: true)?.ToString() ?? "none"}"));
+            return 0;
+        }
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
