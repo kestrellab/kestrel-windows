@@ -51,8 +51,8 @@ switch ($Core) {
     # PC: Play!'s x86-64 code generator (iPhone: the interpreter Tools/play-interp adds).
     $options = @('-DBUILD_PLAY=OFF', '-DBUILD_TESTS=OFF', '-DBUILD_LIBRETRO_CORE=ON', '-DENABLE_AMAZON_S3=OFF')
     $target = 'play_libretro'; $patches = @(); $license = 'License.txt'
-    # Its Framework tests a Windows SDK macro before including the header that defines it.
-    $cxxflags = '/FIwinapifamily.h'
+    # Its Framework tests a Windows SDK macro that current SDKs no longer define.
+    $cxxflags = "/FI`"$root/cores/msvc/play-compat.h`""
   }
   'azahar' {
     $repo = 'azahar-emu/azahar'; $rev = '6f293a24daa292bd02b4ffee1a2adb5435e1ae00'; $modules = @('*')
