@@ -115,6 +115,22 @@ jobs:
           }
           if ($failed) { exit 1 }
 
+      - name: Launch the app and check it stays up
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -PassThru
+          Start-Sleep -Seconds 12
+          $log = Join-Path $env:APPDATA 'Kestrel Lab/Logs/kestrel.log'
+          if (Test-Path $log) { Get-Content $log -Tail 30 }
+          if ($p.HasExited) {
+            "The app quit on its own with exit code $($p.ExitCode)"
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
+              Where-Object { $_.ProviderName -in '.NET Runtime', 'Application Error' } | Select-Object -First 4 | ForEach-Object { $_.Message }
+            exit 1
+          }
+          "Running after 12 s: $($p.MainWindowTitle)"
+          Stop-Process -Id $p.Id
+
       # The artifact download is itself the zip: KestrelLab-win-x64.zip, with KestrelLab.exe at its top.
       - uses: actions/upload-artifact@v4
         with:
