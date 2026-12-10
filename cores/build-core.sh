@@ -38,7 +38,9 @@ case "${1:-}" in
   mednafen_wswan) repo=libretro/beetle-wswan-libretro; rev=4b01295838ea89e3f1355bbe4cb5cf98aa6108cd ;;
   # Atari Jaguar.
   virtualjaguar) repo=libretro/virtualjaguar-libretro; rev=cf21e71681b244439e17762811c52b12cd534c64 ;;
-  *) echo "Usage: $0 {mesen|mesens|mgba|clownmdemu|pcsx_rearmed|melonds|mupen64plus_next|flycast|gearsystem|mednafen_pce_fast|stella|handy|mednafen_vb|mednafen_ngp|mednafen_wswan|virtualjaguar}" >&2; exit 2 ;;
+  # Sega Saturn (SH-2 and DSP JITs for x86-64); the player's own BIOS.
+  mednafen_saturn) repo=libretro/beetle-saturn-libretro; rev=673f3e5bd5f410bb8a824f27fb591c904e365fcf ;;
+  *) echo "Usage: $0 {mesen|mesens|mgba|clownmdemu|pcsx_rearmed|melonds|mupen64plus_next|flycast|gearsystem|mednafen_pce_fast|stella|handy|mednafen_vb|mednafen_ngp|mednafen_wswan|virtualjaguar|mednafen_saturn}" >&2; exit 2 ;;
 esac
 core=$1
 name=${core}_libretro

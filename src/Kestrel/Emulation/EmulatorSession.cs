@@ -42,6 +42,8 @@ public static class CoreCatalog
         [GameSystem.ngp] = "mednafen_ngp_libretro",
         [GameSystem.wonderSwan] = "mednafen_wswan_libretro",
         [GameSystem.jaguar] = "virtualjaguar_libretro",
+        // Saturn: the player's own BIOS (Settings > System files).
+        [GameSystem.saturn] = "mednafen_saturn_libretro",
     };
 
     public static string? CoreName(GameSystem system) => Cores.GetValueOrDefault(system);

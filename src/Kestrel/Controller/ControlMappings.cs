@@ -95,6 +95,7 @@ public static class ControlMappings
             GameSystem.wiiu or GameSystem.nintendoSwitch => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l, "L"), (r, "R"), (l2, "ZL"), (r2, "ZR"), (l3, "Left stick button"), (r3, "Right stick button"), (select, "Minus"), (start, "Plus") },
             GameSystem.masterSystem or GameSystem.gameGear or GameSystem.sg1000 => new[] { (b, "1"), (a, "2"), (start, "Start · Pause") },
             GameSystem.pcEngine => new[] { (a, "I"), (b, "II"), (select, "Select"), (start, "Run") },
+            GameSystem.saturn => new[] { (b, "A"), (a, "B"), (r, "C"), (y, "X"), (x, "Y"), (l, "Z"), (l2, "L"), (r2, "R"), (start, "Start") },
             _ => Array.Empty<(int, string)>(),
         };
     }

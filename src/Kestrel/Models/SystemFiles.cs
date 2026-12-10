@@ -16,7 +16,12 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     public static readonly SystemFile LynxBios = new("lynxBIOS", GameSystem.lynx, "Boot ROM (lynxboot.img)",
         "Not needed: Kestrel Lab includes a replacement. The original (512 bytes) is closer to the real console.");
 
-    public static readonly SystemFile[] All = { DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios };
+    public static readonly SystemFile PceSystemCard = new("pceCD", GameSystem.pcEngine, "System Card (syscard3.pce)",
+        "Needed for PC Engine CD (TurboGrafx-CD) games: the System Card 3.0 dump (256 KB, syscard3.pce). HuCard games need nothing.", Required: true);
+    public static readonly SystemFile SaturnBios = new("saturnBIOS", GameSystem.saturn, "BIOS (sega_101.bin, mpr-17933.bin)",
+        "Needed for Saturn games: a 512 KB BIOS dump. sega_101.bin is the Japanese one, mpr-17933.bin the North American and European one; with only one, it is used for every game.", Required: true);
+
+    public static readonly SystemFile[] All = { DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios };
 
     /// Consoles that need nothing, with the sentence that says so (shown so nobody goes looking for files).
     public static readonly (GameSystem system, string note)[] NothingNeeded =
@@ -27,7 +32,6 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         (GameSystem.psp, "No files needed: the PSP's system files come with Kestrel Lab."),
         (GameSystem.segaCD, "No BIOS needed: the Mega CD core starts games without one."),
         (GameSystem.masterSystem, "No files needed for Master System, Game Gear or SG-1000 games."),
-        (GameSystem.pcEngine, "No files needed for HuCard games."),
         (GameSystem.atari2600, "No files needed for Atari 2600 games."),
         (GameSystem.virtualBoy, "No files needed for Virtual Boy games."),
         (GameSystem.ngp, "No files needed for Neo Geo Pocket games."),
@@ -42,6 +46,9 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     {
         [16_384] = "bios7.bin", [4_096] = "bios9.bin", [131_072] = "firmware.bin", [262_144] = "firmware.bin", [524_288] = "firmware.bin",
     };
+    private static readonly string[] PceCards = { "syscard3.pce", "syscard2.pce", "syscard1.pce", "gexpress.pce" };
+    private static readonly string[] SaturnNames = { "sega_101.bin", "mpr-17933.bin" };
+
     private static readonly string[] Ps1Names =
     {
         "scph5500.bin", "scph5501.bin", "scph5502.bin", "scph1001.bin", "scph7001.bin", "scph101.bin",
@@ -63,6 +70,8 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 "gbaBIOS" => In(Root, n => n.Equals("gba_bios.bin", StringComparison.OrdinalIgnoreCase)),
                 "dcBIOS" => In(DreamcastFolder, n => n is "dc_boot.bin" or "dc_flash.bin"),
                 "lynxBIOS" => In(Root, n => n.Equals("lynxboot.img", StringComparison.OrdinalIgnoreCase)),
+                "pceCD" => In(Root, n => PceCards.Contains(n.ToLowerInvariant())),
+                "saturnBIOS" => In(Root, n => SaturnNames.Contains(n.ToLowerInvariant())),
                 _ => Enumerable.Empty<string>(),
             }).ToList();
         }
@@ -96,6 +105,26 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             case "lynxBIOS":
                 if (size != 512) throw new InvalidDataException($"{name} isn't a Lynx boot ROM. That dump is exactly 512 bytes.");
                 return Copy(path, Root, "lynxboot.img");
+            case "pceCD":
+                if (size is not (256 * 1024 or 256 * 1024 + 512))
+                    throw new InvalidDataException($"{name} isn't a PC Engine System Card. That dump is 256 KB.");
+                return Copy(path, Root, PceCards.Contains(lower) ? lower : "syscard3.pce");
+            case "saturnBIOS":
+            {
+                if (size != 512 * 1024) throw new InvalidDataException($"{name} isn't a Saturn BIOS. That dump is exactly 512 KB.");
+                if (RomIdentifier.IsSystemFile(path) && !IsSaturnName(lower))
+                    throw new InvalidDataException($"{name} looks like a PlayStation BIOS. Add it under PlayStation.");
+                // The core picks the file by the game's region. The name says which this is; with only one installed,
+                // it stands in for the other region too (the two run each other's games).
+                var japan = lower.Contains("101") || lower.Contains("jp") || lower.Contains("japan");
+                var own = japan ? "sega_101.bin" : "mpr-17933.bin";
+                var other = japan ? "mpr-17933.bin" : "sega_101.bin";
+                Copy(path, Root, own);
+                var otherPath = Path.Combine(Root, other);
+                if (!File.Exists(otherPath) || File.Exists(otherPath + ".standin")) { Copy(path, Root, other); File.WriteAllText(otherPath + ".standin", own); }
+                File.Delete(Path.Combine(Root, own + ".standin"));
+                return own;
+            }
             default:
                 throw new InvalidDataException($"{name} isn't a system file Kestrel Lab uses.");
         }
@@ -105,8 +134,16 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     {
         var folder = Id == "dcBIOS" ? DreamcastFolder : Root;
         foreach (var name in Installed)
-            try { File.Delete(Path.Combine(folder, name)); } catch (IOException) { }
+            try { File.Delete(Path.Combine(folder, name)); File.Delete(Path.Combine(folder, name + ".standin")); } catch (IOException) { }
     }
+
+    /// A System Card dump's usual names ("syscard3", "[BIOS] Super CD-ROM System (Japan) (v3.0)", "Games Express").
+    public static bool IsPceCardName(string lower) => lower.StartsWith("syscard", StringComparison.Ordinal) || lower.StartsWith("gexpress", StringComparison.Ordinal)
+        || lower.Contains("[bios]") && (lower.Contains("cd-rom system") || lower.Contains("games express") || lower.Contains("system card"));
+
+    /// A Saturn BIOS dump's usual names ("sega_101", "mpr-17933", "Sega Saturn BIOS v1.01 (JAP)").
+    public static bool IsSaturnName(string lower) => lower.StartsWith("sega_10", StringComparison.Ordinal) || lower.StartsWith("mpr-1793", StringComparison.Ordinal)
+        || lower.Contains("saturn") && lower.Contains("bios");
 
     private static string Copy(string source, string folder, string name)
     {
@@ -128,6 +165,8 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             var lower = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
             var size = new FileInfo(path).Length;
             if (ext == ".img" && lower == "lynxboot") return size == 512 ? LynxBios : null;
+            if (ext == ".pce" && IsPceCardName(lower)) return size is 256 * 1024 or 256 * 1024 + 512 ? PceSystemCard : null;
+            if (ext is ".bin" && size == 512 * 1024 && IsSaturnName(lower)) return SaturnBios;
             if (ext is not (".bin" or ".rom" or ".bios")) return null;
             if (size == 16 * 1024 && (lower.Contains("gba") || lower == "gba_bios")) return GbaBios;
             if (lower is "bios7" or "bios9" or "firmware" || lower.StartsWith("nds", StringComparison.Ordinal) && lower.Contains("bios"))

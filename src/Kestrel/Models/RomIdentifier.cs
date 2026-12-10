@@ -77,6 +77,7 @@ public static class RomIdentifier
             case "zip" or "7z": return Archives.GameInside(path) is { } inside && !(strict && Ambiguous.Contains(inside.ext)) ? inside.system : null;
         }
         if (!ByExtension.TryGetValue(ext, out var system)) return null;
+        if (ext == "pce" && SystemFile.IsPceCardName(System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant())) return null;
         // A whole-drive scan believes a cartridge extension only with the console's header behind it: other programs
         // use the same names (Unity's Burst cache writes thousands of .gbc files).
         return strict && !HeaderMatches(system, ext, path) ? null : system;
@@ -182,6 +183,7 @@ public static class RomIdentifier
         {
             var tracks = Companions(path);
             if (tracks.Count == 0) return null;
+            if (IsPcEngineCd(path)) return GameSystem.pcEngine;
             var found = SniffDisc(tracks[0]);
             if (found is GameSystem.segaCD or GameSystem.dreamcast or GameSystem.saturn or GameSystem.ps1 or GameSystem.ps2) return found;
             if (found == null && strict) return null;
@@ -190,7 +192,55 @@ public static class RomIdentifier
         catch (Exception) { return null; }
     }
 
-    /// CHD: Dreamcast when its metadata has a GD-ROM track, otherwise PlayStation (iPhone rule).
+    /// A PC Engine CD: its first data track's second sector starts its boot program with "PC Engine CD-ROM SYSTEM"
+    /// at 0x20 (the check Mednafen makes). The data track is found from the cue sheet (its own file, or an INDEX 01
+    /// time into a single .bin).
+    private static bool IsPcEngineCd(string cue)
+    {
+        var folder = System.IO.Path.GetDirectoryName(cue) ?? "";
+        string? file = null;
+        foreach (var raw in File.ReadLines(cue).Take(400))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = line[5..].Trim();
+                file = rest.StartsWith('"') && rest.IndexOf('"', 1) is var end && end > 0 ? rest[1..end] : rest.Split(' ')[0];
+                continue;
+            }
+            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 3 && parts[0].Equals("TRACK", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!parts[2].StartsWith("MODE1", StringComparison.OrdinalIgnoreCase)) continue;
+                var sectorSize = parts[2].EndsWith("2048") ? 2048 : 2352;
+                var dataOffset = sectorSize == 2048 ? 0 : 16;
+                // The INDEX 01 that follows gives where the track starts in its file.
+                long start = 0;
+                foreach (var next in File.ReadLines(cue).SkipWhile(l => l.Trim() != line).Skip(1).Take(4))
+                {
+                    var index = next.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (index.Length == 3 && index[0].Equals("INDEX", StringComparison.OrdinalIgnoreCase) && index[1] == "01")
+                    {
+                        var time = index[2].Split(':');
+                        if (time.Length == 3) start = (long.Parse(time[0]) * 60 * 75 + long.Parse(time[1]) * 75 + long.Parse(time[2])) * sectorSize;
+                        break;
+                    }
+                }
+                if (file == null) return false;
+                var full = System.IO.Path.Combine(folder, file);
+                if (!File.Exists(full)) return false;
+                var sector = Read(full, start + sectorSize + dataOffset, 0x40);
+                return sector.Length == 0x40 && System.Text.Encoding.ASCII.GetString(sector, 0x20, 23) == "PC Engine CD-ROM SYSTEM";
+            }
+        }
+        return false;
+    }
+
+    /// CHD: Dreamcast when its metadata has a GD-ROM track. A disc whose first track is music and which has a MODE1
+    /// data track is a PC Engine CD (every one starts with a warning track; PlayStation, Sega CD and Saturn discs
+    /// start with data). A first track of MODE1 data is a Sega CD or Saturn disc: which one can only be read from
+    /// the compressed sectors, so the folder's name decides ("Saturn" in it), and Sega CD otherwise. The rest are
+    /// PlayStation (iPhone rule).
     private static GameSystem? SniffChd(string path)
     {
         try
@@ -204,14 +254,31 @@ public static class RomIdentifier
             ulong offset = 0;
             for (var i = 0; i < 8; i++) offset = offset << 8 | header[field + i];
             var visited = new HashSet<ulong>();
+            var types = new SortedDictionary<int, string>();
             while (offset != 0 && visited.Count < 128 && visited.Add(offset))
             {
                 var record = Read(file, (long)offset, 16);
                 if (record == null) break;
                 var tag = System.Text.Encoding.ASCII.GetString(record, 0, 4);
                 if (tag is "CHGD" or "CHGT") return GameSystem.dreamcast;
+                var length = record[5] << 16 | record[6] << 8 | record[7];
+                if (tag is "CHT2" or "CHTR" && length is > 0 and < 512 && Read(file, (long)offset + 16, length) is { } text)
+                {
+                    // "TRACK:1 TYPE:AUDIO SUBTYPE:NONE FRAMES:..."
+                    var fields = System.Text.Encoding.ASCII.GetString(text).TrimEnd('\0').Split(' ')
+                        .Select(field => field.Split(':')).Where(pair => pair.Length == 2).ToDictionary(pair => pair[0], pair => pair[1]);
+                    if (fields.TryGetValue("TRACK", out var number) && int.TryParse(number, out var track) && fields.TryGetValue("TYPE", out var type))
+                        types[track] = type;
+                }
                 offset = 0;
                 for (var i = 8; i < 16; i++) offset = offset << 8 | record[i];
+            }
+            if (types.Count > 0)
+            {
+                var first = types.First().Value;
+                if (first == "AUDIO" && types.Values.Any(type => type.StartsWith("MODE1", StringComparison.Ordinal))) return GameSystem.pcEngine;
+                if (first.StartsWith("MODE1", StringComparison.Ordinal))
+                    return path.Contains("saturn", StringComparison.OrdinalIgnoreCase) ? GameSystem.saturn : GameSystem.segaCD;
             }
             return GameSystem.ps1;
         }
@@ -385,7 +452,7 @@ public static class RomIdentifier
             var head = Read(path, 0, 0x10000);
             if (head.Length > 0x104 && head[0x100] == 'S' && head[0x101] == 'E' && head[0x102] == 'G' && head[0x103] == 'A') return false;
             var name = System.IO.Path.GetFileNameWithoutExtension(path);
-            if (System.Text.RegularExpressions.Regex.IsMatch(name, @"scph|bios|ps1_rom|psxonpsp", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return true;
+            if (System.Text.RegularExpressions.Regex.IsMatch(name, @"scph|bios|ps1_rom|psxonpsp|sega_10|mpr-1793", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return true;
             return System.Text.Encoding.ASCII.GetString(head).Contains("Sony Computer Entertainment", StringComparison.Ordinal);
         }
         catch (Exception) { return false; }
