@@ -45,6 +45,12 @@ public static class SaveStateStore
         return slot;
     }
 
+    public static void Delete(SaveSlot slot)
+    {
+        try { File.Delete(slot.StatePath); File.Delete(slot.ThumbnailPath); }
+        catch (IOException) { }
+    }
+
     /// The state's bytes. States the iPhone compressed (TXL4 / TXLZ, Apple's LZ4 and LZFSE) aren't readable here yet.
     public static byte[]? Read(SaveSlot slot)
     {

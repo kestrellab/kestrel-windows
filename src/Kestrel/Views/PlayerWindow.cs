@@ -15,6 +15,10 @@ public sealed class PlayerWindow : Window
     private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc }
     /// (current, count) when the game has more than one disc.
     private (int current, int count) _discs;
+    /// The save picker (iOS "Saves"): the newest states, three across.
+    private List<SaveSlot>? _picking;
+    private int _pickIndex;
+    private const int PickColumns = 3, PickLimit = 12;
 
     private readonly AppModel _app;
     private readonly EmulatorSession _session;
@@ -174,6 +178,7 @@ public sealed class PlayerWindow : Window
         e.Handled = true;
         if (_paused)
         {
+            if (_picking != null && e.Key == Key.Delete) { DeletePicked(); return; }
             _app.Pad.KeyDown(e.Key);
             return;
         }
@@ -203,6 +208,7 @@ public sealed class PlayerWindow : Window
         _app.Pad.ClearKeyboard();
         _selected = PauseItem.resume;
         _confirmRestart = false;
+        _picking = null;
         Cursor = Cursor.Default;
         _session.FastForwardHeld = _session.RewindHeld = false;
         BuildPauseCard();
@@ -250,7 +256,37 @@ public sealed class PlayerWindow : Window
         var identity = UI.HStack(12, cover, UI.VStack(3, system, title).With(s => s.VerticalAlignment = VerticalAlignment.Center));
 
         Control actions;
-        if (_confirmRestart)
+        if (_picking != null)
+        {
+            var grid = new UniformGrid { Columns = PickColumns };
+            for (var i = 0; i < _picking.Count; i++)
+            {
+                var slot = _picking[i];
+                var index = i;
+                Bitmap? picture = null;
+                try { if (File.Exists(slot.ThumbnailPath)) picture = new Bitmap(slot.ThumbnailPath); }
+                catch (Exception) { }
+                var shot = new Border
+                {
+                    Height = 80, CornerRadius = new CornerRadius(7), ClipToBounds = true, Background = KTheme.Black(0.5),
+                    Child = picture != null ? new Image { Source = picture, Stretch = Stretch.UniformToFill } : null,
+                };
+                var when = KTheme.Body(Ago(slot.Date), 11, FontWeight.SemiBold, 0.75).With(t => t.HorizontalAlignment = HorizontalAlignment.Center);
+                var tile = new Border
+                {
+                    Child = UI.VStack(4, shot, when), Padding = new Thickness(5), Margin = new Thickness(3),
+                    CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(i == _pickIndex ? 2 : 1),
+                    BorderBrush = i == _pickIndex ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.075),
+                    Background = KTheme.Tint(i == _pickIndex ? 0.12 : 0.045),
+                };
+                tile.Tap(() => { _pickIndex = index; LoadPicked(); });
+                grid.Children.Add(tile);
+            }
+            var heading = KTheme.Display("Load a save", 17, FontWeight.SemiBold);
+            var help = KTheme.Body("Enter or A loads · Delete removes · Esc or B goes back", 11.5, opacity: 0.5);
+            actions = UI.VStack(8, heading, grid, help);
+        }
+        else if (_confirmRestart)
         {
             var question = KTheme.Display("Restart this game?", 17, FontWeight.SemiBold);
             var row = new UniformGrid { Columns = 2 };
@@ -357,9 +393,72 @@ public sealed class PlayerWindow : Window
         }
     }
 
+    private static string Ago(DateTime utc)
+    {
+        var age = DateTime.UtcNow - utc;
+        if (age.TotalMinutes < 1) return "Just now";
+        if (age.TotalHours < 1) return $"{(int)age.TotalMinutes} min ago";
+        if (age.TotalDays < 1) return $"{(int)age.TotalHours} h ago";
+        return utc.ToLocalTime().ToString("d MMM, HH:mm");
+    }
+
+    private void OpenPicker()
+    {
+        _picking = SaveStateStore.Slots(_session.Game.Id).Take(PickLimit).ToList();
+        if (_picking.Count == 0) { _picking = null; return; }
+        _pickIndex = 0;
+        BuildPauseCard();
+    }
+
+    private void ClosePicker()
+    {
+        _picking = null;
+        _selected = PauseItem.load;
+        BuildPauseCard();
+    }
+
+    private async void LoadPicked()
+    {
+        if (_picking == null || _pickIndex >= _picking.Count) return;
+        var slot = _picking[_pickIndex];
+        var data = SaveStateStore.Read(slot);
+        var loaded = data != null && await _session.LoadStateAsync(data);
+        ShowToast(loaded ? "Loaded" : data == null ? "This save is in a format a PC can't read yet" : "Couldn't load");
+        if (!loaded) return;
+        _picking = null;
+        Resume();
+    }
+
+    private void DeletePicked()
+    {
+        if (_picking == null || _pickIndex >= _picking.Count) return;
+        SaveStateStore.Delete(_picking[_pickIndex]);
+        _latestSlot = SaveStateStore.Slots(_session.Game.Id).FirstOrDefault();
+        _picking.RemoveAt(_pickIndex);
+        if (_picking.Count == 0) { ClosePicker(); return; }
+        _pickIndex = Math.Min(_pickIndex, _picking.Count - 1);
+        BuildPauseCard();
+    }
+
     private void HandlePaused(PadCommand command)
     {
         if (!_paused) return;
+        if (_picking != null)
+        {
+            var count = _picking.Count;
+            switch (command)
+            {
+                case PadCommand.left: if (_pickIndex % PickColumns > 0) _pickIndex--; break;
+                case PadCommand.right: if (_pickIndex % PickColumns < PickColumns - 1 && _pickIndex + 1 < count) _pickIndex++; break;
+                case PadCommand.up: if (_pickIndex >= PickColumns) _pickIndex -= PickColumns; break;
+                case PadCommand.down: if (_pickIndex + PickColumns < count) _pickIndex += PickColumns; break;
+                case PadCommand.confirm: LoadPicked(); return;
+                case PadCommand.back or PadCommand.menu: ClosePicker(); return;
+                default: return;
+            }
+            BuildPauseCard();
+            return;
+        }
         // The card's places: Resume on top, then Restart | Exit game, then Save state | Load state.
         (int row, int column) Place(PauseItem a) => a switch
         {
@@ -433,10 +532,7 @@ public sealed class PlayerWindow : Window
                 break;
             case PauseItem.load:
                 if (_latestSlot == null) return;
-                var data = SaveStateStore.Read(_latestSlot);
-                var loaded = data != null && await _session.LoadStateAsync(data);
-                ShowToast(loaded ? "Loaded" : "Couldn't load");
-                Resume();
+                OpenPicker();
                 break;
         }
     }
