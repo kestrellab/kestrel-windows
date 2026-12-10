@@ -28,30 +28,19 @@ public sealed class AppModel
             if (MenuAudio.CueFor(command) is MenuAudio.Cue cue) Audio.Play(cue);
         };
         Pad.OnMenu = () => Window.TogglePanel();
+        Library.DuplicatesRemoved += count => Window.ShowToast(count == 1 ? "Removed a duplicate game" : $"Removed {count} duplicate games");
         Pad.ConnectionChanged += () =>
         {
-            var connected = Pad.IsConnected;
-            if (connected == _wasConnected) return;
-            _wasConnected = connected;
-            // Connecting a controller always brings up the Controller layout, whichever layout was chosen; the
-            // mouse layout comes back when the last controller disconnects (unless Controller was chosen).
-            if (connected) _mouseWhileConnected = false;
-            if (Settings.Layout == AppSettings.LayoutMode.grid) return;
-            Window.ShowHome();
-            if (connected) Window.ShowToast($"{Pad.Name} connected · Controller layout");
+            if (Settings.Layout == AppSettings.LayoutMode.automatic) Window.ShowHome();
         };
     }
 
-    private bool _wasConnected;
-    /// The player chose Default while a controller was connected: kept until a controller connects again.
-    private bool _mouseWhileConnected;
-
-    /// The grid when Controller is chosen, or while a controller is connected; the mouse layout otherwise.
-    public bool UsesGrid => Settings.Layout == AppSettings.LayoutMode.grid || (Pad.IsConnected && !_mouseWhileConnected);
+    /// Automatic: the grid while a controller is connected, touch (mouse) otherwise.
+    public bool UsesGrid => Settings.Layout == AppSettings.LayoutMode.grid
+        || (Settings.Layout == AppSettings.LayoutMode.automatic && Pad.IsConnected);
 
     public void SetLayout(AppSettings.LayoutMode mode)
     {
-        _mouseWhileConnected = mode == AppSettings.LayoutMode.touch && Pad.IsConnected;
         Settings.Layout = mode;
         Settings.Save();
         Window.ShowHome();

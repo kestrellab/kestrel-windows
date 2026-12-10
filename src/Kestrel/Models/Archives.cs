@@ -45,6 +45,25 @@ public static class Archives
         file.ExtractToFile(target, overwrite: true);
     }
 
+    /// The CRC-32 and size of the game inside, as the archive records them (nothing is unpacked).
+    public static (uint crc, long size)? GameChecksum(string archive)
+    {
+        try
+        {
+            if (GameInside(archive) is not { } inside) return null;
+            if (IsSevenZip(archive))
+            {
+                using var seven = SevenZipArchive.OpenArchive(archive);
+                var entry = seven.Entries.FirstOrDefault(e => e.Key == inside.entry);
+                return entry == null ? null : ((uint)entry.Crc, entry.Size);
+            }
+            using var zip = ZipFile.OpenRead(archive);
+            var file = zip.GetEntry(inside.entry);
+            return file == null ? null : (file.Crc32, file.Length);
+        }
+        catch (Exception) { return null; }
+    }
+
     public static (string entry, GameSystem system, string ext)? GameInside(string archive)
     {
         try

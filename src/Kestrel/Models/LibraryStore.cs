@@ -116,6 +116,8 @@ public sealed class AppSettings
 
     [JsonConverter(typeof(JsonStringEnumConverter<LayoutMode>))]
     public LayoutMode Layout { get; set; } = LayoutMode.automatic;
+    /// 1: the layout was set back to Automatic once (2026-12-10), the default, so a controller switches it again.
+    public int LayoutVersion { get; set; }
     public bool HideGameNames { get; set; }
     public double SoundLevel { get; set; } = 0.4;
     public double GameLevel { get; set; } = 1;
@@ -157,8 +159,16 @@ public sealed class AppSettings
     {
         try
         {
-            if (File.Exists(AppPaths.SettingsFile))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), Options) ?? new AppSettings();
+            if (File.Exists(AppPaths.SettingsFile) && JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), Options) is AppSettings loaded)
+            {
+                if (loaded.LayoutVersion < 1)
+                {
+                    loaded.Layout = LayoutMode.automatic;
+                    loaded.LayoutVersion = 1;
+                    loaded.Save();
+                }
+                return loaded;
+            }
         }
         catch (Exception error) { Log.Write("settings: " + error.Message); }
         return new AppSettings();
@@ -332,13 +342,46 @@ public sealed class LibraryStore
         return found;
     }
 
-    /// Fills in each game's SHA-256 (for matching the cloud library) in the background.
+    /// Raised on the UI thread with how many duplicate entries were taken out of the library.
+    public event Action<int>? DuplicatesRemoved;
+
+    /// What a game is, whatever its file is called or where it is: the CRC-32 and size of the game (inside a zip or
+    /// 7z, the archive's own record of it), so a game and a zipped copy of it match. Discs over 512 MB: their size and
+    /// a hash of their first and last megabyte.
+    public static string? ContentKey(string path)
+    {
+        try
+        {
+            if (Archives.IsArchive(path))
+                return Archives.GameChecksum(path) is { } inside ? $"crc:{inside.crc:x8}:{inside.size}" : null;
+            var size = new FileInfo(path).Length;
+            using var stream = File.OpenRead(path);
+            if (size <= 512L << 20) return $"crc:{Crc32.Of(stream):x8}:{size}";
+            const int part = 1 << 20;
+            var buffer = new byte[part * 2];
+            stream.ReadExactly(buffer, 0, part);
+            stream.Seek(-part, SeekOrigin.End);
+            stream.ReadExactly(buffer, part, part);
+            return $"ends:{Convert.ToHexString(SHA256.HashData(buffer)).ToLowerInvariant()}:{size}";
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// Fills in each game's SHA-256 (for matching the cloud library) and content key in the background, then takes
+    /// out entries that are the same game as another (a renamed copy, a zipped copy, the same file in two folders).
+    /// The entry kept is the favourite or most played; the files themselves are left alone.
     public Task HashMissingAsync() => Task.Run(() =>
     {
         var changed = false;
         foreach (var game in Games.ToList())
         {
-            if (game.Sha256 != null || !File.Exists(game.Path) || game.SizeBytes > 64L << 20) continue;
+            if (!File.Exists(game.Path)) continue;
+            if (game.ContentKey == null && ContentKey(game.Path) is string key)
+            {
+                game.ContentKey = key;
+                changed = true;
+            }
+            if (game.Sha256 != null || game.SizeBytes > 64L << 20) continue;
             try
             {
                 using var stream = File.OpenRead(game.Path);
@@ -347,8 +390,30 @@ public sealed class LibraryStore
             }
             catch (IOException) { }
         }
-        if (changed) Dispatcher.UIThread.Post(NotifyChanged);
+        if (changed) Dispatcher.UIThread.Post(() => { NotifyChanged(); RemoveDuplicates(); });
     });
+
+    private void RemoveDuplicates()
+    {
+        var removed = 0;
+        foreach (var group in Games.Where(g => g.ContentKey != null).GroupBy(g => (g.System, g.ContentKey)).Where(g => g.Count() > 1).ToList())
+        {
+            var keep = group.OrderByDescending(g => g.IsFavorite).ThenByDescending(g => g.PlaySeconds)
+                .ThenByDescending(g => g.LastPlayedAt ?? DateTime.MinValue).ThenBy(g => g.AddedAt).First();
+            foreach (var other in group.Where(g => g != keep))
+            {
+                keep.IsFavorite |= other.IsFavorite;
+                keep.PlaySeconds = Math.Max(keep.PlaySeconds, other.PlaySeconds);
+                if (other.LastPlayedAt > (keep.LastPlayedAt ?? DateTime.MinValue)) keep.LastPlayedAt = other.LastPlayedAt;
+                keep.CustomTitle ??= other.CustomTitle;
+                if (Games.Remove(other)) removed++;
+            }
+        }
+        if (removed == 0) { Save(); return; }
+        NotifyChanged();
+        Save();
+        DuplicatesRemoved?.Invoke(removed);
+    }
 
     public void ToggleFavorite(Game game)
     {

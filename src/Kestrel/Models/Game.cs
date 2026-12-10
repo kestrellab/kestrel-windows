@@ -17,6 +17,9 @@ public sealed class Game
     public bool IsFavorite { get; set; }
     /// SHA-256 of the file, filled in the background; the cloud library knows games by it (docs/sync-format.md).
     public string? Sha256 { get; set; }
+    /// What the game is whatever its file is called, where it is, or whether it is zipped (LibraryStore.ContentKey):
+    /// two entries with the same key and console are one game.
+    public string? ContentKey { get; set; }
 
     public string DisplayTitle => string.IsNullOrEmpty(CustomTitle) ? Title : CustomTitle!;
 
