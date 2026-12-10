@@ -107,7 +107,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 var text = File.ReadAllText(path);
                 var missing = Emulation.N3dsDecryption.MissingKeys(text);
                 Directory.CreateDirectory(Path.GetDirectoryName(Emulation.N3dsDecryption.KeysFile)!);
-                AtomicFile.Write(Emulation.N3dsDecryption.KeysFile, System.Text.Encoding.UTF8.GetBytes(text));
+                AtomicFile.Write(Emulation.N3dsDecryption.KeysFile, global::System.Text.Encoding.UTF8.GetBytes(text));
                 if (missing.Length > 0) Log.Write("aes_keys.txt lacks " + string.Join(", ", missing));
                 return "aes_keys.txt";
             }
