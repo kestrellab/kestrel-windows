@@ -5,12 +5,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+keep=()
 jobs=${JOBS:-$(nproc)}
 case "${1:-}" in
   mesen)  repo=libretro/Mesen;   rev=0102910c39ad1a62bc3f784466f3f67ca9eae335 ;;
   mesens) repo=libretro/Mesen-S; rev=9e4fdeb9b336470bc96beb8765b2e79c86a2da1e ;;
   # Tag 0.10.5, as Tools/build_core_mgba.sh. CMake build with the same switches as on iPhone.
-  mgba)   repo=mgba-emu/mgba;    rev=26b7884bc25a5933960f3cdcd98bac1ae14d42e2 ;;
+  mgba)   repo=mgba-emu/mgba;    rev=26b7884bc25a5933960f3cdcd98bac1ae14d42e2
+          # Test-runner source only (no game files); its CMakeLists always adds the folder.
+          keep=('/src/platform/test/') ;;
   *) echo "Usage: $0 {mesen|mesens|mgba}" >&2; exit 2 ;;
 esac
 core=$1
@@ -26,7 +29,7 @@ fi
 git -C "$src" fetch -q --depth=1 --filter=blob:none origin "$rev"
 # No game files from the source tree (test ROMs and the like) ever reach a build.
 git -C "$src" sparse-checkout set --no-cone '/*' '!**/tests/' '!**/test/' '!**/samples/' '!**/demos/' '!/cinema/' \
-  '!*.nes' '!*.sfc' '!*.smc' '!*.gb' '!*.gbc' '!*.gba'
+  "${keep[@]}" '!*.nes' '!*.sfc' '!*.smc' '!*.gb' '!*.gbc' '!*.gba'
 git -C "$src" -c advice.detachedHead=false checkout -q --detach "$rev"
 
 for patch in "$root"/cores/patches/"$core"-*.patch; do
