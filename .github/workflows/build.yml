@@ -16,7 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [mesen, mesens, mgba, clownmdemu, pcsx_rearmed, melonds, mupen64plus_next, flycast]
+        core: [mesen, mesens, mgba, clownmdemu, pcsx_rearmed, melonds, mupen64plus_next, flycast, gearsystem, mednafen_pce_fast, stella, handy,
+               mednafen_vb, mednafen_ngp, mednafen_wswan, virtualjaguar]
     steps:
       - uses: actions/checkout@v4
 

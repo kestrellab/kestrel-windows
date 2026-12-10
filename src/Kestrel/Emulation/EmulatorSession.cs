@@ -31,6 +31,17 @@ public static class CoreCatalog
         [GameSystem.wii] = "dolphin_libretro",
         [GameSystem.ps2] = "play_libretro",
         [GameSystem.n3ds] = "azahar_libretro",
+        // Consoles the iPhone app doesn't have.
+        [GameSystem.masterSystem] = "gearsystem_libretro",
+        [GameSystem.gameGear] = "gearsystem_libretro",
+        [GameSystem.sg1000] = "gearsystem_libretro",
+        [GameSystem.pcEngine] = "mednafen_pce_fast_libretro",
+        [GameSystem.atari2600] = "stella_libretro",
+        [GameSystem.lynx] = "handy_libretro",
+        [GameSystem.virtualBoy] = "mednafen_vb_libretro",
+        [GameSystem.ngp] = "mednafen_ngp_libretro",
+        [GameSystem.wonderSwan] = "mednafen_wswan_libretro",
+        [GameSystem.jaguar] = "virtualjaguar_libretro",
     };
 
     public static string? CoreName(GameSystem system) => Cores.GetValueOrDefault(system);

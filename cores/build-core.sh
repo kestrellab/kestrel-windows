@@ -24,7 +24,21 @@ case "${1:-}" in
   mupen64plus_next) repo=libretro/mupen64plus-libretro-nx; rev=15bada85906593376e8fd697f1b0b3af3a20f512 ;;
   # Dreamcast. OpenGL renderer; iPhone builds without recompilers (TARGET_NO_REC), a PC keeps them.
   flycast) repo=flyinghead/flycast; rev=105342d53fc181493cd372c8f1ebf5c49621ed1a ;;
-  *) echo "Usage: $0 {mesen|mesens|mgba|clownmdemu|pcsx_rearmed|melonds|mupen64plus_next|flycast}" >&2; exit 2 ;;
+  # Classic consoles the iPhone app doesn't have; the cores RetroArch's own Windows builds use for them.
+  # Master System, Game Gear, SG-1000.
+  gearsystem) repo=drhelius/Gearsystem; rev=82c7ed2319afab047633a9df4a72b18ac03fe1df ;;
+  # PC Engine / TurboGrafx-16 (HuCards; CD games need the player's System Card).
+  mednafen_pce_fast) repo=libretro/beetle-pce-fast-libretro; rev=2e08e70fdb558ad865b738d48ffab5b03c4716e7 ;;
+  # Atari 2600.
+  stella) repo=stella-emu/stella; rev=f8fa2f1f10d4495a2fee99ca7a2eb2bf92c247af ;;
+  # Atari Lynx (its own replacement BIOS; the original lynxboot.img is optional).
+  handy) repo=libretro/libretro-handy; rev=bc55d462f0b2d6b073ea93dc552ebd73cec60fd1 ;;
+  mednafen_vb) repo=libretro/beetle-vb-libretro; rev=3d8052cfee21bf3987545edc684c37f150155d4f ;;
+  mednafen_ngp) repo=libretro/beetle-ngp-libretro; rev=a50d5ac288a81f2104ddf43195a4efdd15c72227 ;;
+  mednafen_wswan) repo=libretro/beetle-wswan-libretro; rev=4b01295838ea89e3f1355bbe4cb5cf98aa6108cd ;;
+  # Atari Jaguar.
+  virtualjaguar) repo=libretro/virtualjaguar-libretro; rev=cf21e71681b244439e17762811c52b12cd534c64 ;;
+  *) echo "Usage: $0 {mesen|mesens|mgba|clownmdemu|pcsx_rearmed|melonds|mupen64plus_next|flycast|gearsystem|mednafen_pce_fast|stella|handy|mednafen_vb|mednafen_ngp|mednafen_wswan|virtualjaguar}" >&2; exit 2 ;;
 esac
 core=$1
 name=${core}_libretro
@@ -39,7 +53,8 @@ fi
 git -C "$src" fetch -q --depth=1 --filter=blob:none origin "$rev"
 # No game files from the source tree (test ROMs and the like) ever reach a build.
 git -C "$src" sparse-checkout set --no-cone '/*' '!**/tests/' '!**/test/' '!**/samples/' '!**/demos/' '!/cinema/' \
-  "${keep[@]}" '!*.nes' '!*.sfc' '!*.smc' '!*.gb' '!*.gbc' '!*.gba' '!*.nds' '!*.z64' '!*.n64' '!*.iso' '!*.pbp' '!*.chd'
+  "${keep[@]}" '!*.nes' '!*.sfc' '!*.smc' '!*.gb' '!*.gbc' '!*.gba' '!*.nds' '!*.z64' '!*.n64' '!*.iso' '!*.pbp' '!*.chd' \
+  '!*.sms' '!*.gg' '!*.sg' '!*.pce' '!*.a26' '!*.lnx' '!*.vb' '!*.ngp' '!*.ngc' '!*.ws' '!*.wsc' '!*.j64' '!*.jag'
 git -C "$src" -c advice.detachedHead=false checkout -q --detach "$rev"
 if [[ $core == clownmdemu ]]; then
   git -C "$src" submodule update -q --init --recursive --depth 1
@@ -101,6 +116,18 @@ case "$core" in
     cmake --build "$work" --target "$name" -j "$jobs"
     dll=$(find "$work" -maxdepth 2 -name "$name.dll" | head -1)
     ;;
+  gearsystem)
+    make -C "$src/platforms/libretro" -j"$jobs" platform=win
+    dll="$src/platforms/libretro/$name.dll"
+    ;;
+  stella)
+    make -C "$src/src/os/libretro" -j"$jobs" platform=win
+    dll="$src/src/os/libretro/$name.dll"
+    ;;
+  handy|mednafen_*|virtualjaguar)
+    make -C "$src" -j"$jobs" platform=win
+    dll="$src/$name.dll"
+    ;;
   *)
     make -C "$src/Libretro" -j"$jobs" platform=win
     dll="$src/Libretro/$name.dll"
@@ -108,7 +135,7 @@ case "$core" in
 esac
 strip -s "$dll"
 cp "$dll" "$out/"
-for license in LICENSE LICENSE.txt LICENCE.txt COPYING; do
+for license in LICENSE LICENSE.txt LICENCE.txt COPYING License.txt lynx/license.txt; do
   if [[ -f "$src/$license" ]]; then cp "$src/$license" "$out/$name.LICENSE.txt"; break; fi
 done
 echo "https://github.com/$repo/tree/$rev" > "$out/$name.SOURCE.txt"

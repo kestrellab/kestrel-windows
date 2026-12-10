@@ -13,7 +13,10 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     public static readonly SystemFile DreamcastBios = new("dcBIOS", GameSystem.dreamcast, "BIOS (dc_boot.bin, dc_flash.bin)",
         "Not needed: Kestrel Lab includes a replacement. The originals (dc_boot.bin 2 MB, dc_flash.bin 128 KB) show the boot screen and help a few games.");
 
-    public static readonly SystemFile[] All = { DsBios, Ps1Bios, GbaBios, DreamcastBios };
+    public static readonly SystemFile LynxBios = new("lynxBIOS", GameSystem.lynx, "Boot ROM (lynxboot.img)",
+        "Not needed: Kestrel Lab includes a replacement. The original (512 bytes) is closer to the real console.");
+
+    public static readonly SystemFile[] All = { DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios };
 
     /// Consoles that need nothing, with the sentence that says so (shown so nobody goes looking for files).
     public static readonly (GameSystem system, string note)[] NothingNeeded =
@@ -23,6 +26,13 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         (GameSystem.n3ds, "No files needed for decrypted games (.3ds, .cci, .cxi, .3dsx). Encrypted games can't be played on PC yet."),
         (GameSystem.psp, "No files needed: the PSP's system files come with Kestrel Lab."),
         (GameSystem.segaCD, "No BIOS needed: the Mega CD core starts games without one."),
+        (GameSystem.masterSystem, "No files needed for Master System, Game Gear or SG-1000 games."),
+        (GameSystem.pcEngine, "No files needed for HuCard games."),
+        (GameSystem.atari2600, "No files needed for Atari 2600 games."),
+        (GameSystem.virtualBoy, "No files needed for Virtual Boy games."),
+        (GameSystem.ngp, "No files needed for Neo Geo Pocket games."),
+        (GameSystem.wonderSwan, "No files needed for WonderSwan games."),
+        (GameSystem.jaguar, "No BIOS needed: the Jaguar core starts games without one."),
     };
 
     private static string Root => AppPaths.SystemFiles;
@@ -52,6 +62,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 "ps1BIOS" => In(Root, n => Ps1Names.Contains(n.ToLowerInvariant())),
                 "gbaBIOS" => In(Root, n => n.Equals("gba_bios.bin", StringComparison.OrdinalIgnoreCase)),
                 "dcBIOS" => In(DreamcastFolder, n => n is "dc_boot.bin" or "dc_flash.bin"),
+                "lynxBIOS" => In(Root, n => n.Equals("lynxboot.img", StringComparison.OrdinalIgnoreCase)),
                 _ => Enumerable.Empty<string>(),
             }).ToList();
         }
@@ -82,6 +93,9 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 if (size == 2 * 1024 * 1024) return Copy(path, DreamcastFolder, "dc_boot.bin");
                 if (size == 128 * 1024) return Copy(path, DreamcastFolder, "dc_flash.bin");
                 throw new InvalidDataException($"{name} isn't a Dreamcast BIOS (dc_boot.bin is 2 MB, dc_flash.bin 128 KB).");
+            case "lynxBIOS":
+                if (size != 512) throw new InvalidDataException($"{name} isn't a Lynx boot ROM. That dump is exactly 512 bytes.");
+                return Copy(path, Root, "lynxboot.img");
             default:
                 throw new InvalidDataException($"{name} isn't a system file Kestrel Lab uses.");
         }
@@ -111,9 +125,10 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         try
         {
             var ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ext is not (".bin" or ".rom" or ".bios")) return null;
             var lower = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
             var size = new FileInfo(path).Length;
+            if (ext == ".img" && lower == "lynxboot") return size == 512 ? LynxBios : null;
+            if (ext is not (".bin" or ".rom" or ".bios")) return null;
             if (size == 16 * 1024 && (lower.Contains("gba") || lower == "gba_bios")) return GbaBios;
             if (lower is "bios7" or "bios9" or "firmware" || lower.StartsWith("nds", StringComparison.Ordinal) && lower.Contains("bios"))
                 return DsBySize.ContainsKey(size) ? DsBios : null;
