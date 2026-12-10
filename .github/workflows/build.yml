@@ -78,6 +78,74 @@ jobs:
           path: build/cores/n3ds_crypto/
           if-no-files-found: error
 
+  # Xbox 360 and PlayStation 3: whole emulators (no libretro cores exist), started by Kestrel Lab as separate programs.
+  emu-xenia:
+    name: emulator xenia (Xbox 360)
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built emulator
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/emulators/xenia
+          key: emu-xenia-${{ hashFiles('emulators/build-xenia.ps1') }}
+      - name: Build Xenia Canary from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./emulators/build-xenia.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu-xenia
+          path: build/emulators/xenia/
+          if-no-files-found: error
+
+  emu-rpcs3:
+    name: emulator rpcs3 (PlayStation 3)
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built emulator
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/emulators/rpcs3
+          key: emu-rpcs3-${{ hashFiles('emulators/build-rpcs3.sh') }}
+      - uses: msys2/setup-msys2@v2
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            git
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-lld
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-llvm
+            mingw-w64-clang-x86_64-ffmpeg
+            mingw-w64-clang-x86_64-iconv
+            mingw-w64-clang-x86_64-vulkan
+            mingw-w64-clang-x86_64-vulkan-headers
+            mingw-w64-clang-x86_64-vulkan-loader
+            mingw-w64-clang-x86_64-qt6-base
+            mingw-w64-clang-x86_64-qt6-declarative
+            mingw-w64-clang-x86_64-qt6-multimedia
+            mingw-w64-clang-x86_64-qt6-svg
+            mingw-w64-clang-x86_64-qt6-tools
+            mingw-w64-clang-x86_64-curl
+      - name: Build RPCS3 from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash emulators/build-rpcs3.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu-rpcs3
+          path: build/emulators/rpcs3/
+          if-no-files-found: error
+
   # The large C++ cores, built with Microsoft's compiler as their own Windows builds are.
   cores-msvc:
     name: core ${{ matrix.core }} (MSVC)
@@ -135,7 +203,7 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, cores-msvc, n3ds-crypto, app]
+    needs: [cores, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, app]
     # A large core that doesn't build yet doesn't hold back the rest.
     if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest
@@ -152,6 +220,18 @@ jobs:
           pattern: core-*
           path: out/KestrelLab/cores
           merge-multiple: true
+
+      # Whole emulators each keep their own folder (emulators\xenia, emulators\rpcs3).
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: emu-*
+          path: out/KestrelLab/emulators
+
+      - name: Name the emulator folders
+        shell: pwsh
+        run: |
+          Get-ChildItem out/KestrelLab/emulators -Directory -Filter 'emu-*' | ForEach-Object { Rename-Item $_.FullName ($_.Name -replace '^emu-', '') }
+          Get-ChildItem out/KestrelLab/emulators -Directory | Select-Object -ExpandProperty Name
 
       - name: Add licences and notices
         shell: pwsh

@@ -85,13 +85,15 @@ static inline CCCryptorStatus CCCryptorRelease(CCCryptorRef ref)
 static inline CCCryptorStatus CCCrypt(CCOperation op, CCAlgorithm alg, CCOptions options, const void *key, size_t keyLength, const void *iv,
                                       const void *in, size_t length, void *out, size_t available, size_t *moved)
 {
-    if (alg != kCCAlgorithmAES || options != 0 || keyLength != 16) return kCCUnimplemented; // CBC, no padding
-    BCRYPT_ALG_HANDLE provider = kestrel_cc_aes(0);
+    // CBC (the default) or ECB; no padding.
+    if (alg != kCCAlgorithmAES || (options & ~(CCOptions)kCCOptionECBMode) || keyLength != 16) return kCCUnimplemented;
+    int ecb = (options & kCCOptionECBMode) != 0;
+    BCRYPT_ALG_HANDLE provider = kestrel_cc_aes(ecb);
     if (!provider) return kCCUnimplemented;
     BCRYPT_KEY_HANDLE handle;
     if (BCryptGenerateSymmetricKey(provider, &handle, NULL, 0, (PUCHAR)key, (ULONG)keyLength, 0) < 0) return kCCParamError;
     static const uint8_t zero[16];
-    CCCryptorStatus s = kestrel_cc_run(handle, op, iv ? iv : zero, in, length, out, available, moved);
+    CCCryptorStatus s = kestrel_cc_run(handle, op, ecb ? NULL : iv ? iv : zero, in, length, out, available, moved);
     BCryptDestroyKey(handle);
     return s;
 }

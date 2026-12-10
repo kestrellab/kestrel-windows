@@ -47,7 +47,7 @@ public static class ControlMappings
     /// Systems whose core takes the full twin-stick pad (iOS GameSystem.hasExtendedPad).
     public static bool HasExtendedPad(this GameSystem system) => system is GameSystem.dreamcast or GameSystem.ps1 or GameSystem.n64
         or GameSystem.ps2 or GameSystem.psp or GameSystem.gamecube or GameSystem.wii or GameSystem.wiiu or GameSystem.nintendoSwitch
-        or GameSystem.n3ds;
+        or GameSystem.n3ds or GameSystem.xbox360 or GameSystem.ps3;
 
     /// What the button does with no profile (iOS PadSource.standardTarget): by position; consoles without a second
     /// pair of triggers fold L2 and R2 into L and R. Null: nothing.
@@ -88,13 +88,14 @@ public static class ControlMappings
             GameSystem.genesis or GameSystem.segaCD => new[] { (y, "A"), (b, "B"), (a, "C"), (l, "X"), (x, "Y"), (r, "Z"), (select, "Mode"), (start, "Start") },
             GameSystem.n64 => new[] { (b, "A"), (y, "B"), (l2, "Z"), (select, "L"), (r2, "R"), (start, "Start"), (x, "C up"), (a, "C down"), (l, "C left"), (r, "C right") },
             GameSystem.dreamcast => new[] { (b, "A"), (a, "B"), (y, "X"), (x, "Y"), (l2, "L"), (r2, "R"), (start, "Start") },
-            GameSystem.ps1 or GameSystem.ps2 => new[] { (b, "Cross"), (a, "Circle"), (y, "Square"), (x, "Triangle"), (l, "L1"), (r, "R1"), (l2, "L2"), (r2, "R2"), (l3, "L3"), (r3, "R3"), (select, "Select"), (start, "Start") },
+            GameSystem.ps1 or GameSystem.ps2 or GameSystem.ps3 => new[] { (b, "Cross"), (a, "Circle"), (y, "Square"), (x, "Triangle"), (l, "L1"), (r, "R1"), (l2, "L2"), (r2, "R2"), (l3, "L3"), (r3, "R3"), (select, "Select"), (start, "Start") },
             GameSystem.psp or GameSystem.vita => new[] { (b, "Cross"), (a, "Circle"), (y, "Square"), (x, "Triangle"), (l, "L"), (r, "R"), (select, "Select"), (start, "Start") },
             GameSystem.gamecube => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l2, "L"), (r2, "R"), (r, "Z"), (start, "Start") },
             GameSystem.wii => new[] { (a, "A"), (b, "B"), (x, "C"), (y, "Z"), (l, "Minus"), (r, "Plus"), (start, "1"), (select, "2"), (r2, "Shake Remote"), (l2, "Shake Nunchuk"), (l3, "Hold for Nunchuk swing") },
             GameSystem.wiiu or GameSystem.nintendoSwitch => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l, "L"), (r, "R"), (l2, "ZL"), (r2, "ZR"), (l3, "Left stick button"), (r3, "Right stick button"), (select, "Minus"), (start, "Plus") },
             GameSystem.masterSystem or GameSystem.gameGear or GameSystem.sg1000 => new[] { (b, "1"), (a, "2"), (start, "Start · Pause") },
             GameSystem.pcEngine => new[] { (a, "I"), (b, "II"), (select, "Select"), (start, "Run") },
+            GameSystem.xbox360 => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l, "LB"), (r, "RB"), (l2, "LT"), (r2, "RT"), (l3, "Left stick button"), (r3, "Right stick button"), (select, "Back"), (start, "Start") },
             GameSystem.saturn => new[] { (b, "A"), (a, "B"), (r, "C"), (y, "X"), (x, "Y"), (l, "Z"), (l2, "L"), (r2, "R"), (start, "Start") },
             _ => Array.Empty<(int, string)>(),
         };

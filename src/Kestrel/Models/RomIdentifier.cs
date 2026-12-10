@@ -64,6 +64,11 @@ public static class RomIdentifier
     public static GameSystem? Classify(string path, bool strict = false)
     {
         var ext = System.IO.Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
+        // PS3 and Xbox 360 games kept as folders (ConsoleFolders): EBOOT.BIN beside PARAM.SFO, default.xex, packages.
+        if (ext == "bin" && System.IO.Path.GetFileName(path).Equals("EBOOT.BIN", StringComparison.OrdinalIgnoreCase) && ConsoleFolders.Ps3Root(path) != null)
+            return GameSystem.ps3;
+        if (ext == "xex") return !strict || System.IO.Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase) ? GameSystem.xbox360 : null;
+        if (ext.Length == 0) return ConsoleFolders.IsXboxPackage(path) ? GameSystem.xbox360 : null;
         if (strict && Ambiguous.Contains(ext)) return null;
         switch (ext)
         {
@@ -140,7 +145,7 @@ public static class RomIdentifier
     }
 
     /// Extensions the add-files picker offers.
-    public static IEnumerable<string> KnownExtensions => ByExtension.Keys.Concat(new[] { "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin", "zip", "7z" });
+    public static IEnumerable<string> KnownExtensions => ByExtension.Keys.Concat(new[] { "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin", "zip", "7z", "xex" });
 
     /// The console a cartridge file inside an archive belongs to, by its name (headers are checked once unpacked).
     public static GameSystem? CartridgeSystem(string ext) => ext switch
@@ -332,6 +337,7 @@ public static class RomIdentifier
             if (head == null) return null;
             if (head[0x1C] == 0xC2 && head[0x1D] == 0x33 && head[0x1E] == 0x9F && head[0x1F] == 0x3D) return GameSystem.gamecube;
             if (head[0x18] == 0x5D && head[0x19] == 0x1C && head[0x1A] == 0x9E && head[0x1B] == 0xA3) return GameSystem.wii;
+            if (ConsoleFolders.IsXbox360Disc(file)) return GameSystem.xbox360;
             foreach (var start in new[] { 0, 0x10 })
             {
                 var text = System.Text.Encoding.ASCII.GetString(head, start, 0x30 - start);
@@ -346,6 +352,7 @@ public static class RomIdentifier
                 if (descriptor == null || descriptor[0] != 1 || System.Text.Encoding.ASCII.GetString(descriptor, 1, 5) != "CD001") continue;
                 var system = System.Text.Encoding.ASCII.GetString(descriptor, 8, 32);
                 if (system.Contains("PSP GAME")) return GameSystem.psp;
+                if (system.Contains("PS3VOLUME") || FindRootFile(file, descriptor, size, data, "PS3_DISC.SFB") != null) return GameSystem.ps3;
                 if (!system.Contains("PLAYSTATION")) return null;
                 var config = FindRootFile(file, descriptor, size, data, "SYSTEM.CNF");
                 if (config == null) return GameSystem.ps2;

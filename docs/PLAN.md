@@ -73,7 +73,7 @@ Host work this needs:
   to do: build it on, add a "Wii Remote" source per player (Settings > Controls > Wii), let the core scan for
   remotes, and a pairing guide (the Windows Bluetooth steps, the Sensor Bar or a USB/battery one). Needs the
   owner's remotes to test.
-- **Xbox 360 and PlayStation 3** (2026-12-10). No libretro cores exist; the emulators are Xenia (Xbox 360,
+- **Xbox 360 and PlayStation 3** (2026-12-10; started the same day: emulators/build-*.ps1/.sh, ExternalEmulator, ConsoleFolders). No libretro cores exist; the emulators are Xenia (Xbox 360,
   BSD-3-Clause, Windows) and RPCS3 (PS3, GPL-2.0). Plan: an "external emulator" kind of core: Kestrel Lab lists and
   identifies the games (Xbox 360 .iso/.xex/STFS/GoD, PS3 folders/.iso/.pkg), keeps their box art and play time,
   and starts the emulator full screen on the game, built from source in CI at a pinned revision like the other

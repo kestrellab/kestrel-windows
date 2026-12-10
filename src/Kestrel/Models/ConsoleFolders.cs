@@ -1,0 +1,154 @@
+using System.Text;
+
+namespace Kestrel.Models;
+
+/// Xbox 360 and PlayStation 3 games, which are often folders rather than one file:
+/// - PS3: a disc copied to a folder (GAME/PS3_GAME/PARAM.SFO and PS3_GAME/USRDIR/EBOOT.BIN) or an installed game
+///   (GAME/PARAM.SFO and GAME/USRDIR/EBOOT.BIN). The library keeps EBOOT.BIN; the title comes from PARAM.SFO.
+/// - Xbox 360: an extracted disc (a folder with default.xex), or a Games on Demand / Arcade package (an STFS file with no
+///   extension in a 00007000 or 000D0000 folder). Disc images (.iso) are recognised by RomIdentifier.
+/// A folder holding a game is one game: a scan adds it and doesn't look inside (its data files aren't games).
+public static class ConsoleFolders
+{
+    /// The game a folder holds, if it is one of these game folders.
+    public static (string path, GameSystem system, string title)? GameIn(string folder)
+    {
+        try
+        {
+            var disc = Path.Combine(folder, "PS3_GAME");
+            var eboot = Path.Combine(disc, "USRDIR", "EBOOT.BIN");
+            if (File.Exists(eboot)) return (eboot, GameSystem.ps3, Ps3Title(disc) ?? Game.CleanTitle(folder));
+            eboot = Path.Combine(folder, "USRDIR", "EBOOT.BIN");
+            if (File.Exists(eboot) && File.Exists(Path.Combine(folder, "PARAM.SFO")))
+                return (eboot, GameSystem.ps3, Ps3Title(folder) ?? Game.CleanTitle(Path.GetFileName(folder) == "PS3_GAME" ? Path.GetDirectoryName(folder)! : folder));
+            var xex = Path.Combine(folder, "default.xex");
+            if (File.Exists(xex)) return (xex, GameSystem.xbox360, Game.CleanTitle(folder));
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return null;
+    }
+
+    /// The folder with PARAM.SFO for a PS3 EBOOT.BIN (…/USRDIR/EBOOT.BIN), or null when it isn't one.
+    public static string? Ps3Root(string eboot)
+    {
+        var usrdir = Path.GetDirectoryName(eboot);
+        if (usrdir == null || !Path.GetFileName(usrdir).Equals("USRDIR", StringComparison.OrdinalIgnoreCase)) return null;
+        var root = Path.GetDirectoryName(usrdir);
+        return root != null && File.Exists(Path.Combine(root, "PARAM.SFO")) ? root : null;
+    }
+
+    /// The name a game is listed under: PARAM.SFO's TITLE, an Xbox package's own name, a game folder's name, or the
+    /// cleaned file name.
+    public static string TitleFor(string path, GameSystem system)
+    {
+        if (system == GameSystem.ps3 && Ps3Root(path) is string root)
+            return Ps3Title(root) ?? Game.CleanTitle(Path.GetFileName(root) == "PS3_GAME" ? Path.GetDirectoryName(root)! : root);
+        if (system == GameSystem.xbox360)
+        {
+            if (Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase))
+                return Game.CleanTitle(Path.GetDirectoryName(path)!);
+            if (Path.GetExtension(path).Length == 0 && XboxPackageTitle(path) is string name) return name;
+        }
+        return Game.CleanTitle(path);
+    }
+
+    // MARK: PS3
+
+    /// TITLE from PARAM.SFO in `folder`.
+    public static string? Ps3Title(string folder) => SfoValue(Path.Combine(folder, "PARAM.SFO"), "TITLE") is string title
+        ? string.Join(' ', title.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries).Select(part => part.Trim())) : null;
+
+    /// A text value from a PARAM.SFO ("\0PSF": a key table and a data table of UTF-8 values).
+    public static string? SfoValue(string sfo, string key)
+    {
+        try
+        {
+            var info = new FileInfo(sfo);
+            if (!info.Exists || info.Length > 64 * 1024) return null;
+            var bytes = File.ReadAllBytes(sfo);
+            if (bytes.Length < 20 || bytes[0] != 0 || bytes[1] != 'P' || bytes[2] != 'S' || bytes[3] != 'F') return null;
+            var keys = BitConverter.ToInt32(bytes, 8);
+            var data = BitConverter.ToInt32(bytes, 12);
+            var count = BitConverter.ToInt32(bytes, 16);
+            for (var i = 0; i < count && 20 + i * 16 + 16 <= bytes.Length; i++)
+            {
+                var entry = 20 + i * 16;
+                var nameAt = keys + BitConverter.ToUInt16(bytes, entry);
+                var end = nameAt;
+                while (end < bytes.Length && bytes[end] != 0) end++;
+                if (nameAt >= bytes.Length || Encoding.ASCII.GetString(bytes, nameAt, end - nameAt) != key) continue;
+                var length = BitConverter.ToInt32(bytes, entry + 4);
+                var at = data + BitConverter.ToInt32(bytes, entry + 12);
+                if (at < 0 || length <= 0 || at + length > bytes.Length) return null;
+                var value = Encoding.UTF8.GetString(bytes, at, length).TrimEnd('\0').Trim();
+                return value.Length > 0 ? value : null;
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return null;
+    }
+
+    // MARK: Xbox 360
+
+    /// An Xbox 360 Games on Demand (00007000) or Arcade (000D0000) package: an STFS file ("LIVE", "PIRS" or "CON ")
+    /// with no extension.
+    public static bool IsXboxPackage(string path)
+    {
+        if (Path.GetExtension(path).Length != 0) return false;
+        var parent = Path.GetFileName(Path.GetDirectoryName(path) ?? "");
+        if (parent is not ("00007000" or "000D0000")) return false;
+        try
+        {
+            using var file = File.OpenRead(path);
+            var magic = new byte[4];
+            return file.Read(magic, 0, 4) == 4 && Encoding.ASCII.GetString(magic) is "LIVE" or "PIRS" or "CON ";
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    /// The display name in an STFS package's header (UTF-16 big-endian at 0x411).
+    private static string? XboxPackageTitle(string path)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            var name = new byte[0x80];
+            file.Position = 0x411;
+            if (file.Read(name, 0, name.Length) != name.Length) return null;
+            var text = Encoding.BigEndianUnicode.GetString(name);
+            var end = text.IndexOf('\0');
+            text = (end >= 0 ? text[..end] : text).Trim();
+            return text.Length > 0 ? text : null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    /// Whether an .iso is an Xbox 360 disc: the XDVDFS volume ("MICROSOFT*XBOX*MEDIA", 32 sectors into the game
+    /// partition) at the offsets XGD2 and XGD3 discs use, or at 0 for a trimmed image with default.xex in its root.
+    /// Original Xbox (XGD1) discs are left out.
+    public static bool IsXbox360Disc(FileStream file)
+    {
+        foreach (var partition in new[] { 0xFD90000L, 0x2080000L, 0L })
+        {
+            var at = partition + 0x10000;
+            if (file.Length < at + 0x20) continue;
+            var head = new byte[0x20];
+            file.Position = at;
+            if (file.Read(head, 0, head.Length) != head.Length || Encoding.ASCII.GetString(head, 0, 20) != "MICROSOFT*XBOX*MEDIA") continue;
+            if (partition != 0) return true;
+            // A trimmed image: look for default.xex (not the original Xbox's default.xbe) in the root directory.
+            var sector = BitConverter.ToUInt32(head, 20);
+            var size = Math.Min(BitConverter.ToUInt32(head, 24), 64u * 1024);
+            if (size == 0 || (long)sector * 2048 + size > file.Length) return false;
+            var directory = new byte[size];
+            file.Position = (long)sector * 2048;
+            var read = file.Read(directory, 0, directory.Length);
+            return Encoding.ASCII.GetString(directory, 0, read).Contains("default.xex", StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
+}

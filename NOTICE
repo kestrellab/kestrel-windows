@@ -51,6 +51,19 @@ Play!                PlayStation 2                    BSD-2-Clause     github.co
 Azahar               Nintendo 3DS                     GPL-2.0+         github.com/azahar-emu/azahar
                                                                        at 6f293a24daa292bd02b4ffee1a2adb5435e1ae00
                                                                        with cores/patches/azahar-*.patch
+Beetle Saturn        Sega Saturn                      GPL-2.0          github.com/libretro/beetle-saturn-libretro
+                                                                       at 673f3e5bd5f410bb8a824f27fb591c904e365fcf
+PCSX2 (libretro)     PlayStation 2 (with a BIOS)      GPL-3.0+         github.com/libretro/ps2
+                                                                       at 6e8791da85006393d5d5f5af87457f68c3669338
+                                                                       with cores/patches/pcsx2-*.patch
+n3ds-crypto          Decrypting the player's 3DS      GPL-3.0+         github.com/kestrellab/switch-interp-lab
+                     games with their own keys                         (Tools/n3ds-crypto) at 0f21c31dcbae5bdbc48990070ed06be19e646922
+Xenia Canary         Xbox 360 (a separate program     BSD-3-Clause     github.com/xenia-canary/xenia-canary
+                     in emulators\xenia)                               at 47c5fe5dc793e91ad6dc0f319a50705bae994b6b
+RPCS3                PlayStation 3 (a separate        GPL-2.0          github.com/RPCS3/rpcs3
+                     program in emulators\rpcs3)                       at 33afa21ffc9df88724b54fe610661dff569353ef
+                     with Qt 6 (LGPL-3.0), FFmpeg (LGPL-2.1+) and LLVM (Apache-2.0 with LLVM
+                     exception), built by the MSYS2 project from their sources (packages.msys2.org)
 SDL 2                Controllers and sound            zlib             libsdl.org (via the Ultz.Native.SDL package)
 SharpCompress        Reading .7z archives             MIT              github.com/adamhathcock/sharpcompress
 Avalonia UI          The app's interface              MIT              github.com/AvaloniaUI/Avalonia
@@ -59,7 +72,8 @@ SkiaSharp / Skia     Drawing (through Avalonia)       MIT / BSD-3      github.co
 HarfBuzzSharp        Text shaping (through Avalonia)  MIT              github.com/mono/SkiaSharp
 
 Each core's own license file and source link are in the cores folder beside it (*.LICENSE.txt, *.SOURCE.txt). A
-core is a separate library the app loads; only the cores a build ships are in its cores folder.
+core is a separate library the app loads; only the cores a build ships are in its cores folder. The Xbox 360 and
+PS3 emulators are separate programs Kestrel Lab starts; their licenses and source links are in their folders.
 
 Online lookups, which send only a game's name and can be turned off: box art from the libretro-thumbnails
 collection and cheats from the libretro-database collection, both on GitHub.

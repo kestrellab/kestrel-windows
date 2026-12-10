@@ -55,10 +55,13 @@ public static class CoreCatalog
     public static string? CorePath(GameSystem system) =>
         CoreName(system) is string name && File.Exists(Path.Combine(AppPaths.Cores, name + ".dll")) ? Path.Combine(AppPaths.Cores, name + ".dll") : null;
 
-    public static bool CanPlay(GameSystem system) => CorePath(system) != null;
+    /// Xbox 360 and PS3 are played by whole emulators (ExternalEmulator) when this copy has them.
+    public static bool CanPlay(GameSystem system) => CorePath(system) != null || ExternalEmulator.For(system) is { Available: true };
 
     /// Why a console can't be played: its core is missing from this copy's cores folder, or it has none yet.
-    public static string Unplayable(GameSystem system) => CoreName(system) is string name
+    public static string Unplayable(GameSystem system) => ExternalEmulator.For(system) is { } emulator
+        ? emulator.NotReady() ?? ""
+        : CoreName(system) is string name
         ? $"{system.Name()} games need {name}.dll in the cores folder next to KestrelLab.exe, and this copy doesn't have it. Use the full Kestrel Lab download."
         : $"{system.Name()} games can't be played in this build yet; more consoles are on the way.";
 }

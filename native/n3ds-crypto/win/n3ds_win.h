@@ -19,6 +19,13 @@
 #include <unistd.h>
 #include <windows.h>
 
+#ifndef O_ACCMODE
+#define O_ACCMODE (_O_RDONLY | _O_WRONLY | _O_RDWR)
+#endif
+
+// FILE_RENAME_INFO with its Windows 10 Flags member (older MinGW headers lack it); the same layout.
+typedef struct kestrel_rename_info { DWORD Flags; HANDLE RootDirectory; DWORD FileNameLength; WCHAR FileName[1]; } kestrel_rename_info;
+
 static inline wchar_t *kestrel_wide(const char *utf8)
 {
     int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
@@ -28,19 +35,25 @@ static inline wchar_t *kestrel_wide(const char *utf8)
     return wide;
 }
 
+// Opened with every share mode, delete included, so a file can be renamed over or removed while it is open, as on
+// POSIX systems (the library replaces a .cia it is reading).
 static inline int kestrel_open(const char *path, int flags, ...)
 {
-    int mode = 0;
-    if (flags & O_CREAT) {
-        va_list args;
-        va_start(args, flags);
-        mode = va_arg(args, int);
-        va_end(args);
-    }
     wchar_t *wide = kestrel_wide(path);
     if (!wide) { errno = EINVAL; return -1; }
-    int fd = _wopen(wide, flags | _O_BINARY | _O_NOINHERIT, mode ? (_S_IREAD | _S_IWRITE) : 0);
+    DWORD access = (flags & O_ACCMODE) == O_RDONLY ? GENERIC_READ : (flags & O_ACCMODE) == O_WRONLY ? GENERIC_WRITE : GENERIC_READ | GENERIC_WRITE;
+    DWORD creation = (flags & O_CREAT) ? ((flags & O_EXCL) ? CREATE_NEW : (flags & O_TRUNC) ? CREATE_ALWAYS : OPEN_ALWAYS)
+                                       : (flags & O_TRUNC) ? TRUNCATE_EXISTING : OPEN_EXISTING;
+    HANDLE h = CreateFileW(wide, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, creation, FILE_ATTRIBUTE_NORMAL, NULL);
     free(wide);
+    if (h == INVALID_HANDLE_VALUE) {
+        DWORD e = GetLastError();
+        errno = e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? ENOENT : e == ERROR_FILE_EXISTS ? EEXIST
+              : e == ERROR_DISK_FULL ? ENOSPC : EACCES;
+        return -1;
+    }
+    int fd = _open_osfhandle((intptr_t)h, (flags & (O_RDONLY | O_WRONLY | O_RDWR | O_APPEND)) | _O_BINARY);
+    if (fd < 0) CloseHandle(h);
     return fd;
 }
 
@@ -62,10 +75,28 @@ static inline int kestrel_unlink(const char *path)
     return r;
 }
 
+// Replaces the target even while it is open elsewhere (POSIX rename semantics, Windows 10 1709 and later), falling
+// back to MoveFileExW.
 static inline int kestrel_rename(const char *from, const char *to)
 {
     wchar_t *a = kestrel_wide(from), *b = kestrel_wide(to);
-    int ok = a && b && MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    int ok = 0;
+    if (a && b) {
+        HANDLE h = CreateFileW(a, DELETE | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+        if (h != INVALID_HANDLE_VALUE) {
+            size_t length = wcslen(b) * sizeof(wchar_t);
+            kestrel_rename_info *info = calloc(1, sizeof(kestrel_rename_info) + length);
+            if (info) {
+                info->Flags = 0x1 /* FILE_RENAME_FLAG_REPLACE_IF_EXISTS */ | 0x2 /* FILE_RENAME_FLAG_POSIX_SEMANTICS */;
+                info->FileNameLength = (DWORD)length;
+                memcpy(info->FileName, b, length);
+                ok = SetFileInformationByHandle(h, (FILE_INFO_BY_HANDLE_CLASS)22 /* FileRenameInfoEx */, info, (DWORD)(sizeof(kestrel_rename_info) + length));
+                free(info);
+            }
+            CloseHandle(h);
+        }
+        if (!ok) ok = MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    }
     if (!ok) errno = EACCES;
     free(a);
     free(b);

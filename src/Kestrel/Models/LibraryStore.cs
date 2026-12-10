@@ -264,7 +264,7 @@ public sealed class LibraryStore
                 unknown.Add(Path.GetFileName(file));
                 continue;
             }
-            Games.Add(new Game { Title = Game.CleanTitle(file), System = system, Path = file, SizeBytes = new FileInfo(file).Length });
+            Games.Add(new Game { Title = ConsoleFolders.TitleFor(file, system), System = system, Path = file, SizeBytes = new FileInfo(file).Length });
             known.Add(file);
             added++;
         }
@@ -319,6 +319,13 @@ public sealed class LibraryStore
             var folder = folders.Pop();
             try
             {
+                // A PS3 or Xbox 360 game kept as a folder is one game, and nothing inside it is another.
+                if (ConsoleFolders.GameIn(folder) is { } held)
+                {
+                    if (known.Add(held.path))
+                        found.Add(new Game { Title = held.title, System = held.system, Path = held.path, SizeBytes = FolderSize(folder) });
+                    continue;
+                }
                 foreach (var child in Directory.EnumerateDirectories(folder, "*", options))
                 {
                     if (strict && SkipsFolder(child)) continue;
@@ -335,7 +342,7 @@ public sealed class LibraryStore
                     if (known.Contains(file)) continue;
                     if (strict && info.Length < 1024) continue;
                     if (RomIdentifier.Classify(file, strict) is not GameSystem system) continue;
-                    found.Add(new Game { Title = Game.CleanTitle(file), System = system, Path = file, SizeBytes = info.Length });
+                    found.Add(new Game { Title = ConsoleFolders.TitleFor(file, system), System = system, Path = file, SizeBytes = info.Length });
                     known.Add(file);
                 }
             }
@@ -344,6 +351,24 @@ public sealed class LibraryStore
         }
         progress?.Invoke(root, found.Count, bytes);
         return found;
+    }
+
+    /// The bytes in a game folder (for the game page), counted up to a moment's work.
+    private static long FolderSize(string folder)
+    {
+        long total = 0;
+        var count = 0;
+        try
+        {
+            foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+            {
+                total += file.Length;
+                if (++count > 20000) break;
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return total;
     }
 
     /// Raised on the UI thread with how many duplicate entries were taken out of the library.

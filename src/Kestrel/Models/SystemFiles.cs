@@ -29,12 +29,16 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     public static readonly SystemFile N3dsSeeds = new("n3dsSeeds", GameSystem.n3ds, "Seeds (seeddb.bin or .dat)",
         "Only for encrypted games that use a seed (some downloaded games): a seeddb.bin, or a game's own seed file named after its title ID (00040000001BEF00.dat). Seeds you add are kept together.");
 
-    public static readonly SystemFile[] All = { Ps2Bios, N3dsKeys, N3dsSeeds, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios };
+    public static readonly SystemFile Ps3Firmware = new("ps3Firmware", GameSystem.ps3, "System software (PS3UPDAT.PUP)",
+        "Needed for every PS3 game: the update file from your own console (or Sony's PS3 system update you downloaded yourself). Kestrel Lab installs it into RPCS3 once.", Required: true);
+
+    public static readonly SystemFile[] All = { Ps2Bios, Ps3Firmware, N3dsKeys, N3dsSeeds, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios };
 
     /// Consoles that need nothing, with the sentence that says so (shown so nobody goes looking for files).
     public static readonly (GameSystem system, string note)[] NothingNeeded =
     {
         (GameSystem.gamecube, "No files needed for GameCube or Wii games."),
+        (GameSystem.xbox360, "No files needed for Xbox 360 games."),
         (GameSystem.psp, "No files needed: the PSP's system files come with Kestrel Lab."),
         (GameSystem.segaCD, "No BIOS needed: the Mega CD core starts games without one."),
         (GameSystem.masterSystem, "No files needed for Master System, Game Gear or SG-1000 games."),
@@ -74,6 +78,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             {
                 "n3dsKeys" => File.Exists(Emulation.N3dsDecryption.KeysFile) ? new[] { "aes_keys.txt" } : Enumerable.Empty<string>(),
                 "n3dsSeeds" => File.Exists(Emulation.N3dsDecryption.SeedsFile) ? new[] { SeedCount() } : Enumerable.Empty<string>(),
+                "ps3Firmware" => Emulation.ExternalEmulator.Ps3FirmwareInstalled ? new[] { "Installed" } : Enumerable.Empty<string>(),
                 "ps2BIOS" => In(Ps2Folder, n => n.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)),
                 "dsBIOS" => In(Root, n => n is "bios7.bin" or "bios9.bin" or "firmware.bin"),
                 "ps1BIOS" => In(Root, n => Ps1Names.Contains(n.ToLowerInvariant())),
@@ -106,6 +111,10 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 if (missing.Length > 0) Log.Write("aes_keys.txt lacks " + string.Join(", ", missing));
                 return "aes_keys.txt";
             }
+            case "ps3Firmware":
+                if (!lower.EndsWith(".pup") || size < 100L << 20) throw new InvalidDataException($"{name} isn't the PS3 system software. Add PS3UPDAT.PUP (about 200 MB).");
+                Emulation.ExternalEmulator.InstallPs3Firmware(path);
+                return "Installed";
             case "n3dsSeeds":
             {
                 var added = Emulation.N3dsDecryption.AddSeeds(path);
@@ -160,6 +169,11 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
 
     public void Remove()
     {
+        if (Id == "ps3Firmware")
+        {
+            try { Directory.Delete(Path.Combine(Emulation.ExternalEmulator.Rpcs3.DataFolder, "dev_flash"), recursive: true); } catch (IOException) { }
+            return;
+        }
         if (Id == "n3dsKeys") { try { File.Delete(Emulation.N3dsDecryption.KeysFile); } catch (IOException) { } return; }
         if (Id == "n3dsSeeds") { try { File.Delete(Emulation.N3dsDecryption.SeedsFile); } catch (IOException) { } return; }
         var folder = Id switch { "dcBIOS" => DreamcastFolder, "ps2BIOS" => Ps2Folder, _ => Root };
@@ -209,6 +223,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             var size = new FileInfo(path).Length;
             if (ext == ".img" && lower == "lynxboot") return size == 512 ? LynxBios : null;
             if (ext == ".txt" && lower == "aes_keys" && size < 1 << 20) return N3dsKeys;
+            if (ext == ".pup" && size > 100L << 20) return Ps3Firmware;
             if (lower == "seeddb" && ext == ".bin" || Emulation.N3dsDecryption.SingleSeedTitleId(path) != null) return N3dsSeeds;
             if (ext == ".pce" && IsPceCardName(lower)) return size is 256 * 1024 or 256 * 1024 + 512 ? PceSystemCard : null;
             if (ext is ".bin" && size == 512 * 1024 && IsSaturnName(lower)) return SaturnBios;

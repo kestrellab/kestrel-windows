@@ -100,7 +100,7 @@ public sealed class MainWindow : Window
             if (Program.PlayOnStart is string file && RomIdentifier.Classify(file) is GameSystem system)
                 // A game already in the library is played as itself, with its covers, saves, settings and cheats.
                 await Model.PlayAsync(Model.Library.Games.FirstOrDefault(g => string.Equals(Path.GetFullPath(g.Path), file, StringComparison.OrdinalIgnoreCase))
-                    ?? new Game { Title = Game.CleanTitle(file), System = system, Path = file });
+                    ?? new Game { Title = ConsoleFolders.TitleFor(file, system), System = system, Path = file });
             await Model.RescanAsync();
             Model.TidyDriveScanOnce();
             // The test script drives the main window unless a game was started (the player runs it then).

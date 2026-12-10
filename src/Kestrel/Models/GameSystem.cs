@@ -9,7 +9,7 @@ namespace Kestrel.Models;
 public enum GameSystem
 {
     atari2600, nes, sg1000, masterSystem, snes, pcEngine, genesis, segaCD, gb, lynx, jaguar, gameGear, virtualBoy, gbc, ngp,
-    wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita, wiiu, dreamcast, nintendoSwitch,
+    wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, xbox360, ps3, n3ds, vita, wiiu, dreamcast, nintendoSwitch,
     arcade, neoGeo, neoGeoCD,
 }
 
@@ -50,6 +50,8 @@ public static class GameSystems
         GameSystem.nds => "Nintendo DS",
         GameSystem.psp => "PSP",
         GameSystem.wii => "Wii",
+        GameSystem.xbox360 => "Xbox 360",
+        GameSystem.ps3 => "PlayStation 3",
         GameSystem.n3ds => "Nintendo 3DS",
         GameSystem.vita => "PlayStation Vita",
         GameSystem.wiiu => "Wii U",
@@ -89,6 +91,8 @@ public static class GameSystems
         GameSystem.nds => "DS",
         GameSystem.psp => "PSP",
         GameSystem.wii => "WII",
+        GameSystem.xbox360 => "360",
+        GameSystem.ps3 => "PS3",
         GameSystem.n3ds => "3DS",
         GameSystem.vita => "VITA",
         GameSystem.wiiu => "WII U",
@@ -108,11 +112,13 @@ public static class GameSystems
         GameSystem.lynx or GameSystem.ngp or GameSystem.wonderSwan => 0.78,
         GameSystem.psp or GameSystem.nintendoSwitch => 0.58,
         GameSystem.neoGeoCD => 1.0,
+        GameSystem.ps3 => 0.79,
         _ => 0.71,
     };
 
     public static bool SupportsSaveStates(this GameSystem system) =>
-        system != GameSystem.wiiu && system != GameSystem.vita && system != GameSystem.nintendoSwitch;
+        system != GameSystem.wiiu && system != GameSystem.vita && system != GameSystem.nintendoSwitch
+        && system != GameSystem.xbox360 && system != GameSystem.ps3;
 
     // MARK: Colours
 
