@@ -199,7 +199,7 @@ public sealed class AppModel
         }
         catch (Exception) { }
         Window.ShowToast($"Looking for games on {root.TrimEnd('\\')}");
-        var known = Library.Games.Select(game => game.Path).ToList();
+        var known = Library.KnownPaths.ToList();
         var lastReport = DateTime.UtcNow;
         var found = await Task.Run(() => LibraryStore.ScanDrive(root, known, (_, count, bytes) =>
         {

@@ -35,7 +35,7 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "Kestrel Lab";
+        Title = "Kestrel Lab " + AppVersion.Display;
         Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://KestrelLab/Assets/kestrel.ico")));
         Width = 1280;
         Height = 800;

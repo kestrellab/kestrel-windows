@@ -58,6 +58,7 @@ public static class Program
         }
         if (args.Length > 1 && args[0] == "--play") PlayOnStart = Path.GetFullPath(args[1]);
         if (args.Length > 1 && args[0] == "--open") OpenOnStart = args[1];
+        try { Models.Log.Write("Kestrel Lab " + Models.AppVersion.Full); } catch (Exception) { }
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

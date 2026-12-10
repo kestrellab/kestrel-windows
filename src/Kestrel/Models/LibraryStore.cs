@@ -235,10 +235,13 @@ public sealed class LibraryStore
         return recent.Count > 0 ? recent : pool.OrderByDescending(game => game.AddedAt).Take(10).ToList();
     }
 
+    /// Every file the library already accounts for: each game's own file and the copies folded into it.
+    public IEnumerable<string> KnownPaths => Games.SelectMany(game => game.OtherCopies is { } others ? others.Prepend(game.Path) : new[] { game.Path });
+
     /// Adds every game file under a folder (and its subfolders). Files already in the library are kept as they are.
     public int Scan(string folder)
     {
-        var found = Walk(folder, strict: false, Games.Select(game => game.Path), null, CancellationToken.None);
+        var found = Walk(folder, strict: false, KnownPaths, null, CancellationToken.None);
         Games.AddRange(found);
         return found.Count;
     }
@@ -253,7 +256,7 @@ public sealed class LibraryStore
     /// Adds files the player picked one by one. Returns how many were added and the names Kestrel Lab couldn't place.
     public (int added, List<string> unknown) AddFiles(IEnumerable<string> files)
     {
-        var known = new HashSet<string>(Games.Select(game => game.Path), StringComparer.OrdinalIgnoreCase);
+        var known = new HashSet<string>(KnownPaths, StringComparer.OrdinalIgnoreCase);
         var added = 0;
         var unknown = new List<string>();
         foreach (var file in files)
@@ -419,18 +422,47 @@ public sealed class LibraryStore
             }
             catch (IOException) { }
         }
-        if (changed) Dispatcher.UIThread.Post(() => { NotifyChanged(); RemoveDuplicates(); });
+        // Duplicates are looked for every time: a second dump of the same edition needs no new hashes to match.
+        Dispatcher.UIThread.Post(() => { if (changed) NotifyChanged(); RemoveDuplicates(); });
     });
+
+    /// Tags in a file name that don't make a different edition: a re-release or a budget reprint is the same game.
+    private static readonly HashSet<string> SameEditionTags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "rerelease", "re-release", "!", "greatest hits", "platinum", "player's choice", "players choice", "the best",
+    };
+
+    /// The same game in the same edition, whatever the dump format: console, title and the file name's other tags
+    /// (region, language, revision, disc number). "Hercules (USA).chd" and "Hercules (USA) (Rerelease).cue" match;
+    /// "(Europe)", "(Rev 1)" or "(Disc 2)" don't. Null when the file name has nothing to go on.
+    private static string? EditionKey(Game game)
+    {
+        if (string.IsNullOrWhiteSpace(game.Title)) return null;
+        var name = Path.GetFileNameWithoutExtension(game.Path);
+        if (name.EndsWith(".nkit", StringComparison.OrdinalIgnoreCase)) name = name[..^5];
+        var tags = global::System.Text.RegularExpressions.Regex.Matches(name, @"[\(\[]([^\)\]]*)[\)\]]")
+            .Select(m => m.Groups[1].Value.Trim().ToLowerInvariant())
+            .Where(t => t.Length > 0 && !SameEditionTags.Contains(t))
+            .OrderBy(t => t, StringComparer.Ordinal);
+        return game.Title.Trim().ToLowerInvariant() + "|" + string.Join(",", tags);
+    }
 
     private void RemoveDuplicates()
     {
         var removed = 0;
-        foreach (var group in Games.Where(g => g.ContentKey != null).GroupBy(g => (g.System, g.ContentKey)).Where(g => g.Count() > 1).ToList())
+        var groups = Games.Where(g => g.ContentKey != null).GroupBy(g => (g.System, key: g.ContentKey!)).Where(g => g.Count() > 1).ToList()
+            .Concat(Games.Where(g => EditionKey(g) != null).GroupBy(g => (g.System, key: EditionKey(g)!)).Where(g => g.Count() > 1).ToList());
+        foreach (var group in groups)
         {
-            var keep = group.OrderByDescending(g => g.IsFavorite).ThenByDescending(g => g.PlaySeconds)
+            if (group.Count(g => Games.Contains(g)) < 2) continue; // already folded by the first kind of match
+            var keep = group.Where(g => Games.Contains(g)).OrderByDescending(g => g.IsFavorite).ThenByDescending(g => g.PlaySeconds)
                 .ThenByDescending(g => g.LastPlayedAt ?? DateTime.MinValue).ThenBy(g => g.AddedAt).First();
-            foreach (var other in group.Where(g => g != keep))
+            foreach (var other in group.Where(g => g != keep && Games.Contains(g)))
             {
+                keep.OtherCopies ??= new List<string>();
+                foreach (var path in other.OtherCopies is { } more ? more.Prepend(other.Path) : new[] { other.Path })
+                    if (!keep.OtherCopies.Contains(path, StringComparer.OrdinalIgnoreCase) && !path.Equals(keep.Path, StringComparison.OrdinalIgnoreCase))
+                        keep.OtherCopies.Add(path);
                 keep.IsFavorite |= other.IsFavorite;
                 keep.PlaySeconds = Math.Max(keep.PlaySeconds, other.PlaySeconds);
                 if (other.LastPlayedAt > (keep.LastPlayedAt ?? DateTime.MinValue)) keep.LastPlayedAt = other.LastPlayedAt;

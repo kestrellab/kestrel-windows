@@ -165,7 +165,7 @@ public sealed class EmulatorSession : IDisposable
                 core.Start(game.System == GameSystem.n3ds && N3dsDecryption.Ready(game) is string decrypted ? decrypted : Archives.Playable(game));
                 // Azahar opens the game while setting up its graphics and can only say so in a message.
                 if (game.System == GameSystem.n3ds && core.ContextResetMessage is string failure)
-                    throw new InvalidOperationException(failure.TrimEnd('!', '.') + ".");
+                    throw new InvalidOperationException($"The 3DS core couldn't open this game ({failure.TrimEnd('!', '.', ' ')}). If it's encrypted, add your aes_keys.txt in Settings › System files.");
                 if (GameCheats.Supports(game.System)) core.InstallCheats(game.System, GameCheats.For(game.Id));
                 session.LoadBattery();
                 if (pad.AudioAvailable) session._audioDevice = Sdl.OpenOutput(OutputRate, 1024);

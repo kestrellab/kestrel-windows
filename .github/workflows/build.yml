@@ -121,7 +121,7 @@ jobs:
   emu-ryujinx:
     name: emulator ryujinx (Nintendo Switch)
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Cache the built emulator
@@ -235,7 +235,10 @@ jobs:
           dotnet-version: 9.0.x
 
       - name: Publish (self-contained, win-x64)
-        run: dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -o out/KestrelLab
+        run: |
+          dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -o out/KestrelLab -p:KestrelBuild=${{ github.run_number }} -p:KestrelCommit=${{ github.sha }}
+          $version = ([xml](Get-Content src/Kestrel/Kestrel.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          "Kestrel Lab $version (build ${{ github.run_number }}, ${{ github.sha }})" | Set-Content out/KestrelLab/VERSION.txt
 
       - uses: actions/upload-artifact@v4
         with:

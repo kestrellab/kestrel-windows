@@ -37,7 +37,8 @@ Copy-Item "$src/LICENSE.txt" "$out/LICENSE.txt"
 Copy-Item "$src/distribution/legal/THIRDPARTY.md" "$out/THIRDPARTY.md"
 "$url (Ryubing) at $rev, with emulators/patches/ryujinx-*.patch from Kestrel Lab" | Set-Content "$out/SOURCE.txt"
 # A quick check that the windowless installer answers (no firmware: exit code 2).
-$p = Start-Process -FilePath $exe -ArgumentList '--kestrel-install-firmware', "$env:RUNNER_TEMP\no-firmware.zip", '-r', "$env:RUNNER_TEMP\ryujinx-check" -Wait -PassThru -NoNewWindow
+$p = Start-Process -FilePath $exe -ArgumentList '--kestrel-install-firmware', "$env:RUNNER_TEMP\no-firmware.zip", '-r', "$env:RUNNER_TEMP\ryujinx-check" -PassThru -NoNewWindow
+if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'the windowless firmware install did not exit within 2 minutes' }
 Write-Host "firmware check exit code: $($p.ExitCode)"
 if ($p.ExitCode -ne 2) { throw 'the windowless firmware install did not answer as expected' }
 Get-ChildItem $out | Measure-Object -Sum Length | ForEach-Object { "{0} files, {1:N0} MB" -f $_.Count, ($_.Sum / 1MB) }

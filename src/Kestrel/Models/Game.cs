@@ -21,6 +21,10 @@ public sealed class Game
     /// two entries with the same key and console are one game.
     public string? ContentKey { get; set; }
 
+    /// Other files of the same game that were folded into this entry (a byte-identical copy, or another dump of the
+    /// same edition such as a CHD and a BIN/CUE). Scans skip them so they don't come back as separate games.
+    public List<string>? OtherCopies { get; set; }
+
     public string DisplayTitle => string.IsNullOrEmpty(CustomTitle) ? Title : CustomTitle!;
 
     public string SizeText => FormatBytes(SizeBytes);

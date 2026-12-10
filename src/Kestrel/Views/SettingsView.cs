@@ -167,10 +167,9 @@ public sealed class SettingsView : IPage
             Labeled("In a game", "Arrows, Z = B, X = A, A = Y, S = X, Q / W = L / R, Return = Start, Right Shift = Select"),
             Labeled("Pause a game", "Escape")));
 
-        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
         form.Children.Add(Section("About",
             "Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges.",
-            Labeled("Version", version),
+            Labeled("Version", AppVersion.Full),
             Row("Welcome tour", Chevron(""), () => _app.Window.ShowSheet(new OnboardingView(_app)), Icons.Sparkle),
             Row("Open-source licenses", Chevron(""), () => { _detail = "Open-source licenses"; _focus = 0; Build(); }, Icons.Document),
             Row("Source code", Chevron("GitHub"), () => Open("https://github.com/kestrellab/kestrel-windows"), Icons.Code)));

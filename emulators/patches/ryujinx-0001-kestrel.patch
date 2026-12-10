@@ -12,10 +12,10 @@ index 1808e7c..6d3b1c9 100644
                  if (File.Exists(gamepadDbPath))
                  {
 diff --git a/src/Ryujinx/Program.cs b/src/Ryujinx/Program.cs
-index 3d060b5..35e8ed0 100644
+index 3d060b5..240ae68 100644
 --- a/src/Ryujinx/Program.cs
 +++ b/src/Ryujinx/Program.cs
-@@ -163,6 +163,14 @@ namespace Ryujinx.Ava
+@@ -163,6 +163,15 @@ namespace Ryujinx.Ava
                  }
              }
  
@@ -24,13 +24,14 @@ index 3d060b5..35e8ed0 100644
 +            int kestrelFirmware = Array.IndexOf(args, "--kestrel-install-firmware");
 +            if (kestrelFirmware >= 0 && kestrelFirmware + 1 < args.Length)
 +            {
-+                return KestrelInstallFirmware(args[kestrelFirmware + 1], args);
++                // Exit at once: nothing else of Ryujinx's runs, and its other threads mustn't keep the process open.
++                Environment.Exit(KestrelInstallFirmware(args[kestrelFirmware + 1], args));
 +            }
 +
              bool noGuiArg = ConsumeCommandLineArgument(ref args, "--no-gui") || ConsumeCommandLineArgument(ref args, "nogui");
              bool coreDumpArg = ConsumeCommandLineArgument(ref args, "--core-dumps");
  
-@@ -222,6 +230,38 @@ namespace Ryujinx.Ava
+@@ -222,6 +231,38 @@ namespace Ryujinx.Ava
                          : [Win32RenderingMode.Software]
                  });
  
