@@ -440,7 +440,10 @@ public sealed class EmulatorSession : IDisposable
         catch (IOException error) { Log.Write("battery: " + error.Message); }
     }
 
-    public Task<byte[]?> SaveStateAsync() => Invoke(() => Core.Serialize());
+    public Task<byte[]?> SaveStateAsync() => Invoke(() => { Core.CaptureGpuFrame(); return Core.Serialize(); });
+
+    /// Brings the core's picture up to date for a screenshot (GPU cores shown straight in the window don't keep it).
+    public Task<bool> CaptureAsync() => Invoke(() => { Core.CaptureGpuFrame(); return true; });
 
     /// Jumps back about `seconds` (the pause card's Rewind). False when there is nothing that far back.
     public Task<bool> RewindAsync(double seconds) => Invoke(() =>

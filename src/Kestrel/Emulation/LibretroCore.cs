@@ -486,6 +486,7 @@ public sealed unsafe class LibretroCore : IDisposable
         _allocations.Clear();
         foreach (var pointer in _variables.Values) Marshal.FreeCoTaskMem(pointer);
         _variables.Clear();
+        try { Presenter?.Dispose(_gl); } catch { }
         _gl?.Dispose();
         _gl = null;
         if (_gameData != IntPtr.Zero) Marshal.FreeHGlobal(_gameData);
@@ -658,6 +659,18 @@ public sealed unsafe class LibretroCore : IDisposable
     private void ReadGpuFrame(int width, int height)
     {
         if (_gl == null) return;
+        if (Presenter is { Active: true } presenter)
+        {
+            var presented = System.Diagnostics.Stopwatch.GetTimestamp();
+            var shown = presenter.Present(_gl, width, height);
+            PictureCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - presented;
+            if (shown)
+            {
+                _gpuWidth = width;
+                _gpuHeight = height;
+                return;
+            }
+        }
         if (_gl.CanReadAsync)
         {
             // Started now, collected at the start of the next frame (CollectGpuFrame), when the card has finished it.
@@ -675,6 +688,25 @@ public sealed unsafe class LibretroCore : IDisposable
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             _gl.ReadFrame(Frame, width, height);
             PictureCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
+            FrameSerial++;
+        }
+    }
+
+    /// Shows GPU frames straight in the window (set by the player before frames arrive); null: frames are read back.
+    public volatile GpuPresenter? Presenter;
+    private int _gpuWidth, _gpuHeight;
+
+    /// While the presenter shows frames, Frame isn't kept up to date: this reads the last frame back once (for a save
+    /// state's picture or a screenshot). On the core's thread, between frames.
+    public void CaptureGpuFrame()
+    {
+        if (_gl == null || Presenter is not { Active: true } || _gpuWidth == 0) return;
+        lock (FrameLock)
+        {
+            if (Frame.Length != _gpuWidth * _gpuHeight) Frame = new uint[_gpuWidth * _gpuHeight];
+            FrameWidth = _gpuWidth;
+            FrameHeight = _gpuHeight;
+            _gl.ReadFrame(Frame, _gpuWidth, _gpuHeight);
             FrameSerial++;
         }
     }

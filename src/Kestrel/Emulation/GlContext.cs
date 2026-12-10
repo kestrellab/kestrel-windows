@@ -188,6 +188,106 @@ public sealed unsafe class GlContext : IDisposable
         _deleteSync = (delegate* unmanaged<IntPtr, void>)async[8];
     }
 
+    // MARK: Showing frames without reading them back (WGL_NV_DX_interop2)
+    //
+    // The core's frame is copied on the graphics card into a Direct3D 11 texture the window's compositor shares
+    // (GpuPresenter), so nothing crosses to the CPU. Supported by NVIDIA, AMD and Intel drivers.
+
+    private delegate* unmanaged<IntPtr, IntPtr> _dxOpenDevice;
+    private delegate* unmanaged<IntPtr, bool> _dxCloseDevice;
+    private delegate* unmanaged<IntPtr, IntPtr, uint, uint, uint, IntPtr> _dxRegisterObject;
+    private delegate* unmanaged<IntPtr, IntPtr, bool> _dxUnregisterObject;
+    private delegate* unmanaged<IntPtr, int, IntPtr*, bool> _dxLockObjects, _dxUnlockObjects;
+    private delegate* unmanaged<int, int, int, int, int, int, int, int, uint, uint, void> _blitFramebuffer;
+    private delegate* unmanaged<uint, byte> _isEnabled;
+    private delegate* unmanaged<uint, void> _enable, _disable;
+    private delegate* unmanaged<uint, uint> _checkFramebufferStatus;
+    private const uint DrawFramebuffer = 0x8CA9, ScissorTest = 0x0C11, ColorBufferBit = 0x4000, FramebufferComplete = 0x8CD5,
+        AccessWriteDiscard = 0x0002;
+
+    /// Opens the GL side of the interop for a Direct3D 11 device; zero when the driver lacks it.
+    public IntPtr OpenInterop(IntPtr d3dDevice)
+    {
+        IntPtr Get(string name) => ProcAddress(name);
+        IntPtr[] entry =
+        {
+            Get("wglDXOpenDeviceNV"), Get("wglDXCloseDeviceNV"), Get("wglDXRegisterObjectNV"), Get("wglDXUnregisterObjectNV"),
+            Get("wglDXLockObjectsNV"), Get("wglDXUnlockObjectsNV"), Get("glBlitFramebuffer"), Get("glIsEnabled"), Get("glEnable"),
+            Get("glDisable"), Get("glCheckFramebufferStatus"),
+        };
+        if (Array.IndexOf(entry, IntPtr.Zero) >= 0) return IntPtr.Zero;
+        _dxOpenDevice = (delegate* unmanaged<IntPtr, IntPtr>)entry[0];
+        _dxCloseDevice = (delegate* unmanaged<IntPtr, bool>)entry[1];
+        _dxRegisterObject = (delegate* unmanaged<IntPtr, IntPtr, uint, uint, uint, IntPtr>)entry[2];
+        _dxUnregisterObject = (delegate* unmanaged<IntPtr, IntPtr, bool>)entry[3];
+        _dxLockObjects = (delegate* unmanaged<IntPtr, int, IntPtr*, bool>)entry[4];
+        _dxUnlockObjects = (delegate* unmanaged<IntPtr, int, IntPtr*, bool>)entry[5];
+        _blitFramebuffer = (delegate* unmanaged<int, int, int, int, int, int, int, int, uint, uint, void>)entry[6];
+        _isEnabled = (delegate* unmanaged<uint, byte>)entry[7];
+        _enable = (delegate* unmanaged<uint, void>)entry[8];
+        _disable = (delegate* unmanaged<uint, void>)entry[9];
+        _checkFramebufferStatus = (delegate* unmanaged<uint, uint>)entry[10];
+        return _dxOpenDevice(d3dDevice);
+    }
+
+    public void CloseInterop(IntPtr interop)
+    {
+        if (interop != IntPtr.Zero) _dxCloseDevice(interop);
+    }
+
+    /// A Direct3D texture as a GL texture with its own framebuffer. False when the driver refuses it.
+    public bool RegisterShared(IntPtr interop, IntPtr d3dTexture, out IntPtr handle, out uint texture, out uint framebuffer)
+    {
+        uint id;
+        _genTextures(1, &id);
+        texture = id;
+        framebuffer = 0;
+        handle = _dxRegisterObject(interop, d3dTexture, texture, Texture2D, AccessWriteDiscard);
+        if (handle == IntPtr.Zero) { _deleteTextures(1, &id); texture = 0; return false; }
+        _genFramebuffers(1, &id);
+        framebuffer = id;
+        var locked = handle;
+        if (!_dxLockObjects(interop, 1, &locked)) { UnregisterShared(interop, handle, texture, framebuffer); return false; }
+        _bindFramebuffer(Framebuffer, framebuffer);
+        _framebufferTexture2D(Framebuffer, ColorAttachment0, Texture2D, texture, 0);
+        var complete = _checkFramebufferStatus(Framebuffer) == FramebufferComplete;
+        _bindFramebuffer(Framebuffer, 0);
+        _dxUnlockObjects(interop, 1, &locked);
+        if (!complete) { UnregisterShared(interop, handle, texture, framebuffer); return false; }
+        return true;
+    }
+
+    public void UnregisterShared(IntPtr interop, IntPtr handle, uint texture, uint framebuffer)
+    {
+        uint id;
+        if (handle != IntPtr.Zero) _dxUnregisterObject(interop, handle);
+        if (framebuffer != 0) { id = framebuffer; _deleteFramebuffers(1, &id); }
+        if (texture != 0) { id = texture; _deleteTextures(1, &id); }
+    }
+
+    /// For checking on other drivers: KESTREL_GPU_FLIP=1 turns the shared picture over.
+    private static readonly bool InvertShared = System.Environment.GetEnvironmentVariable("KESTREL_GPU_FLIP") == "1";
+
+    /// Copies the core's last frame (`width` x `height`) into a registered texture, top row first.
+    public bool BlitToShared(IntPtr interop, IntPtr handle, uint framebuffer, int width, int height)
+    {
+        width = Math.Min(width, _width);
+        height = Math.Min(height, _height);
+        var locked = handle;
+        if (!_dxLockObjects(interop, 1, &locked)) return false;
+        var scissor = _isEnabled(ScissorTest) != 0;
+        if (scissor) _disable(ScissorTest);
+        _bindFramebuffer(ReadFramebuffer, _fbo);
+        _bindFramebuffer(DrawFramebuffer, framebuffer);
+        // Direct3D's first row is the top. GL rows run bottom to top unless the core draws top-down.
+        if (BottomLeftOrigin != InvertShared) _blitFramebuffer(0, 0, width, height, 0, height, width, 0, ColorBufferBit, Nearest);
+        else _blitFramebuffer(0, 0, width, height, 0, 0, width, height, ColorBufferBit, Nearest);
+        _bindFramebuffer(Framebuffer, 0);
+        if (scissor) _enable(ScissorTest);
+        _dxUnlockObjects(interop, 1, &locked);
+        return true;
+    }
+
     // MARK: Asynchronous read-back
     //
     // glReadPixels straight into memory makes the CPU wait until the graphics card has finished the frame, then copy it:

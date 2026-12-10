@@ -44,6 +44,7 @@ public sealed class PlayerWindow : Window
     private readonly TextBlock _badgeText = KTheme.Body("", 13, FontWeight.SemiBold);
     private readonly Border _badge;
     private WriteableBitmap? _bitmap;
+    private readonly GpuScreen? _gpu;
     private long _shownSerial = -1;
     private bool _closing;
     private bool _paused;
@@ -62,6 +63,15 @@ public sealed class PlayerWindow : Window
         WindowState = TestScript == null ? WindowState.FullScreen : WindowState.Normal;
         if (TestScript != null) { Width = 1280; Height = 800; }
         _screen.Children.Add(_image);
+        if (session.Core.UsesGpu && Environment.GetEnvironmentVariable("KESTREL_GPU_PRESENT") != "0")
+        {
+            // GPU cores: the picture goes straight from the graphics card to the window; the read-back picture stays
+            // underneath until the first shared frame arrives, and comes back if sharing fails.
+            _gpu = new GpuScreen();
+            _gpu.Ready += presenter => session.Core.Presenter = presenter;
+            _gpu.FirstFrame += () => _image.Opacity = 0;
+            _screen.Children.Add(_gpu);
+        }
         _session.Volume = () => _app.Settings.GameLevel;
         _latestSlot = SaveStateStore.Timeline(session.Game.Id).FirstOrDefault();
         _prefs = GamePreferences.For(session.Game.Id);
@@ -129,30 +139,14 @@ public sealed class PlayerWindow : Window
 
     // MARK: Picture
 
-    private unsafe void OnFrame(TimeSpan _)
+    private void OnFrame(TimeSpan _)
     {
         if (_closing) return;
-        var core = _session.Core;
-        lock (core.FrameLock)
+        RefreshBitmap();
+        if (_gpu?.Presenter is { Active: false } && _image.Opacity == 0)
         {
-            if (core.FrameSerial != _shownSerial && core.FrameWidth > 0)
-            {
-                _shownSerial = core.FrameSerial;
-                int width = core.FrameWidth, height = core.FrameHeight;
-                if (_bitmap == null || _bitmap.PixelSize.Width != width || _bitmap.PixelSize.Height != height)
-                {
-                    _bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
-                    _image.Source = _bitmap;
-                }
-                using (var buffer = _bitmap.Lock())
-                fixed (uint* frame = core.Frame)
-                {
-                    for (var y = 0; y < height; y++)
-                        Buffer.MemoryCopy(frame + y * width, (byte*)buffer.Address + y * buffer.RowBytes, buffer.RowBytes, width * 4);
-                }
-                _screen.Aspect = _prefs.AspectRatio ?? core.AspectRatio;
-                _image.InvalidateVisual();
-            }
+            _image.Opacity = 1;
+            _gpu.IsVisible = false;
         }
         var badge = _paused ? null : _session.IsRewinding ? "\u25C0\u25C0  Rewinding" : _session.EffectiveSpeed > 1 ? $"\u25B6\u25B6  {_session.EffectiveSpeed}\u00D7" : null;
         _badge.IsVisible = badge != null;
@@ -160,10 +154,36 @@ public sealed class PlayerWindow : Window
         RequestAnimationFrame(OnFrame);
     }
 
+    /// Copies the core's newest picture into the bitmap the player shows (and thumbnails come from).
+    private unsafe void RefreshBitmap()
+    {
+        var core = _session.Core;
+        lock (core.FrameLock)
+        {
+            if (core.FrameSerial == _shownSerial || core.FrameWidth <= 0) return;
+            _shownSerial = core.FrameSerial;
+            int width = core.FrameWidth, height = core.FrameHeight;
+            if (_bitmap == null || _bitmap.PixelSize.Width != width || _bitmap.PixelSize.Height != height)
+            {
+                _bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+                _image.Source = _bitmap;
+            }
+            using (var buffer = _bitmap.Lock())
+            fixed (uint* frame = core.Frame)
+            {
+                for (var y = 0; y < height; y++)
+                    Buffer.MemoryCopy(frame + y * width, (byte*)buffer.Address + y * buffer.RowBytes, buffer.RowBytes, width * 4);
+            }
+            _screen.Aspect = _prefs.AspectRatio ?? core.AspectRatio;
+            _image.InvalidateVisual();
+        }
+    }
+
     /// The current picture as a PNG, for a save state's thumbnail.
     /// The game's picture at its own size, as PNG in Pictures\Kestrel Lab (iOS GameScreenshot saves to Photos).
-    private void SaveScreenshot()
+    private async void SaveScreenshot()
     {
+        if (_gpu != null) await _session.CaptureAsync();
         var png = Thumbnail();
         if (png == null) { ShowToast("A game picture isn't available yet"); return; }
         try
@@ -201,6 +221,7 @@ public sealed class PlayerWindow : Window
 
     private byte[]? Thumbnail()
     {
+        RefreshBitmap();
         if (_bitmap == null) return null;
         using var stream = new MemoryStream();
         _bitmap.Save(stream);
