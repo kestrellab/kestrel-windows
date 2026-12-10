@@ -26,6 +26,11 @@ public static class CoreCatalog
         [GameSystem.nds] = "melonds_libretro",
         [GameSystem.n64] = "mupen64plus_next_libretro",
         [GameSystem.dreamcast] = "flycast_libretro",
+        [GameSystem.psp] = "ppsspp_libretro",
+        [GameSystem.gamecube] = "dolphin_libretro",
+        [GameSystem.wii] = "dolphin_libretro",
+        [GameSystem.ps2] = "play_libretro",
+        [GameSystem.n3ds] = "azahar_libretro",
     };
 
     public static string? CoreName(GameSystem system) => Cores.GetValueOrDefault(system);

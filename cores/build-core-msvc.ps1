@@ -1,0 +1,102 @@
+# Builds one of the large libretro cores whose Windows builds use Microsoft's compiler (PPSSPP, Dolphin, Play!,
+# Azahar) as a Windows x64 DLL from source, at the revision the iOS app pins (kestrellab/switch-interp-lab, branch
+# app, Tools/build_core_*.sh), with the iOS patches that apply off iOS. Run from a Visual Studio x64 developer
+# shell. Output: build/cores/<core>/<core>_libretro.dll, LICENSE and SOURCE.
+param([Parameter(Mandatory)][string]$Core)
+$ErrorActionPreference = 'Stop'
+$root = Resolve-Path "$PSScriptRoot/.."
+$src = "$root/build/src-$Core"
+$work = "$root/build/cmake-$Core"
+$out = "$root/build/cores/$Core"
+New-Item -ItemType Directory -Force $out | Out-Null
+
+# Static C++ runtime: the DLL needs nothing beyond Windows itself.
+$common = @('-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
+  '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded', '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW', '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl')
+switch ($Core) {
+  'ppsspp' {
+    $repo = 'hrydgard/ppsspp'; $rev = '77106069bf68fd80d4a7a5a519ae9d06b5677c4b'
+    $modules = @('libretro/libretro-common', 'ext/armips', 'ext/glslang', 'ext/SPIRV-Cross', 'ext/rapidjson', 'ext/miniupnp',
+      'ext/zstd', 'ext/cpu_features', 'ext/rcheevos', 'ext/libchdr', 'ext/lua', 'ext/freetype', 'ext/nanosvg',
+      'ext/aemu_postoffice', 'ext/discord-rpc', 'ext/OpenXR-SDK', 'ffmpeg')
+    # PC: the x86-64 JIT (iPhone: IR interpreter only). FFmpeg for videos comes prebuilt in PPSSPP's own ffmpeg
+    # submodule, which is source plus its build scripts; it is off until it can be built here from that source.
+    $options = @('-DLIBRETRO=ON', '-DUSE_FFMPEG=OFF', '-DUSE_DISCORD=OFF', '-DUSE_MINIUPNPC=OFF', '-DUSE_SYSTEM_LIBPNG=OFF',
+      '-DUSE_CCACHE=OFF', '-DHEADLESS=OFF', '-DUNITTEST=OFF')
+    $target = 'ppsspp_libretro'; $patches = @('ppsspp-0002-*'); $license = 'LICENSE.TXT'
+  }
+  'dolphin' {
+    $repo = 'libretro/dolphin'; $rev = '0863ee3700978e826b0d95b72d4742e537a7325b'
+    $modules = @('Externals/SFML/SFML', 'Externals/Vulkan-Headers', 'Externals/VulkanMemoryAllocator', 'Externals/bzip2/bzip2',
+      'Externals/cpp-optparse/cpp-optparse', 'Externals/curl/curl', 'Externals/enet/enet', 'Externals/fmt/fmt',
+      'Externals/glslang/glslang', 'Externals/imgui/imgui', 'Externals/implot/implot', 'Externals/libspng/libspng',
+      'Externals/lz4/lz4', 'Externals/mGBA/mgba', 'Externals/minizip-ng/minizip-ng', 'Externals/pugixml/pugixml',
+      'Externals/spirv_cross/SPIRV-Cross', 'Externals/tinygltf/tinygltf', 'Externals/xxhash/xxHash',
+      'Externals/zlib-ng/zlib-ng', 'Externals/zstd/zstd')
+    # PC: the JIT and fastmem stay (iPhone: cached interpreter). The iOS-only patches (MoltenVK path, simulator
+    # limits) are left out.
+    $options = @('-DLIBRETRO=ON', '-DENABLE_VULKAN=ON', '-DUSE_MGBA=ON', '-DENABLE_QT=OFF', '-DENABLE_NOGUI=OFF',
+      '-DENABLE_TESTS=OFF', '-DUSE_DISCORD_PRESENCE=OFF', '-DENABLE_AUTOUPDATE=OFF', '-DENCODE_FRAMEDUMPS=OFF',
+      '-DENABLE_ANALYTICS=OFF', '-DUSE_UPNP=OFF')
+    $target = 'dolphin_libretro'
+    $patches = @('dolphin-0003-*', 'dolphin-0004-*', 'dolphin-0005-*', 'dolphin-0006-*', 'dolphin-0007-*', 'dolphin-0008-*')
+    $license = 'COPYING'
+  }
+  'play' {
+    $repo = 'jpd002/Play-'; $rev = '1f27232772e484bfb79364b751b84f41f4c87481'; $modules = @('*')
+    # PC: Play!'s x86-64 code generator (iPhone: the interpreter Tools/play-interp adds).
+    $options = @('-DBUILD_PLAY=OFF', '-DBUILD_TESTS=OFF', '-DBUILD_LIBRETRO_CORE=ON', '-DENABLE_AMAZON_S3=OFF')
+    $target = 'play_libretro'; $patches = @(); $license = 'License.txt'
+  }
+  'azahar' {
+    $repo = 'azahar-emu/azahar'; $rev = '6f293a24daa292bd02b4ffee1a2adb5435e1ae00'; $modules = @('*')
+    # PC: Dynarmic JIT and the OpenGL renderer. The iPhone patches are for its JIT-less, Vulkan-on-Metal build;
+    # the ones about screen layout apply everywhere.
+    $options = @('-DENABLE_LIBRETRO=ON', '-DENABLE_QT=OFF', '-DENABLE_SDL2=OFF', '-DENABLE_SDL2_FRONTEND=OFF',
+      '-DENABLE_TESTS=OFF', '-DENABLE_ROOM=OFF', '-DENABLE_WEB_SERVICE=OFF', '-DENABLE_OPENGL=ON', '-DENABLE_VULKAN=OFF',
+      '-DENABLE_SOFTWARE_RENDERER=ON', '-DENABLE_CUBEB=OFF', '-DENABLE_OPENAL=OFF', '-DENABLE_LTO=OFF',
+      '-DCITRA_WARNINGS_AS_ERRORS=OFF', '-DCITRA_USE_PRECOMPILED_HEADERS=OFF')
+    $target = 'azahar_libretro'; $patches = @('azahar-0003-*', 'azahar-0006-*'); $license = 'license.txt'
+  }
+  default { throw "Unknown core $Core (ppsspp, dolphin, play, azahar)" }
+}
+$name = "${Core}_libretro"
+
+if (-not (Test-Path "$src/.git")) {
+  git init -q $src
+  git -C $src remote add origin "https://github.com/$repo.git"
+}
+git -C $src fetch -q --depth=1 origin $rev
+git -C $src -c advice.detachedHead=false checkout -q --detach $rev
+if ($modules -contains '*') { git -C $src submodule update -q --init --recursive --depth 1 --jobs 8 }
+else { git -C $src submodule update -q --init --recursive --depth 1 --jobs 8 -- @modules }
+if ($LASTEXITCODE -ne 0) { throw 'submodules' }
+
+foreach ($pattern in $patches) {
+  foreach ($patch in Get-ChildItem "$root/cores/patches/$pattern.patch") {
+    git -C $src apply --reverse --check $patch 2>$null
+    if ($LASTEXITCODE -ne 0) {
+      "Applying $($patch.Name)"
+      git -C $src apply $patch
+      if ($LASTEXITCODE -ne 0) { throw "patch $($patch.Name)" }
+    }
+  }
+}
+
+cmake -S $src -B $work @common @options
+if ($LASTEXITCODE -ne 0) { throw 'configure' }
+cmake --build $work --target $target --parallel
+if ($LASTEXITCODE -ne 0) { throw 'build' }
+
+$dll = Get-ChildItem $work -Recurse -Filter "$name.dll" | Select-Object -First 1
+if (-not $dll) { throw "$name.dll not found" }
+Copy-Item $dll.FullName $out/
+$licenseFile = Get-ChildItem $src -File | Where-Object Name -ieq $license | Select-Object -First 1
+if ($licenseFile) { Copy-Item $licenseFile.FullName "$out/$name.LICENSE.txt" }
+"https://github.com/$repo/tree/$rev" | Set-Content "$out/$name.SOURCE.txt"
+
+"Imports of ${name}.dll:"
+$imports = dumpbin /dependents "$out/$name.dll" | Where-Object { $_ -match '^\s+\S+\.dll$' } | ForEach-Object { $_.Trim() }
+$imports
+$runtime = $imports | Where-Object { $_ -match '^(vcruntime|msvcp|concrt|ucrtbase)' -or $_ -match '^api-ms-win-crt' }
+if ($runtime) { "warning: $name.dll needs the Visual C++ runtime: $($runtime -join ', ')" }

@@ -54,6 +54,41 @@ jobs:
           path: build/cores/${{ matrix.core }}/
           if-no-files-found: error
 
+  # The large C++ cores, built with Microsoft's compiler as their own Windows builds are.
+  cores-msvc:
+    name: core ${{ matrix.core }} (MSVC)
+    runs-on: windows-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [ppsspp, dolphin, play, azahar]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the built core
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/${{ matrix.core }}
+          key: core-${{ matrix.core }}-${{ hashFiles('cores/build-core-msvc.ps1', format('cores/patches/{0}-*.patch', matrix.core)) }}
+
+      - name: Build ${{ matrix.core }} from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs/VC/Auxiliary/Build/vcvars64.bat`" > nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] }
+          }
+          ./cores/build-core-msvc.ps1 -Core ${{ matrix.core }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-${{ matrix.core }}
+          path: build/cores/${{ matrix.core }}/
+          if-no-files-found: error
+
   app:
     name: app (win-x64)
     runs-on: windows-latest
@@ -76,7 +111,9 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, app]
+    needs: [cores, cores-msvc, app]
+    # A large core that doesn't build yet doesn't hold back the rest.
+    if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
