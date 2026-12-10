@@ -31,8 +31,43 @@ public static class CoverArt
         return File.Exists(fetched) ? fetched : null;
     }
 
+    /// A picture the player chose in Kestrel Lab (the game page's "Choose box art"), saved as Covers/<ID>.jpg.
+    public static string ChosenPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + ".jpg");
+
+    /// The player chose the generated cover: nothing is looked up online for the game again.
+    private static string DeclinedPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + ".none");
+
+    public static bool Declined(Game game) => File.Exists(DeclinedPath(game));
+
+    /// Saves a picture file as the game's box art (scaled to 960 pixels, JPEG). False when it isn't a picture.
+    public static bool Choose(Game game, string picture)
+    {
+        if (Normalized(File.ReadAllBytes(picture)) is not byte[] jpeg) return false;
+        File.WriteAllBytes(ChosenPath(game), jpeg);
+        File.Delete(DeclinedPath(game));
+        return true;
+    }
+
+    /// Goes back to the generated cover. False when a picture beside the game's file still wins (Kestrel Lab
+    /// doesn't delete files in the player's game folders).
+    public static bool UseGenerated(Game game)
+    {
+        File.Delete(ChosenPath(game));
+        File.Delete(FetchedPath(game));
+        File.WriteAllText(DeclinedPath(game), "");
+        return PathFor(game) == null;
+    }
+
+    /// Looks the game up again, even if it was declined or missed before.
+    public static Task<bool> FindAgainAsync(Game game)
+    {
+        File.Delete(DeclinedPath(game));
+        return FetchAsync(game);
+    }
+
     private static IEnumerable<string> OwnPictures(Game game)
     {
+        yield return ChosenPath(game);
         var folder = Path.GetDirectoryName(game.Path);
         var stem = Path.GetFileNameWithoutExtension(game.Path);
         if (folder != null)

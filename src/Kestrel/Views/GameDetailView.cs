@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Threading.Tasks;
+using Avalonia.Platform.Storage;
 using Kestrel.Controller;
 using Kestrel.Design;
 using Kestrel.Emulation;
@@ -112,8 +114,12 @@ public sealed class GameDetailView : IPage
         var cells = new UniformGrid { Columns = 2, Margin = new Thickness(-5) };
         cells.Children.Add(Focusable(Cell("Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));
+        cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _ = ChooseArtAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+        cells.Children.Add(CoverArt.PathFor(game) != null
+            ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
+            : Focusable(Cell("Find box art", Icons.Search), () => _ = FindArtAsync(), 18, 1.03).Pad(5, 5, 5, 5));
 
-        var notice = playable ? null : KTheme.Body($"{game.System.Name()} games can't be played in this build yet. NES and Super NES games can; more systems are on the way.", 13, opacity: 0.65);
+        var notice = playable ? null : KTheme.Body($"{game.System.Name()} games can't be played in this build yet; more consoles are on the way.", 13, opacity: 0.65);
         var right = UI.VStack(12, titleBlock, chips, play, notice, cells);
         right.MaxWidth = 520;
         right.VerticalAlignment = VerticalAlignment.Center;
@@ -192,6 +198,40 @@ public sealed class GameDetailView : IPage
     {
         if (!File.Exists(_game.Path)) { _app.Window.ShowToast("The game's file isn't where it was added from"); return; }
         Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_game.Path}\"") { UseShellExecute = true });
+    }
+
+    private async Task ChooseArtAsync()
+    {
+        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = $"Box art for {_game.DisplayTitle}",
+            FileTypeFilter = new[] { FilePickerFileTypes.ImageAll },
+        });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
+        var ok = await Task.Run(() => CoverArt.Choose(_game, path));
+        _app.Window.ShowToast(ok ? "Box art changed" : "That file isn't a picture Kestrel Lab can read");
+        if (ok) ArtChanged();
+    }
+
+    private async Task FindArtAsync()
+    {
+        _app.Window.ShowToast("Looking for box art…");
+        var found = await CoverArt.FindAgainAsync(_game);
+        _app.Window.ShowToast(found ? "Box art found" : "No box art found for this name. You can choose a picture instead.");
+        if (found) ArtChanged();
+    }
+
+    private void UsePlainCover()
+    {
+        var plain = CoverArt.UseGenerated(_game);
+        _app.Window.ShowToast(plain ? "Using the plain cover" : "A picture beside the game's file is still used. Move or rename it to remove it.");
+        ArtChanged();
+    }
+
+    private void ArtChanged()
+    {
+        _app.Library.NotifyChanged();
+        Rebuild();
     }
 
     private void OpenSaves()

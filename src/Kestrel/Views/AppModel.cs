@@ -180,7 +180,7 @@ public sealed class AppModel
             foreach (var game in Library.Games.ToList())
             {
                 if (!Settings.FetchCovers) break;
-                if (missed.Contains(game.Id) || CoverArt.PathFor(game) != null) continue;
+                if (missed.Contains(game.Id) || CoverArt.Declined(game) || CoverArt.PathFor(game) != null) continue;
                 if (await CoverArt.FetchAsync(game))
                 {
                     found++;
