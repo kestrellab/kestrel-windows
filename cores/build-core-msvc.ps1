@@ -11,6 +11,7 @@ $out = "$root/build/cores/$Core"
 New-Item -ItemType Directory -Force $out | Out-Null
 
 # Static C++ runtime: the DLL needs nothing beyond Windows itself.
+$cxxflags = $null
 $common = @('-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
   '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded', '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW', '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl')
 switch ($Core) {
@@ -18,7 +19,7 @@ switch ($Core) {
     $repo = 'hrydgard/ppsspp'; $rev = '77106069bf68fd80d4a7a5a519ae9d06b5677c4b'
     $modules = @('libretro/libretro-common', 'ext/armips', 'ext/glslang', 'ext/SPIRV-Cross', 'ext/rapidjson', 'ext/miniupnp',
       'ext/zstd', 'ext/cpu_features', 'ext/rcheevos', 'ext/libchdr', 'ext/lua', 'ext/freetype', 'ext/nanosvg',
-      'ext/aemu_postoffice', 'ext/discord-rpc', 'ext/OpenXR-SDK', 'ffmpeg')
+      'ext/aemu_postoffice', 'ext/discord-rpc', 'ext/OpenXR-SDK')
     # PC: the x86-64 JIT (iPhone: IR interpreter only). FFmpeg for videos comes prebuilt in PPSSPP's own ffmpeg
     # submodule, which is source plus its build scripts; it is off until it can be built here from that source.
     $options = @('-DLIBRETRO=ON', '-DUSE_FFMPEG=OFF', '-DUSE_DISCORD=OFF', '-DUSE_MINIUPNPC=OFF', '-DUSE_SYSTEM_LIBPNG=OFF',
@@ -32,7 +33,10 @@ switch ($Core) {
       'Externals/glslang/glslang', 'Externals/imgui/imgui', 'Externals/implot/implot', 'Externals/libspng/libspng',
       'Externals/lz4/lz4', 'Externals/mGBA/mgba', 'Externals/minizip-ng/minizip-ng', 'Externals/pugixml/pugixml',
       'Externals/spirv_cross/SPIRV-Cross', 'Externals/tinygltf/tinygltf', 'Externals/xxhash/xxHash',
-      'Externals/zlib-ng/zlib-ng', 'Externals/zstd/zstd')
+      'Externals/zlib-ng/zlib-ng', 'Externals/zstd/zstd', 'Externals/cpp-ipc/cpp-ipc', 'Externals/rcheevos/rcheevos',
+      'Externals/cubeb/cubeb', 'Externals/hidapi/hidapi-src', 'Externals/libusb/libusb', 'Externals/watcher/watcher',
+      'Externals/wil', 'Externals/miniupnpc/miniupnp', 'Externals/SDL/SDL')
+    # Left out: Externals/Qt and Externals/FFmpeg-bin are prebuilt binaries; gtest and libadrenotools aren't used.
     # PC: the JIT and fastmem stay (iPhone: cached interpreter). The iOS-only patches (MoltenVK path, simulator
     # limits) are left out.
     $options = @('-DLIBRETRO=ON', '-DENABLE_VULKAN=ON', '-DUSE_MGBA=ON', '-DENABLE_QT=OFF', '-DENABLE_NOGUI=OFF',
@@ -47,6 +51,8 @@ switch ($Core) {
     # PC: Play!'s x86-64 code generator (iPhone: the interpreter Tools/play-interp adds).
     $options = @('-DBUILD_PLAY=OFF', '-DBUILD_TESTS=OFF', '-DBUILD_LIBRETRO_CORE=ON', '-DENABLE_AMAZON_S3=OFF')
     $target = 'play_libretro'; $patches = @(); $license = 'License.txt'
+    # Its Framework tests a Windows SDK macro before including the header that defines it.
+    $cxxflags = '/FIwinapifamily.h'
   }
   'azahar' {
     $repo = 'azahar-emu/azahar'; $rev = '6f293a24daa292bd02b4ffee1a2adb5435e1ae00'; $modules = @('*')
@@ -56,6 +62,8 @@ switch ($Core) {
       '-DENABLE_TESTS=OFF', '-DENABLE_ROOM=OFF', '-DENABLE_WEB_SERVICE=OFF', '-DENABLE_OPENGL=ON', '-DENABLE_VULKAN=OFF',
       '-DENABLE_SOFTWARE_RENDERER=ON', '-DENABLE_CUBEB=OFF', '-DENABLE_OPENAL=OFF', '-DENABLE_LTO=OFF',
       '-DCITRA_WARNINGS_AS_ERRORS=OFF', '-DCITRA_USE_PRECOMPILED_HEADERS=OFF')
+    # A header that uses std::string without including it; newer MSVC headers no longer bring it in.
+    $cxxflags = '/FIstring'
     $target = 'azahar_libretro'; $patches = @('azahar-0003-*', 'azahar-0006-*'); $license = 'license.txt'
   }
   default { throw "Unknown core $Core (ppsspp, dolphin, play, azahar)" }
@@ -83,6 +91,8 @@ foreach ($pattern in $patches) {
   }
 }
 
+# Extra flags go through the environment, so CMake keeps its own defaults (/EHsc /GR...).
+if ($cxxflags) { $env:CXXFLAGS = $cxxflags; $env:CFLAGS = ($cxxflags -replace '/FIstring', '') }
 cmake -S $src -B $work @common @options
 if ($LASTEXITCODE -ne 0) { throw 'configure' }
 cmake --build $work --target $target --parallel
