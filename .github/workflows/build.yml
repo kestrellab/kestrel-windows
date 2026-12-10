@@ -117,6 +117,12 @@ jobs:
             "== $($pair[0]) with $($pair[1]): exit code $($p.ExitCode)"
             if (Test-Path $report) { Get-Content $report }
             if ($p.ExitCode -ne 0) { $failed = $true }
+            # Test programs that paint the screen blue must show blue in the middle.
+            if ($pair[1] -in 'selftest.nes', 'selftest.md', 'selftest.exe', 'selftest.nds') {
+              $line = (Get-Content $report | Where-Object { $_ -like 'middle pixel: #*' }) -replace 'middle pixel: #', ''
+              $r = [Convert]::ToInt32($line.Substring(0, 2), 16); $b = [Convert]::ToInt32($line.Substring(4, 2), 16)
+              if (-not ($b -gt 180 -and $r -lt 60)) { "wrong picture: $($pair[1]) shows #$line, expected blue"; $failed = $true }
+            }
           }
           if ($failed) {
             Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |

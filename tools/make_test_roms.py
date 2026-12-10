@@ -157,7 +157,7 @@ def genesis() -> bytes:
     rom = bytearray(0x20000)
     struct.pack_into(">II", rom, 0, 0x00FFFE00, 0x200)  # stack, entry
     for v in range(2, 64):
-        struct.pack_into(">I", rom, v * 4, 0x220)  # every other vector: an RTE
+        struct.pack_into(">I", rom, v * 4, 0x300)  # every other vector: an RTE, clear of the code
     rom[0x100:0x110] = b"SEGA MEGA DRIVE "
     rom[0x120:0x150] = b"KESTREL LAB SELF TEST".ljust(0x30)
     rom[0x150:0x180] = b"KESTREL LAB SELF TEST".ljust(0x30)
@@ -166,14 +166,14 @@ def genesis() -> bytes:
     rom[0x1F0:0x1F3] = b"JUE"
     code = bytes.fromhex(
         "23FC5345474100A14000"   # move.l #'SEGA',$A14000 (TMSS)
-        "33FC810400C00004"       # move.w #$8104,$C00004 (mode 5, display off)
+        "33FC800400C00004"       # move.w #$8004,$C00004 (full colour; without it colours keep only their low bit)
+        "33FC814400C00004"       # move.w #$8144,$C00004 (mode 5, display on)
+        "33FC870000C00004"       # move.w #$8700,$C00004 (background: palette 0 colour 0)
         "23FCC000000000C00004"   # move.l #$C0000000,$C00004 (CRAM write, address 0)
         "33FC0E0000C00000"       # move.w #$0E00,$C00000 (blue)
-        "33FC870000C00004"       # move.w #$8700,$C00004 (background: palette 0 colour 0)
-        "33FC814400C00004"       # move.w #$8144,$C00004 (display on)
-        "60FE")                  # bra.s *
+        "60FE")                  # bra.s *                  # bra.s *
     rom[0x200:0x200 + len(code)] = code
-    rom[0x220:0x222] = bytes.fromhex("4E73")  # rte
+    rom[0x300:0x302] = bytes.fromhex("4E73")  # rte
     return bytes(rom)
 
 
@@ -224,15 +224,16 @@ def nds() -> bytes:
         words += [address, value]
     arm9 = arm(words)
     arm7 = arm([0xEAFFFFFE])
-    rom = bytearray(0x8000)
+    # Code goes past 0x8000: below that is the secure area, which loaders treat as encrypted.
+    rom = bytearray(0xC000)
     rom[0:12] = b"KESTRELTEST "
     rom[0x0C:0x10] = b"####"
-    struct.pack_into("<IIII", rom, 0x20, 0x4000, 0x02000000, 0x02000000, len(arm9))
-    struct.pack_into("<IIII", rom, 0x30, 0x6000, 0x02380000, 0x02380000, len(arm7))
+    struct.pack_into("<IIII", rom, 0x20, 0x8000, 0x02000000, 0x02000000, len(arm9))
+    struct.pack_into("<IIII", rom, 0x30, 0xA000, 0x02380000, 0x02380000, len(arm7))
     struct.pack_into("<I", rom, 0x80, len(rom))
     struct.pack_into("<I", rom, 0x84, 0x4000)
-    rom[0x4000:0x4000 + len(arm9)] = arm9
-    rom[0x6000:0x6000 + len(arm7)] = arm7
+    rom[0x8000:0x8000 + len(arm9)] = arm9
+    rom[0xA000:0xA000 + len(arm7)] = arm7
     crc = 0xFFFF  # header CRC-16 (MODBUS) over 0x000-0x15D
     for byte in rom[:0x15E]:
         crc ^= byte

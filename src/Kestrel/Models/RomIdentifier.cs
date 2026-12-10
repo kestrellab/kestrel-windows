@@ -231,7 +231,7 @@ public static class RomIdentifier
         {
             var folder = System.IO.Path.GetDirectoryName(path) ?? "";
             foreach (var cue in Directory.EnumerateFiles(folder, "*.cue").Take(200))
-                if (Companions(cue).Any(track => track.Equals(path, StringComparison.OrdinalIgnoreCase))) return null;
+                if (Companions(cue).Any(track => System.IO.Path.GetFullPath(track).Equals(System.IO.Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))) return null;
             var size = new FileInfo(path).Length;
             if (size <= 8 * 1024 * 1024)
                 return IsMegaDriveImage(path) ? GameSystem.genesis : strict ? null : GameSystem.genesis;
