@@ -25,6 +25,8 @@ public static class AppPaths
 
     private static string Resolve()
     {
+        // For tests: a data folder of their own, whatever this PC's player chose.
+        if (Environment.GetEnvironmentVariable("KESTREL_DATA_FOLDER") is { Length: > 0 } testing) return testing;
         try
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RegistryKey);

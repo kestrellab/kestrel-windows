@@ -108,10 +108,25 @@ public static class SelfTest
             for (var i = 0; i < 10; i++) core.Run();
             var again = state != null && core.Unserialize(state);
             report.Add($"restore: {restored}, after 10 frames: {again}");
+            // Rewind: checkpoints through the history (compressed when large) come back as states the core takes.
+            var rewound = true;
+            if (state != null)
+            {
+                var history = new Kestrel.Emulation.RewindHistory();
+                for (var frame = 0; frame < 4; frame++)
+                {
+                    core.Run();
+                    history.Append(core.Serialize() ?? Array.Empty<byte>(), frame * Kestrel.Emulation.RewindHistory.Interval);
+                }
+                var entry = history.TakeBefore(2 * Kestrel.Emulation.RewindHistory.Interval);
+                rewound = entry != null && entry.Frame == Kestrel.Emulation.RewindHistory.Interval && history.Count == 1
+                    && core.Unserialize(entry.RestoreData());
+                report.Add($"rewind: {(rewound ? "ok" : "failed")}{(entry?.Compressed == true ? " (compressed)" : "")}");
+            }
             report.Add($"battery RAM: {core.SaveRam.Length} bytes");
             // A test program that never starts the sound hardware (the N64 one) makes no sound: KESTREL_SELFTEST_SILENT.
             var silentOk = System.Environment.GetEnvironmentVariable("KESTREL_SELFTEST_SILENT") == "1";
-            ok = core.FrameSerial > 0 && core.FrameWidth > 0 && (samples > 0 || silentOk) && restored && again;
+            ok = core.FrameSerial > 0 && core.FrameWidth > 0 && (samples > 0 || silentOk) && restored && again && rewound;
         }
         catch (Exception error)
         {
