@@ -35,7 +35,7 @@ In order of value and effort. Each gets its row in `cores/build-core.sh`, a self
 
 | Systems | Core (as on iPhone) | Notes |
 | --- | --- | --- |
-| Game Boy, Game Boy Color, Game Boy Advance | mGBA | `build_core_mgba.sh` pin |
+| Game Boy, Game Boy Color, Game Boy Advance | mGBA | Done: 0.10.5 with the iPhone patch, self-tested in CI |
 | Genesis / Mega Drive, Sega CD | ClownMDEmu | CMake build; needs the disc sniffing below for Sega CD |
 | Master System, Game Gear, SG-1000 | Gearsystem | |
 | PC Engine / TurboGrafx | Beetle PCE Fast | CD games need the player's System Card |

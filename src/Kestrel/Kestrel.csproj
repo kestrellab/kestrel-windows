@@ -20,6 +20,11 @@
     <PublishTrimmed>false</PublishTrimmed>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- The install folder holds KestrelLab.exe alone at its top: the runtime, Avalonia, Skia and SDL are bundled
+         inside it (native libraries unpack to a cache on first launch), cores sit in cores\ and notices in about\. -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>embedded</DebugType>
   </PropertyGroup>
 
   <ItemGroup>

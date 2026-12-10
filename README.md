@@ -38,6 +38,11 @@ Nintendo's or Sony's servers. Play games you own.
 Download `KestrelLab-win-x64` from the latest successful run of the **build** workflow (Actions tab), unzip it
 anywhere and run `KestrelLab.exe`. Windows 10 or 11, 64-bit. Nothing else needs installing.
 
+The folder holds `KestrelLab.exe` by itself (the .NET runtime and libraries are inside it), `cores` (the emulator
+cores, each with its licence and source link) and `about` (this readme, the licence and the notices). Games are
+never copied: Kestrel Lab plays each file where it already is, and keeps only its own saves, states and settings in
+`%APPDATA%\Kestrel Lab`.
+
 ## Build
 
 - The app: `dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -o out/KestrelLab`

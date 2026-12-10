@@ -200,7 +200,7 @@ public sealed class SettingsView : IPage
 
     private void BuildLicenses(StackPanel form)
     {
-        var notice = Path.Combine(AppContext.BaseDirectory, "NOTICE.txt");
+        var notice = Path.Combine(AppContext.BaseDirectory, "about", "NOTICE.txt");
         var text = File.Exists(notice) ? File.ReadAllText(notice) : "NOTICE.txt is missing from this copy of Kestrel Lab.";
         var body = KTheme.Body(text, 12, opacity: 0.85);
         body.FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace");

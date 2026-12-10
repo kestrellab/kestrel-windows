@@ -64,7 +64,7 @@ jobs:
           dotnet-version: 9.0.x
 
       - name: Publish (self-contained, win-x64)
-        run: dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o out/KestrelLab
+        run: dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -o out/KestrelLab
 
       - uses: actions/upload-artifact@v4
         with:
@@ -94,10 +94,14 @@ jobs:
       - name: Add licences and notices
         shell: pwsh
         run: |
-          Copy-Item LICENSE out/KestrelLab/LICENSE.txt
-          Copy-Item NOTICE out/KestrelLab/NOTICE.txt
-          Copy-Item README.md out/KestrelLab/README.md
-          Get-ChildItem out/KestrelLab/cores
+          New-Item -ItemType Directory -Force out/KestrelLab/about | Out-Null
+          Copy-Item LICENSE out/KestrelLab/about/LICENSE.txt
+          Copy-Item NOTICE out/KestrelLab/about/NOTICE.txt
+          Copy-Item README.md out/KestrelLab/about/README.md
+          # KestrelLab.exe alone at the top; everything else in a folder.
+          $loose = Get-ChildItem out/KestrelLab -File | Where-Object Name -ne 'KestrelLab.exe'
+          if ($loose) { "Unexpected files beside KestrelLab.exe:"; $loose.Name; exit 1 }
+          Get-ChildItem out/KestrelLab -Recurse | Select-Object -ExpandProperty FullName
 
       - name: Self-test the cores through the libretro host
         shell: pwsh
