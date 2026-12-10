@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [mesen, mesens, mgba]
+        core: [mesen, mesens, mgba, clownmdemu, pcsx_rearmed, melonds]
     steps:
       - uses: actions/checkout@v4
 
@@ -111,7 +111,7 @@ jobs:
         run: |
           python tools/make_test_roms.py test-roms
           $failed = $false
-          foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'), @('mgba_libretro', 'selftest.gb'), @('mgba_libretro', 'selftest.gba'))) {
+          foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'), @('mgba_libretro', 'selftest.gb'), @('mgba_libretro', 'selftest.gba'), @('clownmdemu_libretro', 'selftest.md'), @('pcsx_rearmed_libretro', 'selftest.exe'), @('melonds_libretro', 'selftest.nds'))) {
             $report = "selftest-$($pair[0])-$([IO.Path]::GetExtension($pair[1]).TrimStart('.')).txt"
             $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "out/KestrelLab/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report, "frame-$($pair[1]).bmp" -Wait -PassThru
             "== $($pair[0]) with $($pair[1]): exit code $($p.ExitCode)"
@@ -130,6 +130,7 @@ jobs:
           $expected = [ordered]@{
             'ps2.iso' = 'ps2'; 'ps1-raw.iso' = 'ps1'; 'psp.iso' = 'psp'; 'gamecube.iso' = 'gamecube'; 'wii.iso' = 'wii'
             'segacd.iso' = 'segaCD'; 'installer.iso' = 'none'
+            'ps1.cue' = 'ps1'; 'segacd.cue' = 'segaCD'; 'ps1.m3u' = 'ps1'; 'ps1 track.bin' = 'none'
           }
           $files = $expected.Keys | ForEach-Object { "test-roms/discs/$_" }
           Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList (@('--identify', 'identify.txt') + $files) -Wait

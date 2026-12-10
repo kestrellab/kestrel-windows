@@ -151,6 +151,97 @@ def disc_header(offset: int, magic: bytes, size: int = 0x8000) -> bytes:
     return bytes(image)
 
 
+def genesis() -> bytes:
+    """Mega Drive: TMSS unlock, palette colour 0 blue, display on, background colour 0. Expected middle pixel: blue."""
+    import struct
+    rom = bytearray(0x20000)
+    struct.pack_into(">II", rom, 0, 0x00FFFE00, 0x200)  # stack, entry
+    for v in range(2, 64):
+        struct.pack_into(">I", rom, v * 4, 0x220)  # every other vector: an RTE
+    rom[0x100:0x110] = b"SEGA MEGA DRIVE "
+    rom[0x120:0x150] = b"KESTREL LAB SELF TEST".ljust(0x30)
+    rom[0x150:0x180] = b"KESTREL LAB SELF TEST".ljust(0x30)
+    rom[0x180:0x18E] = b"GM 00000000-00"
+    struct.pack_into(">II", rom, 0x1A0, 0, len(rom) - 1)
+    rom[0x1F0:0x1F3] = b"JUE"
+    code = bytes.fromhex(
+        "23FC5345474100A14000"   # move.l #'SEGA',$A14000 (TMSS)
+        "33FC810400C00004"       # move.w #$8104,$C00004 (mode 5, display off)
+        "23FCC000000000C00004"   # move.l #$C0000000,$C00004 (CRAM write, address 0)
+        "33FC0E0000C00000"       # move.w #$0E00,$C00000 (blue)
+        "33FC870000C00004"       # move.w #$8700,$C00004 (background: palette 0 colour 0)
+        "33FC814400C00004"       # move.w #$8144,$C00004 (display on)
+        "60FE")                  # bra.s *
+    rom[0x200:0x200 + len(code)] = code
+    rom[0x220:0x222] = bytes.fromhex("4E73")  # rte
+    return bytes(rom)
+
+
+def ps1_exe() -> bytes:
+    """PlayStation PS-X EXE: sets up the GPU and fills the screen blue. Expected middle pixel: blue."""
+    import struct
+    words = []
+
+    def gpu(port_offset: int, value: int) -> None:
+        words.extend([0x3C090000 | (value >> 16), 0x35290000 | (value & 0xFFFF), 0xAD090000 | port_offset])
+
+    words.append(0x3C081F80)  # lui t0, 0x1F80
+    for value in (0x00000000, 0x03000000, 0x08000001, 0x06C60260, 0x07042018, 0x05000000):
+        gpu(0x1814, value)  # GP1: reset, display on, 320x240 NTSC 15-bit, ranges, start
+    for value in (0xE1000400, 0x02FF0000, 0x00000000, 0x00F00140):
+        gpu(0x1810, value)  # GP0: draw to display area, fill blue (BGR 0xFF0000) at 0,0 size 320x240
+    words += [0x1000FFFF, 0]  # b . ; nop
+    code = b"".join(struct.pack("<I", w) for w in words)
+    code += bytes(-len(code) % 0x800)
+    header = bytearray(0x800)
+    header[0:8] = b"PS-X EXE"
+    struct.pack_into("<IIIIII", header, 0x10, 0x80010000, 0, 0x80010000, len(code), 0, 0)
+    struct.pack_into("<II", header, 0x30, 0x801FFF00, 0)
+    header[0x4C:0x4C + 55] = b"Sony Computer Entertainment Inc. for North America area"
+    return bytes(header) + code
+
+
+def nds() -> bytes:
+    """Nintendo DS: both 2D engines on, backdrop blue on both screens. Expected middle pixel: blue."""
+    import struct
+
+    def arm(words):
+        return b"".join(struct.pack("<I", w) for w in words)
+
+    # ldr r0,[pc,#..]/ldr r1,[pc,#..]/str|strh r1,[r0] for each (address, value), then b . ; literal pool after.
+    pairs = [(0x04000304, 0x0203, False), (0x04000000, 0x00010000, False), (0x04001000, 0x00010000, False),
+             (0x05000000, 0x7C00, True), (0x05000400, 0x7C00, True)]
+    count = len(pairs) * 3 + 1
+    words = []
+    for i, (_, _, half) in enumerate(pairs):
+        at = len(words)
+        pool = count + i * 2
+        words.append(0xE59F0000 | ((pool - at - 2) * 4))        # ldr r0, =address
+        words.append(0xE59F1000 | ((pool + 1 - at - 1 - 2) * 4))  # ldr r1, =value
+        words.append(0xE1C010B0 if half else 0xE5801000)      # strh/str r1, [r0]
+    words.append(0xEAFFFFFE)  # b .
+    for address, value, _ in pairs:
+        words += [address, value]
+    arm9 = arm(words)
+    arm7 = arm([0xEAFFFFFE])
+    rom = bytearray(0x8000)
+    rom[0:12] = b"KESTRELTEST "
+    rom[0x0C:0x10] = b"####"
+    struct.pack_into("<IIII", rom, 0x20, 0x4000, 0x02000000, 0x02000000, len(arm9))
+    struct.pack_into("<IIII", rom, 0x30, 0x6000, 0x02380000, 0x02380000, len(arm7))
+    struct.pack_into("<I", rom, 0x80, len(rom))
+    struct.pack_into("<I", rom, 0x84, 0x4000)
+    rom[0x4000:0x4000 + len(arm9)] = arm9
+    rom[0x6000:0x6000 + len(arm7)] = arm7
+    crc = 0xFFFF  # header CRC-16 (MODBUS) over 0x000-0x15D
+    for byte in rom[:0x15E]:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+    struct.pack_into("<H", rom, 0x15E, crc)
+    return bytes(rom)
+
+
 def main() -> None:
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
@@ -162,6 +253,9 @@ def main() -> None:
         f.write(gb())
     with open(os.path.join(out, "selftest.gba"), "wb") as f:
         f.write(gba())
+    for name, maker in (("selftest.md", genesis), ("selftest.exe", ps1_exe), ("selftest.nds", nds)):
+        with open(os.path.join(out, name), "wb") as f:
+            f.write(maker())
     # Disc images for the identifier check (`KestrelLab.exe --identify`): each names its console as real discs do.
     discs = os.path.join(out, "discs")
     os.makedirs(discs, exist_ok=True)
@@ -177,6 +271,21 @@ def main() -> None:
     for name, data in images.items():
         with open(os.path.join(discs, name), "wb") as f:
             f.write(data)
+    # Cue sheets: a PlayStation track and a Mega CD track, and a playlist naming the first.
+    with open(os.path.join(discs, "ps1-raw.iso"), "rb") as f:
+        track = f.read()
+    with open(os.path.join(discs, "ps1 track.bin"), "wb") as f:
+        f.write(track)
+    with open(os.path.join(discs, "ps1.cue"), "w") as f:
+        f.write('FILE "ps1 track.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n')
+    with open(os.path.join(discs, "segacd.iso"), "rb") as f:
+        track = f.read()
+    with open(os.path.join(discs, "segacd track.bin"), "wb") as f:
+        f.write(track)
+    with open(os.path.join(discs, "segacd.cue"), "w") as f:
+        f.write('FILE "segacd track.bin" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')
+    with open(os.path.join(discs, "ps1.m3u"), "w") as f:
+        f.write("ps1.cue\n")
 
 
 if __name__ == "__main__":

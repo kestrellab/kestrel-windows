@@ -14,7 +14,13 @@ case "${1:-}" in
   mgba)   repo=mgba-emu/mgba;    rev=26b7884bc25a5933960f3cdcd98bac1ae14d42e2
           # Test-runner source only (no game files); its CMakeLists always adds the folder.
           keep=('/src/platform/test/') ;;
-  *) echo "Usage: $0 {mesen|mesens|mgba}" >&2; exit 2 ;;
+  # CMake build; its emulator core and shared libraries are git submodules.
+  clownmdemu) repo=Clownacy/clownmdemu-libretro; rev=004044c2cee2b3e3c7452145a40f7b5ea648d8c4 ;;
+  # PlayStation. iPhone builds the interpreter (no JIT there); a PC can use the Lightrec dynarec.
+  pcsx_rearmed) repo=libretro/pcsx_rearmed; rev=7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e ;;
+  # Nintendo DS. Software renderer for now (the OpenGL one comes with the hardware-render path); JIT on.
+  melonds) repo=libretro/melonDS; rev=4081e8358e66f1ea11879560be6b813dfeaab75a ;;
+  *) echo "Usage: $0 {mesen|mesens|mgba|clownmdemu|pcsx_rearmed|melonds}" >&2; exit 2 ;;
 esac
 core=$1
 name=${core}_libretro
@@ -29,8 +35,11 @@ fi
 git -C "$src" fetch -q --depth=1 --filter=blob:none origin "$rev"
 # No game files from the source tree (test ROMs and the like) ever reach a build.
 git -C "$src" sparse-checkout set --no-cone '/*' '!**/tests/' '!**/test/' '!**/samples/' '!**/demos/' '!/cinema/' \
-  "${keep[@]}" '!*.nes' '!*.sfc' '!*.smc' '!*.gb' '!*.gbc' '!*.gba'
+  "${keep[@]}" '!*.nes' '!*.sfc' '!*.smc' '!*.gb' '!*.gbc' '!*.gba' '!*.nds' '!*.z64' '!*.n64' '!*.iso' '!*.pbp' '!*.chd'
 git -C "$src" -c advice.detachedHead=false checkout -q --detach "$rev"
+if [[ $core == clownmdemu ]]; then
+  git -C "$src" submodule update -q --init --recursive --depth 1
+fi
 
 for patch in "$root"/cores/patches/"$core"-*.patch; do
   [[ -f "$patch" ]] || continue
@@ -57,6 +66,21 @@ case "$core" in
     cmake --build "$work" --target "$name" -j "$jobs"
     dll="$work/$name.dll"
     ;;
+  clownmdemu)
+    work="$root/build/cmake-$core"
+    cmake -S "$src" -B "$work" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+      -DCMAKE_SHARED_LINKER_FLAGS="$LDFLAGS" -DUNITY_BUILD=ON
+    cmake --build "$work" -j "$jobs"
+    dll=$(find "$work" -maxdepth 2 -name "$name.dll" | head -1)
+    ;;
+  pcsx_rearmed)
+    make -C "$src" -f Makefile.libretro -j"$jobs" platform=win DYNAREC=lightrec LDFLAGS="$LDFLAGS"
+    dll="$src/$name.dll"
+    ;;
+  melonds)
+    make -C "$src" -j"$jobs" platform=win HAVE_OPENGL=0 HAVE_THREADS=1 LDFLAGS="$LDFLAGS"
+    dll="$src/$name.dll"
+    ;;
   *)
     make -C "$src/Libretro" -j"$jobs" platform=win
     dll="$src/Libretro/$name.dll"
@@ -64,7 +88,7 @@ case "$core" in
 esac
 strip -s "$dll"
 cp "$dll" "$out/"
-for license in LICENSE LICENSE.txt COPYING; do
+for license in LICENSE LICENSE.txt LICENCE.txt COPYING; do
   if [[ -f "$src/$license" ]]; then cp "$src/$license" "$out/$name.LICENSE.txt"; break; fi
 done
 echo "https://github.com/$repo/tree/$rev" > "$out/$name.SOURCE.txt"

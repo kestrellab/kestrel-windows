@@ -19,6 +19,11 @@ public static class CoreCatalog
         [GameSystem.gb] = "mgba_libretro",
         [GameSystem.gbc] = "mgba_libretro",
         [GameSystem.gba] = "mgba_libretro",
+        [GameSystem.genesis] = "clownmdemu_libretro",
+        // Mega CD needs the player's own BIOS in the system files folder.
+        [GameSystem.segaCD] = "clownmdemu_libretro",
+        [GameSystem.ps1] = "pcsx_rearmed_libretro",
+        [GameSystem.nds] = "melonds_libretro",
     };
 
     public static string? CoreName(GameSystem system) => Cores.GetValueOrDefault(system);

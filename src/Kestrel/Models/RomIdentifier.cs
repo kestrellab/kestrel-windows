@@ -55,6 +55,10 @@ public static class RomIdentifier
         [GameSystem.gb] = new[] { "gb", "sgb" },
         [GameSystem.gbc] = new[] { "gbc" },
         [GameSystem.gba] = new[] { "gba" },
+        [GameSystem.genesis] = new[] { "md", "gen", "smd", "bin" },
+        [GameSystem.segaCD] = new[] { "cue", "chd", "iso" },
+        [GameSystem.ps1] = new[] { "cue", "bin", "chd", "pbp", "m3u", "img", "iso", "exe" },
+        [GameSystem.nds] = new[] { "nds", "dsi" },
     };
 
     public static GameSystem? Classify(string path, bool strict = false)
@@ -66,6 +70,10 @@ public static class RomIdentifier
             case "md": return IsMegaDriveImage(path) ? GameSystem.genesis : null;
             case "iso": return SniffDisc(path);
             case "rvz": case "wia": return SniffWia(path);
+            case "cue": return SniffCue(path, strict);
+            case "chd": return SniffChd(path);
+            case "m3u": return SniffPlaylist(path, strict);
+            case "bin": return SniffBin(path, strict);
         }
         if (!ByExtension.TryGetValue(ext, out var system)) return null;
         // A whole-drive scan believes a cartridge extension only with the console's header behind it: other programs
@@ -130,7 +138,107 @@ public static class RomIdentifier
     }
 
     /// Extensions the add-files picker offers.
-    public static IEnumerable<string> KnownExtensions => ByExtension.Keys.Concat(new[] { "md", "iso", "rvz", "wia" });
+    public static IEnumerable<string> KnownExtensions => ByExtension.Keys.Concat(new[] { "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin" });
+
+    // MARK: CD images (the iPhone importer's rules, plus a look at the disc itself)
+
+    /// The files a .cue or .m3u names, beside it.
+    public static List<string> Companions(string sheet)
+    {
+        var folder = System.IO.Path.GetDirectoryName(sheet) ?? "";
+        var files = new List<string>();
+        foreach (var raw in File.ReadLines(sheet).Take(400))
+        {
+            var line = raw.Trim();
+            string? name = null;
+            if (System.IO.Path.GetExtension(sheet).Equals(".cue", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase)) continue;
+                var rest = line[5..].Trim();
+                if (rest.StartsWith('"')) { var end = rest.IndexOf('"', 1); name = end > 0 ? rest[1..end] : null; }
+                else name = rest.Split(' ')[0];
+            }
+            else if (line.Length > 0 && !line.StartsWith('#')) name = line;
+            if (name == null) continue;
+            var full = System.IO.Path.Combine(folder, name);
+            if (File.Exists(full)) files.Add(full);
+        }
+        return files;
+    }
+
+    /// A cue sheet: the first track's data says the console; a PlayStation CD is the default, as on iPhone.
+    private static GameSystem? SniffCue(string path, bool strict)
+    {
+        try
+        {
+            var tracks = Companions(path);
+            if (tracks.Count == 0) return null;
+            var found = SniffDisc(tracks[0]);
+            if (found is GameSystem.segaCD or GameSystem.dreamcast or GameSystem.saturn or GameSystem.ps1 or GameSystem.ps2) return found;
+            if (found == null && strict) return null;
+            return GameSystem.ps1;
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// CHD: Dreamcast when its metadata has a GD-ROM track, otherwise PlayStation (iPhone rule).
+    private static GameSystem? SniffChd(string path)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            var header = Read(file, 0, 56);
+            if (header == null || System.Text.Encoding.ASCII.GetString(header, 0, 8) != "MComprHD") return null;
+            var version = (uint)(header[12] << 24 | header[13] << 16 | header[14] << 8 | header[15]);
+            if (version is < 3 or > 5) return GameSystem.ps1;
+            var field = version == 5 ? 48 : 36;
+            ulong offset = 0;
+            for (var i = 0; i < 8; i++) offset = offset << 8 | header[field + i];
+            var visited = new HashSet<ulong>();
+            while (offset != 0 && visited.Count < 128 && visited.Add(offset))
+            {
+                var record = Read(file, (long)offset, 16);
+                if (record == null) break;
+                var tag = System.Text.Encoding.ASCII.GetString(record, 0, 4);
+                if (tag is "CHGD" or "CHGT") return GameSystem.dreamcast;
+                offset = 0;
+                for (var i = 8; i < 16; i++) offset = offset << 8 | record[i];
+            }
+            return GameSystem.ps1;
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// A multi-disc playlist: the first disc's console.
+    private static GameSystem? SniffPlaylist(string path, bool strict)
+    {
+        try
+        {
+            var discs = Companions(path);
+            if (discs.Count == 0) return null;
+            var ext = System.IO.Path.GetExtension(discs[0]).TrimStart('.').ToLowerInvariant();
+            if (ext == "m3u") return null;
+            return Classify(discs[0], strict) ?? (strict ? null : GameSystem.ps1);
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// .bin: a track a .cue beside it names belongs to that cue. Otherwise a small file is a Mega Drive cartridge
+    /// (checked for its SEGA header) and a large one a disc track.
+    private static GameSystem? SniffBin(string path, bool strict)
+    {
+        try
+        {
+            var folder = System.IO.Path.GetDirectoryName(path) ?? "";
+            foreach (var cue in Directory.EnumerateFiles(folder, "*.cue").Take(200))
+                if (Companions(cue).Any(track => track.Equals(path, StringComparison.OrdinalIgnoreCase))) return null;
+            var size = new FileInfo(path).Length;
+            if (size <= 8 * 1024 * 1024)
+                return IsMegaDriveImage(path) ? GameSystem.genesis : strict ? null : GameSystem.genesis;
+            return SniffDisc(path) ?? (strict ? null : GameSystem.ps1);
+        }
+        catch (Exception) { return null; }
+    }
 
     // MARK: Discs
 
