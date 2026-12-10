@@ -126,7 +126,7 @@ public sealed class GameDetailView : IPage
             settings.Navigate("Controls:" + game.System.RawValue());
         }, 18, 1.03).Pad(5, 5, 5, 5));
 
-        var notice = playable ? null : KTheme.Body($"{game.System.Name()} games can't be played in this build yet; more consoles are on the way.", 13, opacity: 0.65);
+        var notice = playable ? null : KTheme.Body(CoreCatalog.Unplayable(game.System), 13, opacity: 0.65);
         var right = UI.VStack(12, titleBlock, chips, play, notice, cells);
         right.MaxWidth = 520;
         right.VerticalAlignment = VerticalAlignment.Center;

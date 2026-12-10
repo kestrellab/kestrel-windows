@@ -248,7 +248,7 @@ public sealed class AppModel
     {
         if (!CoreCatalog.CanPlay(game.System))
         {
-            Window.ShowToast($"{game.System.Name()} games can't be played in this build yet");
+            Window.ShowToast(CoreCatalog.Unplayable(game.System));
             return;
         }
         Window.CloseSheet();

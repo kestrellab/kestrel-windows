@@ -39,6 +39,11 @@ public static class CoreCatalog
         CoreName(system) is string name && File.Exists(Path.Combine(AppPaths.Cores, name + ".dll")) ? Path.Combine(AppPaths.Cores, name + ".dll") : null;
 
     public static bool CanPlay(GameSystem system) => CorePath(system) != null;
+
+    /// Why a console can't be played: its core is missing from this copy's cores folder, or it has none yet.
+    public static string Unplayable(GameSystem system) => CoreName(system) is string name
+        ? $"{system.Name()} games need {name}.dll in the cores folder next to KestrelLab.exe, and this copy doesn't have it. Use the full Kestrel Lab download."
+        : $"{system.Name()} games can't be played in this build yet; more consoles are on the way.";
 }
 
 /// One game running: the core on its own thread, paced by the sound card, with battery saves and save states.
@@ -120,7 +125,7 @@ public sealed class EmulatorSession : IDisposable
     /// Loads the core and the game on the session's own thread. Throws with a message for the player.
     public static Task<EmulatorSession> StartAsync(Game game, ControllerManager pad, int[] padTable)
     {
-        var dll = CoreCatalog.CorePath(game.System) ?? throw new InvalidOperationException($"{game.System.Name()} games can't be played in this build yet.");
+        var dll = CoreCatalog.CorePath(game.System) ?? throw new InvalidOperationException(CoreCatalog.Unplayable(game.System));
         if (!File.Exists(game.Path)) throw new FileNotFoundException("The game's file isn't where it was added from.", game.Path);
         var ready = new TaskCompletionSource<EmulatorSession>();
         EmulatorSession? session = null;
