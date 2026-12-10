@@ -22,7 +22,7 @@ public static class Archives
     {
         if (IsSevenZip(path))
         {
-            using var seven = SevenZipArchive.Open(path);
+            using var seven = SevenZipArchive.OpenArchive(path);
             return seven.Entries.Where(entry => !entry.IsDirectory && entry.Key != null).Select(entry => (entry.Key!, entry.Size)).ToList();
         }
         using var zip = ZipFile.OpenRead(path);
@@ -33,7 +33,7 @@ public static class Archives
     {
         if (IsSevenZip(path))
         {
-            using var seven = SevenZipArchive.Open(path);
+            using var seven = SevenZipArchive.OpenArchive(path);
             var entry = seven.Entries.FirstOrDefault(e => e.Key == name) ?? throw new InvalidDataException("The game in this archive couldn't be read.");
             using var input = entry.OpenEntryStream();
             using var output = File.Create(target);
