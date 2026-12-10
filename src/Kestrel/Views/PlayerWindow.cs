@@ -45,6 +45,7 @@ public sealed class PlayerWindow : Window
     private readonly Border _badge;
     private WriteableBitmap? _bitmap;
     private readonly GpuScreen? _gpu;
+    private readonly GameLoadingView? _loading;
     private long _shownSerial = -1;
     private bool _closing;
     private bool _paused;
@@ -69,7 +70,7 @@ public sealed class PlayerWindow : Window
             // underneath until the first shared frame arrives, and comes back if sharing fails.
             _gpu = new GpuScreen();
             _gpu.Ready += presenter => session.Core.Presenter = presenter;
-            _gpu.FirstFrame += () => _image.Opacity = 0;
+            _gpu.FirstFrame += () => { _image.Opacity = 0; _loading?.Finish(); };
             _screen.Children.Add(_gpu);
         }
         _session.Volume = () => _app.Settings.GameLevel;
@@ -95,6 +96,7 @@ public sealed class PlayerWindow : Window
 
         var root = new Grid();
         root.Children.Add(_screen);
+        root.Children.Add(_loading = new GameLoadingView(session.Game));
         root.Children.Add(_badge);
         root.Children.Add(_pauseLayer);
         root.Children.Add(_toast);
@@ -143,6 +145,7 @@ public sealed class PlayerWindow : Window
     {
         if (_closing) return;
         RefreshBitmap();
+        if (_shownSerial >= 0) _loading?.Finish();
         if (_gpu?.Presenter is { Active: false } && _image.Opacity == 0)
         {
             _image.Opacity = 1;

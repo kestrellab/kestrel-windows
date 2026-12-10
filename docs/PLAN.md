@@ -45,8 +45,11 @@ In order of value and effort. Each gets its row in `cores/build-core.sh`, a self
 | GameCube, Wii | Dolphin (libretro) | MSVC build in CI, being brought up (JIT, Vulkan and OpenGL) |
 | PlayStation 2 | Play! | Builds (MSVC, x86-64 code generator); player's own BIOS |
 | 3DS | Azahar | MSVC build in CI, being brought up (Dynarmic JIT, OpenGL) |
-| Master System, Game Gear, SG-1000 | Gearsystem | Next |
-| PC Engine / TurboGrafx | Beetle PCE Fast | Next; CD games need the player's System Card |
+| Master System, Game Gear, SG-1000 | Gearsystem | Done (not on iPhone); self-tested (blue-screen program) |
+| PC Engine / TurboGrafx | Beetle PCE Fast | Done for HuCards (not on iPhone); CD games need disc identification and the System Card |
+| Atari 2600, Lynx, Jaguar | Stella, Handy, Virtual Jaguar | Done (not on iPhone); 2600 self-tested; Lynx boot ROM optional |
+| Virtual Boy, Neo Geo Pocket, WonderSwan | Beetle VB, NGP, WonderSwan | Done (not on iPhone); load-checked in CI |
+| Saturn | Beetle Saturn | Later; needs the player's BIOS |
 | Arcade | MAME (the iPhone's pin) and FBNeo | Later; sets from the player's own collection |
 
 Host work this needs:
@@ -58,7 +61,8 @@ Host work this needs:
 - Done since the first version: per-game settings (aspect, smooth pixels, internal resolution, widescreen, DS screen
   swap), disk control (Change disc), rewind and fast-forward, cheats (libretro codes; the catalog by name), box art
   (the libretro-thumbnails collection by name, or the player's own pictures), a save picker, F12 screenshots,
-  reading the iPhone's LZ4-compressed states.
+  reading the iPhone's LZ4-compressed states, writing large states LZ4-compressed too (1 GB cap on automatic saves
+  per game), presenting OpenGL cores' frames straight from the GPU (Direct3D shared textures, no read-back).
 - Still to do: `SET_CORE_OPTIONS_V2` (so a core's own option list can be shown), rumble, cheats for GameCube/Wii,
   PSP, 3DS and Dreamcast (their own formats on iPhone), LZFSE states, memory maps (for achievements).
 
