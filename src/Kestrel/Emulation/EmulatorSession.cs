@@ -268,6 +268,8 @@ public sealed class EmulatorSession : IDisposable
 
     /// Every half minute (5 s with KESTREL_PERF=1): frames a second, and per frame the time in the core and the part
     /// of it spent copying a GPU picture back, so a slow game can be told apart from a slow PC.
+    private (long Begin, long Wait, long Copy) _speedGpu;
+
     private void LogSpeed()
     {
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -275,7 +277,12 @@ public sealed class EmulatorSession : IDisposable
         if (seconds < SpeedEvery || _speedFrames == 0) return;
         var ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency / _speedFrames;
         var copy = Core.PictureCopyTicks - _speedCopyTicks;
-        Log.Write($"speed: {_speedFrames / seconds:0.0} fps (target {Core.AvInfo.Timing.Fps:0.##}), core {_speedRunTicks * ms:0.0} ms a frame, picture copy {copy * ms:0.0} ms");
+        var parts = Core.GpuReadTicks;
+        var detail = Core.UsesGpu
+            ? $" (start {(parts.Begin - _speedGpu.Begin) * ms:0.00}, wait {(parts.Wait - _speedGpu.Wait) * ms:0.00}, copy out {(parts.Copy - _speedGpu.Copy) * ms:0.00}; {Core.FrameWidth}x{Core.FrameHeight})"
+            : "";
+        _speedGpu = parts;
+        Log.Write($"speed: {_speedFrames / seconds:0.0} fps (target {Core.AvInfo.Timing.Fps:0.##}), core {_speedRunTicks * ms:0.0} ms a frame (picture included), picture copy {copy * ms:0.0} ms{detail}");
         _speedFrames = _speedRunTicks = 0;
         _speedCopyTicks = Core.PictureCopyTicks;
         _speedSince = now;

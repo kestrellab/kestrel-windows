@@ -356,6 +356,8 @@ public sealed unsafe class LibretroCore : IDisposable
 
     /// Whether the core draws with the GPU (it then needs this thread for the whole session).
     public bool UsesGpu => _gl != null;
+    /// The GPU read-back's parts (start, wait, copy out), in Stopwatch ticks, for the speed log.
+    public (long Begin, long Wait, long Copy) GpuReadTicks => _gl == null ? default : (_gl.BeginTicks, _gl.WaitTicks, _gl.CopyTicks);
 
     private bool SetHardwareRender(byte* callback)
     {

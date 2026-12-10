@@ -205,10 +205,14 @@ public sealed unsafe class GlContext : IDisposable
     public bool HasPendingFrame => _fence != IntPtr.Zero;
     public int PendingWidth => _pendingWidth;
     public int PendingHeight => _pendingHeight;
+    /// Where read-back time goes (Stopwatch ticks), for the speed log: starting the copy, waiting for the card, copying out.
+    public long BeginTicks, WaitTicks, CopyTicks;
+    private static long Now => System.Diagnostics.Stopwatch.GetTimestamp();
 
     /// Starts copying the core's last frame into the pixel buffer. Collect it with FinishRead.
     public void BeginRead(int width, int height)
     {
+        var started = Now;
         width = Math.Min(width, _width);
         height = Math.Min(height, _height);
         var bytes = width * height * 4;
@@ -231,15 +235,19 @@ public sealed unsafe class GlContext : IDisposable
         _flush();
         _pendingWidth = width;
         _pendingHeight = height;
+        BeginTicks += Now - started;
     }
 
     /// Collects the frame BeginRead started into `target` (PendingWidth x PendingHeight, top-down 0xAARRGGBB).
     public bool FinishRead(uint[] target)
     {
         if (_fence == IntPtr.Zero) return false;
+        var started = Now;
         var waited = _clientWaitSync(_fence, SyncFlushCommands, 1_000_000_000UL);
         _deleteSync(_fence);
         _fence = IntPtr.Zero;
+        WaitTicks += Now - started;
+        started = Now;
         if (waited == WaitFailed) return false;
         int width = _pendingWidth, height = _pendingHeight, previous;
         if (target.Length < width * height) return false;
@@ -258,6 +266,7 @@ public sealed unsafe class GlContext : IDisposable
             _unmapBuffer(PixelPackBuffer);
         }
         _bindBuffer(PixelPackBuffer, (uint)previous);
+        CopyTicks += Now - started;
         return source != null;
     }
 
