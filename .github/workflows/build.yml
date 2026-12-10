@@ -105,8 +105,13 @@ jobs:
           foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'))) {
             $report = "selftest-$($pair[0]).txt"
             $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "out/KestrelLab/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report -Wait -PassThru
-            Get-Content $report
+            "== $($pair[0]): exit code $($p.ExitCode)"
+            if (Test-Path $report) { Get-Content $report }
             if ($p.ExitCode -ne 0) { $failed = $true }
+          }
+          if ($failed) {
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
+              Where-Object { $_.ProviderName -in '.NET Runtime', 'Application Error' } | Select-Object -First 6 | ForEach-Object { $_.Message }
           }
           if ($failed) { exit 1 }
 

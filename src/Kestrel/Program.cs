@@ -44,9 +44,11 @@ public static class SelfTest
 {
     public static int Run(string[] args)
     {
-        var report = new List<string>();
-        var ok = false;
         var output = args.Length > 2 ? args[2] : "selftest.txt";
+        File.WriteAllText(output, "");
+        // Each line is written as it happens, so a crash inside a core still leaves the steps before it.
+        var report = new Progress(output);
+        var ok = false;
         try
         {
             var dll = Path.GetFullPath(args[0]);
@@ -54,11 +56,14 @@ public static class SelfTest
             report.Add("core: " + LibretroCore.Describe(dll));
             var scratch = Path.Combine(Path.GetTempPath(), "kestrel-selftest");
             Directory.CreateDirectory(scratch);
+            report.Add("loading");
             using var core = LibretroCore.Load(dll, scratch, scratch);
+            report.Add("starting " + game);
             core.Start(game);
             report.Add($"av: {core.AvInfo.Geometry.BaseWidth}x{core.AvInfo.Geometry.BaseHeight} @ {core.AvInfo.Timing.Fps:0.###} fps, {core.AvInfo.Timing.SampleRate:0} Hz");
             long samples = 0;
             var audio = new short[1 << 20];
+            report.Add("running");
             for (var i = 0; i < 300; i++)
             {
                 core.Run();
@@ -80,7 +85,11 @@ public static class SelfTest
             report.Add("error: " + error);
         }
         report.Add(ok ? "PASS" : "FAIL");
-        File.WriteAllLines(output, report);
         return ok ? 0 : 1;
+    }
+
+    private sealed class Progress(string path)
+    {
+        public void Add(string line) => File.AppendAllText(path, line + Environment.NewLine);
     }
 }
