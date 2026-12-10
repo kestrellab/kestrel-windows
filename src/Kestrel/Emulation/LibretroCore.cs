@@ -649,6 +649,9 @@ public sealed unsafe class LibretroCore : IDisposable
         core.CopyFrame((byte*)data, (int)width, (int)height, (int)pitch);
     }
 
+    /// Time spent copying GPU frames back for display (Stopwatch ticks), for the speed log.
+    public long PictureCopyTicks;
+
     private void ReadGpuFrame(int width, int height)
     {
         if (_gl == null) return;
@@ -657,7 +660,9 @@ public sealed unsafe class LibretroCore : IDisposable
             if (Frame.Length != width * height) Frame = new uint[width * height];
             FrameWidth = width;
             FrameHeight = height;
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             _gl.ReadFrame(Frame, width, height);
+            PictureCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
             FrameSerial++;
         }
     }

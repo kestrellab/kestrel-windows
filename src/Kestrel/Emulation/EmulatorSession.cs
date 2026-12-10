@@ -214,7 +214,11 @@ public sealed class EmulatorSession : IDisposable
             {
                 for (var step = 0; step < steps && !_stopping; step++)
                 {
+                    var runStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                     Core.Run();
+                    _speedRunTicks += System.Diagnostics.Stopwatch.GetTimestamp() - runStarted;
+                    _speedFrames++;
+                    LogSpeed();
                     _frame++;
                     if (step < steps - 1) Core.TakeAudio(input);
                     RecordCheckpoint();
@@ -257,6 +261,24 @@ public sealed class EmulatorSession : IDisposable
                 SaveBattery();
             }
         }
+    }
+
+    private long _speedRunTicks, _speedFrames, _speedCopyTicks, _speedSince = System.Diagnostics.Stopwatch.GetTimestamp();
+    private static readonly double SpeedEvery = Environment.GetEnvironmentVariable("KESTREL_PERF") == "1" ? 5 : 30;
+
+    /// Every half minute (5 s with KESTREL_PERF=1): frames a second, and per frame the time in the core and the part
+    /// of it spent copying a GPU picture back, so a slow game can be told apart from a slow PC.
+    private void LogSpeed()
+    {
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var seconds = (now - _speedSince) / (double)System.Diagnostics.Stopwatch.Frequency;
+        if (seconds < SpeedEvery || _speedFrames == 0) return;
+        var ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency / _speedFrames;
+        var copy = Core.PictureCopyTicks - _speedCopyTicks;
+        Log.Write($"speed: {_speedFrames / seconds:0.0} fps (target {Core.AvInfo.Timing.Fps:0.##}), core {_speedRunTicks * ms:0.0} ms a frame, picture copy {copy * ms:0.0} ms");
+        _speedFrames = _speedRunTicks = 0;
+        _speedCopyTicks = Core.PictureCopyTicks;
+        _speedSince = now;
     }
 
     private void RecordCheckpoint()
