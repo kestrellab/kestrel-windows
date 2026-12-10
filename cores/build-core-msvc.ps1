@@ -79,7 +79,7 @@ switch ($Core) {
     # PlayStation 2 with the player's own BIOS (the iPhone uses ARMSX2, PCSX2's ARM fork, the same way). This is the
     # libretro team's PCSX2 core: the x86-64 recompilers, and the OpenGL renderer through the host. No submodules;
     # its GameIndex is built in.
-    $repo = 'libretro/ps2'; $rev = 'fdfc5c700cd454af7d6804004111caf9a1c18e50'; $modules = @()
+    $repo = 'libretro/ps2'; $rev = '6e8791da85006393d5d5f5af87457f68c3669338'; $modules = @()
     $options = @()
     $target = 'pcsx2_libretro'; $patches = @(); $license = 'COPYING.GPLv3'
   }
