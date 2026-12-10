@@ -112,14 +112,16 @@ public sealed class GameDetailView : IPage
         _focus = _focusables.Count - 1;
 
         var cells = new UniformGrid { Columns = 2, Margin = new Thickness(-5) };
-        cells.Children.Add(Focusable(Cell("Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
+        var external = Emulation.ExternalEmulator.For(game.System);
+        cells.Children.Add(Focusable(Cell(external != null ? $"{external.Name} folder" : "Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _ = ChooseArtAsync(), 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(CoverArt.PathFor(game) != null
             ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
             : Focusable(Cell("Find box art", Icons.Search), () => _ = FindArtAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-        // The console's buttons and keys (iOS: the game page's Controls row).
-        cells.Children.Add(Focusable(Cell("Controls", Icons.Controller), () =>
+        // The console's buttons and keys (iOS: the game page's Controls row). Xbox 360 and PS3 games use their
+        // emulator's own controller settings.
+        if (external == null) cells.Children.Add(Focusable(Cell("Controls", Icons.Controller), () =>
         {
             var settings = new SettingsView(_app, null);
             _app.Window.ShowSheet(settings);
@@ -267,7 +269,8 @@ public sealed class GameDetailView : IPage
 
     private void OpenSaves()
     {
-        var folder = SaveStateStore.Directory(_game.Id);
+        // Xbox 360 and PS3: the emulator's own folder (its saves, settings and logs).
+        var folder = Emulation.ExternalEmulator.For(_game.System)?.DataFolder ?? SaveStateStore.Directory(_game.Id);
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
     }
 

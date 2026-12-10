@@ -29,4 +29,7 @@ test_dir="$root/build/n3ds-test"
 gcc "${flags[@]}" -o "$root/build/test_n3ds_crypto.exe" "$lib/test_n3ds_crypto.c" "$lib/n3ds_fixture.c" "${sources[@]}" -lbcrypt
 rm -rf "$test_dir"
 "$root/build/test_n3ds_crypto.exe" "$(cygpath -m "$test_dir")"
+# A test-only tool (never shipped): a synthetic encrypted game and made-up keys, for trying decryption in the app.
+mkdir -p "$root/build/n3ds-testtool"
+gcc "${flags[@]}" -I"$lib" -o "$root/build/n3ds-testtool/make_test_game.exe" "$here/make_test_game.c" "$lib/n3ds_fixture.c" "${sources[@]}" -lbcrypt
 objdump -p "$out/n3ds_crypto.dll" | grep "DLL Name"

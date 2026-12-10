@@ -91,7 +91,7 @@ public static class GameSystems
         GameSystem.nds => "DS",
         GameSystem.psp => "PSP",
         GameSystem.wii => "WII",
-        GameSystem.xbox360 => "360",
+        GameSystem.xbox360 => "X360",
         GameSystem.ps3 => "PS3",
         GameSystem.n3ds => "3DS",
         GameSystem.vita => "VITA",

@@ -153,10 +153,16 @@ public sealed class OnboardingView : IPage
     /// How many consoles this copy plays (the iPhone says 18; a PC copy has more, and fewer when cores are missing).
     private static int ConsoleCount => Enum.GetValues<GameSystem>().Count(CoreCatalog.CanPlay);
 
+    /// The newest consoles this copy plays, for the welcome sentence.
+    private static string Newest => CoreCatalog.CanPlay(GameSystem.xbox360) && CoreCatalog.CanPlay(GameSystem.ps3) ? "the Xbox 360 and PS3"
+        : CoreCatalog.CanPlay(GameSystem.ps3) ? "the PS3"
+        : CoreCatalog.CanPlay(GameSystem.xbox360) ? "the Xbox 360"
+        : CoreCatalog.CanPlay(GameSystem.ps2) ? "the Wii and PS2" : "the Wii";
+
     private Control Lead(Page page) => page switch
     {
         Page.welcome => UI.VStack(18, new WelcomeLogo(190), Heading("Welcome to Kestrel Lab",
-            $"Play the games you own from {ConsoleCount} consoles, from the Atari 2600 to the Wii and PS2, with a controller, the keyboard or the mouse.")
+            $"Play the games you own from {ConsoleCount} consoles, from the Atari 2600 to {Newest}, with a controller, the keyboard or the mouse.")
             .With(h => RiseIn(h, 0.75))),
         Page.yourGames => LeadStack(Icons.Disc, "Your games, your copies",
             "Kestrel Lab doesn't include or download games. Make copies of the discs and cartridges you own, and Kestrel Lab plays them."),

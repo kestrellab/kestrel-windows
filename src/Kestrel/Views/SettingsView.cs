@@ -220,18 +220,22 @@ public sealed class SettingsView : IPage
     /// The iPhone's System files page: what each console can use, whether it's added, and Add / Replace / Remove.
     private void BuildSystemFiles(StackPanel form)
     {
-        form.Children.Add(KTheme.Body("Kestrel Lab never includes or downloads these files. Dump them from consoles you own, then add them here. Saturn and PC Engine CD games need theirs; everything else runs without.", 13, opacity: 0.65)
+        form.Children.Add(KTheme.Body("Kestrel Lab never includes or downloads these files. Dump them from consoles you own, then add them here. PlayStation 3, Saturn and PC Engine CD games need theirs; everything else runs without.", 13, opacity: 0.65)
             .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(4, 0, 4, 4); }));
+        string? previous = null;
         foreach (var file in SystemFile.All)
         {
             var installed = file.Installed;
+            var heading = file.Id == "pceCD" ? "PC Engine CD" : file.System.Name();
             var rows = new List<Control>
             {
                 Row(file.Title, Chevron(installed.Count > 0 ? "Added · " + string.Join(", ", installed) : file.Required ? "Needed" : file.Id == "ps2BIOS" ? "Recommended" : "Optional"), () => _ = AddSystemFile(file), Icons.Key),
                 Row(installed.Count > 0 ? "Replace…" : "Add…", null, () => _ = AddSystemFile(file), Icons.Plus),
             };
             if (installed.Count > 0) rows.Add(Row("Remove", null, () => { file.Remove(); Build(); }, Icons.Close));
-            form.Children.Add(Section(file.Id == "pceCD" ? "PC Engine CD" : file.System.Name(), file.Detail, rows.ToArray()));
+            // A console with two kinds of file (3DS keys and seeds) is headed once.
+            form.Children.Add(Section(heading == previous ? null : heading, file.Detail, rows.ToArray()));
+            previous = heading;
         }
         form.Children.Add(Section("Other consoles", null, SystemFile.NothingNeeded.Select(n => (Control)KTheme.Body(
                 (n.system == GameSystem.gamecube ? "GameCube and Wii" : n.system.Name()) + ": " + n.note, 13, opacity: 0.75)

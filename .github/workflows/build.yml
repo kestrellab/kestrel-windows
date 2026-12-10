@@ -77,6 +77,11 @@ jobs:
           name: core-n3ds_crypto
           path: build/cores/n3ds_crypto/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-n3ds-tool
+          path: build/n3ds-testtool/
+          retention-days: 3
 
   # Xbox 360 and PlayStation 3: whole emulators (no libretro cores exist), started by Kestrel Lab as separate programs.
   emu-xenia:
