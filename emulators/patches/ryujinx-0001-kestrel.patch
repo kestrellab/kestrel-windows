@@ -1,0 +1,93 @@
+diff --git a/src/Ryujinx.SDL3.Common/SDL3Driver.cs b/src/Ryujinx.SDL3.Common/SDL3Driver.cs
+index 1808e7c..6d3b1c9 100644
+--- a/src/Ryujinx.SDL3.Common/SDL3Driver.cs
++++ b/src/Ryujinx.SDL3.Common/SDL3Driver.cs
+@@ -102,7 +102,7 @@ namespace Ryujinx.SDL3.Common
+ 
+                 string gamepadDbPath = Path.Combine(AppDataManager.BaseDirPath, "gamecontrollerdb.txt");
+ 
+-                UpdateGamepadDb(gamepadDbPath);
++                // Kestrel Lab: no download at start; SDL's own mappings, and a gamecontrollerdb.txt the player puts here.
+                 
+                 if (File.Exists(gamepadDbPath))
+                 {
+diff --git a/src/Ryujinx/Program.cs b/src/Ryujinx/Program.cs
+index 3d060b5..35e8ed0 100644
+--- a/src/Ryujinx/Program.cs
++++ b/src/Ryujinx/Program.cs
+@@ -163,6 +163,14 @@ namespace Ryujinx.Ava
+                 }
+             }
+ 
++            // Kestrel Lab: install firmware with no window (the same check and install as File > Install Firmware),
++            // then exit: 0 installed, 2 not firmware or no keys, 1 failed.
++            int kestrelFirmware = Array.IndexOf(args, "--kestrel-install-firmware");
++            if (kestrelFirmware >= 0 && kestrelFirmware + 1 < args.Length)
++            {
++                return KestrelInstallFirmware(args[kestrelFirmware + 1], args);
++            }
++
+             bool noGuiArg = ConsumeCommandLineArgument(ref args, "--no-gui") || ConsumeCommandLineArgument(ref args, "nogui");
+             bool coreDumpArg = ConsumeCommandLineArgument(ref args, "--core-dumps");
+ 
+@@ -222,6 +230,38 @@ namespace Ryujinx.Ava
+                         : [Win32RenderingMode.Software]
+                 });
+ 
++        private static int KestrelInstallFirmware(string firmware, string[] args)
++        {
++            int root = Array.FindIndex(args, a => a is "-r" or "--root-data-dir");
++            AppDataManager.Initialize(root >= 0 && root + 1 < args.Length ? args[root + 1] : null);
++            try
++            {
++                Ryujinx.Horizon.Sdk.Fssrv.Impl.VirtualFileSystem fileSystem =
++                    Ryujinx.Horizon.Sdk.Fssrv.Impl.VirtualFileSystem.CreateInstance(new Ryujinx.HLE.HOS.ModLoader());
++                Ryujinx.Horizon.Common.LibHacHorizonManager.Initialize(fileSystem);
++                Ryujinx.Horizon.Services.Ncm.NcmService.InitContentManager(fileSystem);
++                var version = Ryujinx.Horizon.Services.Ncm.NcmService.ContentManager.VerifyFirmwarePackage(firmware);
++                if (version == null)
++                {
++                    Console.Error.WriteLine("No firmware was found in this file.");
++                    return 2;
++                }
++                Ryujinx.Horizon.Services.Ncm.NcmService.ContentManager.InstallFirmware(firmware);
++                Console.WriteLine("Installed firmware " + version.VersionString);
++                return 0;
++            }
++            catch (Exception error) when (error.GetType().Name is "MissingKeyException" or "InvalidFirmwarePackageException")
++            {
++                Console.Error.WriteLine(error.Message);
++                return 2;
++            }
++            catch (Exception error)
++            {
++                Console.Error.WriteLine(error.Message);
++                return 1;
++            }
++        }
++
+         private static bool ConsumeCommandLineArgument(ref string[] args, string targetArgument)
+         {
+             List<string> argList = [.. args];
+diff --git a/src/Ryujinx/Systems/Configuration/ConfigurationState.cs b/src/Ryujinx/Systems/Configuration/ConfigurationState.cs
+index 218890d..0051fef 100644
+--- a/src/Ryujinx/Systems/Configuration/ConfigurationState.cs
++++ b/src/Ryujinx/Systems/Configuration/ConfigurationState.cs
+@@ -195,7 +195,7 @@ namespace Ryujinx.Ava.Systems.Configuration
+             System.SystemTimeOffset.Value = 0;
+             System.UseInputGlobalConfig.Value = false;
+             System.EnableDockedMode.Value = true;
+-            EnableDiscordIntegration.Value = true;
++            EnableDiscordIntegration.Value = false;
+             UpdateCheckerType.Value = UpdaterType.PromptAtStartup;
+             FocusLostActionType.Value = FocusLostType.DoNothing;
+             ShowConfirmExit.Value = true;
+@@ -259,7 +259,7 @@ namespace Ryujinx.Ava.Systems.Configuration
+             UI.IsAscendingOrder.Value = true;
+             UI.StartFullscreen.Value = false;
+             UI.StartNoUI.Value = false;
+-            UI.ShowConsole.Value = true;
++            UI.ShowConsole.Value = false;
+             UI.WindowStartup.WindowSizeWidth.Value = 1280;
+             UI.WindowStartup.WindowSizeHeight.Value = 760;
+             UI.WindowStartup.WindowPositionX.Value = 0;

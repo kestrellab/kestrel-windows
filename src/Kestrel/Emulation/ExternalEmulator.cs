@@ -4,14 +4,15 @@ using Kestrel.Models;
 namespace Kestrel.Emulation;
 
 /// A console played by a whole emulator rather than a libretro core, because none exists for it: Xbox 360 (Xenia
-/// Canary) and PlayStation 3 (RPCS3), each built from source in CI at a pinned revision and shipped in
+/// Canary), PlayStation 3 (RPCS3) and Nintendo Switch (Ryujinx), each built from source in CI at a pinned revision and shipped in
 /// emulators\<name>. Kestrel Lab lists the games, keeps their box art and play time, and starts the emulator full screen
 /// on the game; the emulator's own menus, saves and controller settings do the rest. Each keeps its data (settings,
-/// saves, caches, the PS3 firmware) in Kestrel Lab's data folder, under Emulators\<name>.
+/// saves, caches, firmware and keys) in Kestrel Lab's data folder, under Emulators\<name>.
 public sealed class ExternalEmulator
 {
     public static readonly ExternalEmulator Xenia = new(GameSystem.xbox360, "Xenia", "xenia", "xenia_canary.exe");
     public static readonly ExternalEmulator Rpcs3 = new(GameSystem.ps3, "RPCS3", "rpcs3", "rpcs3.exe");
+    public static readonly ExternalEmulator Ryujinx = new(GameSystem.nintendoSwitch, "Ryujinx", "ryujinx", "Ryujinx.exe");
 
     public GameSystem System { get; }
     public string Name { get; }
@@ -30,6 +31,7 @@ public sealed class ExternalEmulator
     {
         GameSystem.xbox360 => Xenia,
         GameSystem.ps3 => Rpcs3,
+        GameSystem.nintendoSwitch => Ryujinx,
         _ => null,
     };
 
@@ -40,12 +42,24 @@ public sealed class ExternalEmulator
     /// Where RPCS3 keeps the firmware it installed (dev_flash), so Kestrel Lab can tell whether there is one.
     public static bool Ps3FirmwareInstalled => File.Exists(Path.Combine(AppPaths.Root, "Emulators", Rpcs3.Name, "dev_flash", "vsh", "module", "vsh.self"));
 
-    /// Why a game can't start yet, in words for the player; null when it can.
-    public string? NotReady() => !Available
+    /// Ryujinx's own folders in Kestrel Lab's data folder (its -r root), without creating them.
+    private static string RyujinxRoot => Path.Combine(AppPaths.Root, "Emulators", "Ryujinx");
+    /// The player's Switch keys, where Ryujinx reads them.
+    public static string SwitchKeysFile => Path.Combine(RyujinxRoot, "system", "prod.keys");
+    public static string SwitchTitleKeysFile => Path.Combine(RyujinxRoot, "system", "title.keys");
+    private static string SwitchFirmwareFolder => Path.Combine(RyujinxRoot, "bis", "system", "Contents", "registered");
+    /// Whether Ryujinx has firmware installed (it keeps one folder per .nca there).
+    public static bool SwitchFirmwareInstalled => Directory.Exists(SwitchFirmwareFolder) && Directory.EnumerateFileSystemEntries(SwitchFirmwareFolder).Any();
+
+    /// Why a game can't start yet, in words for the player; null when it can. (Game is null: why none can.)
+    public string? NotReady(Game? game = null) => !Available
         ? $"{System.Name()} games need {Name}, which is in the full Kestrel Lab download (the emulators folder next to KestrelLab.exe)."
         : System == GameSystem.ps3 && !Ps3FirmwareInstalled
             ? "PS3 games need the PS3 system software from your own console's update file (PS3UPDAT.PUP). Add it in Settings › System files › PlayStation 3."
-            : null;
+            // Homebrew (.nro) runs without keys, as on the iPhone.
+            : System == GameSystem.nintendoSwitch && !File.Exists(SwitchKeysFile) && !(game?.Path.EndsWith(".nro", StringComparison.OrdinalIgnoreCase) ?? false)
+                ? "Switch games need the keys from your own Switch (prod.keys). Add them in Settings › System files › Nintendo Switch."
+                : null;
 
     /// Starts the game full screen. The emulator gets no network services from Kestrel Lab (Xenia's Discord
     /// presence is off; RPCS3 is built without it).
@@ -57,6 +71,14 @@ public sealed class ExternalEmulator
             info.ArgumentList.Add($"--storage_root={DataFolder}");
             info.ArgumentList.Add("--discord=false");
             info.ArgumentList.Add("--fullscreen=true");
+            info.ArgumentList.Add(game.Path);
+        }
+        else if (System == GameSystem.nintendoSwitch)
+        {
+            OfferSwitchUpdate(game);
+            info.ArgumentList.Add("-r");
+            info.ArgumentList.Add(DataFolder);
+            info.ArgumentList.Add("--fullscreen");
             info.ArgumentList.Add(game.Path);
         }
         else
@@ -95,6 +117,61 @@ public sealed class ExternalEmulator
         if (!process.WaitForExit(TimeSpan.FromMinutes(10))) { try { process.Kill(); } catch (Exception) { } }
         Log.Write($"RPCS3 firmware install: exit {(process.HasExited ? process.ExitCode : -1)}");
         if (!Ps3FirmwareInstalled) throw new InvalidDataException("RPCS3 couldn't install that file. Add PS3UPDAT.PUP, the PS3 system update file from your own console.");
+    }
+
+    /// Hands Ryujinx the newest update file found beside the game (games\<title id>\updates.json, as its own Manage
+    /// Updates writes it), unless the player already chose one there.
+    private void OfferSwitchUpdate(Game game)
+    {
+        try
+        {
+            var updates = SwitchContent.UpdatesFor(game.Path);
+            if (updates.Count == 0 || SwitchContent.TitleId(game.Path) is not ulong id) return;
+            var file = Path.Combine(DataFolder, "games", id.ToString("x16"), "updates.json");
+            if (File.Exists(file))
+            {
+                using var existing = global::System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+                if (existing.RootElement.TryGetProperty("selected", out var chosen) && chosen.GetString() is { Length: > 0 } path && File.Exists(path)) return;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            var json = global::System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["selected"] = updates[0], ["paths"] = updates });
+            File.WriteAllText(file, json);
+            Log.Write($"Ryujinx update for {game.Title}: {Path.GetFileName(updates[0])}");
+        }
+        catch (Exception error) { Log.Write("Switch update: " + error.Message); }
+    }
+
+    /// Installs the player's Switch firmware (a ZIP or folder of its .nca files, or a game card's update) with
+    /// Ryujinx's own installer, without its window: the patched build's --kestrel-install-firmware, which checks it
+    /// with the keys first. Blocks until done, so call it off the window's thread.
+    public static void InstallSwitchFirmware(string source)
+    {
+        if (!Ryujinx.Available) throw new InvalidOperationException(Ryujinx.NotReady());
+        if (!File.Exists(SwitchKeysFile)) throw new InvalidDataException("Add your prod.keys first. Ryujinx needs them to read the firmware.");
+        var info = new ProcessStartInfo(Ryujinx.ExePath)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true,
+            WorkingDirectory = Path.GetDirectoryName(Ryujinx.ExePath)!,
+        };
+        info.ArgumentList.Add("--kestrel-install-firmware");
+        info.ArgumentList.Add(source);
+        info.ArgumentList.Add("-r");
+        info.ArgumentList.Add(Ryujinx.DataFolder);
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Ryujinx didn't start.");
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(TimeSpan.FromMinutes(10))) { try { process.Kill(); } catch (Exception) { } }
+        var code = process.HasExited ? process.ExitCode : -1;
+        Log.Write($"Ryujinx firmware install: exit {code} {output.Result.Trim()} {error.Result.Trim()}");
+        if (code == 0 && SwitchFirmwareInstalled) return;
+        throw new InvalidDataException(code == 2
+            ? "That isn't Switch firmware these keys can read. Add a ZIP or folder of your Switch's firmware (.nca files), dumped with the prod.keys you added."
+            : "Ryujinx couldn't install that firmware" + (error.Result.Trim() is { Length: > 0 } why ? ": " + why : "."));
+    }
+
+    public static void RemoveSwitchFirmware()
+    {
+        try { Directory.Delete(SwitchFirmwareFolder, recursive: true); } catch (IOException) { }
     }
 
     /// Asks the emulator to close (as its window's close button does), then ends it if it hasn't after a few seconds.

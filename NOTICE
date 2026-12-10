@@ -64,6 +64,10 @@ RPCS3                PlayStation 3 (a separate        GPL-2.0          github.co
                      program in emulators\rpcs3)                       at 33afa21ffc9df88724b54fe610661dff569353ef
                      with Qt 6 (LGPL-3.0), FFmpeg (LGPL-2.1+) and LLVM (Apache-2.0 with LLVM
                      exception), built by the MSYS2 project from their sources (packages.msys2.org)
+Ryujinx              Nintendo Switch (a separate      MIT              git.ryujinx.app/ryubing/ryujinx
+                     program in emulators\ryujinx)                     at c2c26dee1a1af592e254baecc0bb7322b2f31ca8
+                     with emulators/patches/ryujinx-*.patch; its .NET libraries (LibHac, SDL 3, OpenAL Soft,
+                     FFmpeg, Silk.NET, Avalonia) come from NuGet under their own licenses, listed in its folder
 SDL 2                Controllers and sound            zlib             libsdl.org (via the Ultz.Native.SDL package)
 SharpCompress        Reading .7z archives             MIT              github.com/adamhathcock/sharpcompress
 Avalonia UI          The app's interface              MIT              github.com/AvaloniaUI/Avalonia
@@ -72,8 +76,8 @@ SkiaSharp / Skia     Drawing (through Avalonia)       MIT / BSD-3      github.co
 HarfBuzzSharp        Text shaping (through Avalonia)  MIT              github.com/mono/SkiaSharp
 
 Each core's own license file and source link are in the cores folder beside it (*.LICENSE.txt, *.SOURCE.txt). A
-core is a separate library the app loads; only the cores a build ships are in its cores folder. The Xbox 360 and
-PS3 emulators are separate programs Kestrel Lab starts; their licenses and source links are in their folders.
+core is a separate library the app loads; only the cores a build ships are in its cores folder. The Xbox 360,
+PS3 and Switch emulators are separate programs Kestrel Lab starts; their licenses and source links are in their folders.
 
 Online lookups, which send only a game's name and can be turned off: box art from the libretro-thumbnails
 collection and cheats from the libretro-database collection, both on GitHub.

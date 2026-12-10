@@ -89,7 +89,7 @@ public sealed class AppModel
     {
         var games = new FilePickerFileType("Games, BIOS and manuals")
         {
-            Patterns = RomIdentifier.KnownExtensions.Concat(Manuals.Extensions).Concat(new[] { "bin", "rom", "bios", "txt", "dat", "pup" }).Distinct().Select(ext => "*." + ext).ToList(),
+            Patterns = RomIdentifier.KnownExtensions.Concat(Manuals.Extensions).Concat(new[] { "bin", "rom", "bios", "txt", "dat", "pup", "keys" }).Distinct().Select(ext => "*." + ext).ToList(),
         };
         var files = await Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
@@ -363,11 +363,11 @@ public sealed class AppModel
         Window.Hide();
     }
 
-    /// Xbox 360 and PS3: the emulator runs full screen in its own window while the library steps aside. Holding
+    /// Xbox 360, PS3 and Switch: the emulator runs full screen in its own window while the library steps aside. Holding
     /// Start and Back (Select) for 1.5 s, or closing the emulator's window, comes back.
     private void PlayExternal(Game game, ExternalEmulator emulator)
     {
-        if (emulator.NotReady() is string reason)
+        if (emulator.NotReady(game) is string reason)
         {
             Window.ShowToast(reason);
             return;

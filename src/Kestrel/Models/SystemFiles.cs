@@ -1,7 +1,7 @@
 namespace Kestrel.Models;
 
 /// Files a core can use that Kestrel Lab can't ship: BIOS and firmware dumped from the player's own consoles
-/// (the iPhone's SystemFile, for the cores this build has). Every console here runs games without them.
+/// (the iPhone's SystemFile, for the cores and emulators this build has).
 public sealed record SystemFile(string Id, GameSystem System, string Title, string Detail, bool Required = false)
 {
     public static readonly SystemFile DsBios = new("dsBIOS", GameSystem.nds, "BIOS and firmware",
@@ -32,7 +32,14 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     public static readonly SystemFile Ps3Firmware = new("ps3Firmware", GameSystem.ps3, "System software (PS3UPDAT.PUP)",
         "Needed for every PS3 game: the update file from your own console (or Sony's PS3 system update you downloaded yourself). Kestrel Lab installs it into RPCS3 once.", Required: true);
 
-    public static readonly SystemFile[] All = { Ps2Bios, Ps3Firmware, N3dsKeys, N3dsSeeds, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios };
+    public static readonly SystemFile SwitchKeys = new("switchKeys", GameSystem.nintendoSwitch, "Keys (prod.keys)",
+        "Needed for Switch games (NSP and XCI), dumped from your own Switch. Homebrew NRO files run without it.", Required: true);
+    public static readonly SystemFile SwitchTitleKeys = new("switchTitleKeys", GameSystem.nintendoSwitch, "Title keys (title.keys)",
+        "Only for games whose ticket isn't inside the NSP.");
+    public static readonly SystemFile SwitchFirmware = new("switchFirmware", GameSystem.nintendoSwitch, "Firmware",
+        "Recommended: system fonts and applets some games need. A ZIP or folder of your Switch's firmware (.nca files); Kestrel Lab installs it into Ryujinx once.");
+
+    public static readonly SystemFile[] All = { Ps2Bios, Ps3Firmware, SwitchKeys, SwitchTitleKeys, SwitchFirmware, N3dsKeys, N3dsSeeds, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios };
 
     /// Consoles that need nothing, with the sentence that says so (shown so nobody goes looking for files).
     public static readonly (GameSystem system, string note)[] NothingNeeded =
@@ -79,6 +86,9 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 "n3dsKeys" => File.Exists(Emulation.N3dsDecryption.KeysFile) ? new[] { "aes_keys.txt" } : Enumerable.Empty<string>(),
                 "n3dsSeeds" => File.Exists(Emulation.N3dsDecryption.SeedsFile) ? new[] { SeedCount() } : Enumerable.Empty<string>(),
                 "ps3Firmware" => Emulation.ExternalEmulator.Ps3FirmwareInstalled ? new[] { "Installed" } : Enumerable.Empty<string>(),
+                "switchKeys" => File.Exists(Emulation.ExternalEmulator.SwitchKeysFile) ? new[] { "prod.keys" } : Enumerable.Empty<string>(),
+                "switchTitleKeys" => File.Exists(Emulation.ExternalEmulator.SwitchTitleKeysFile) ? new[] { "title.keys" } : Enumerable.Empty<string>(),
+                "switchFirmware" => Emulation.ExternalEmulator.SwitchFirmwareInstalled ? new[] { "Installed" } : Enumerable.Empty<string>(),
                 "ps2BIOS" => In(Ps2Folder, n => n.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)),
                 "dsBIOS" => In(Root, n => n is "bios7.bin" or "bios9.bin" or "firmware.bin"),
                 "ps1BIOS" => In(Root, n => Ps1Names.Contains(n.ToLowerInvariant())),
@@ -96,8 +106,8 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     /// the file isn't the right kind.
     public string Install(string path)
     {
-        var size = new FileInfo(path).Length;
-        var name = Path.GetFileName(path);
+        var size = File.Exists(path) ? new FileInfo(path).Length : 0; // the Switch firmware can be a folder
+        var name = Path.GetFileName(path.TrimEnd('\\', '/'));
         var lower = name.ToLowerInvariant();
         switch (Id)
         {
@@ -114,6 +124,30 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             case "ps3Firmware":
                 if (!lower.EndsWith(".pup") || size < 100L << 20) throw new InvalidDataException($"{name} isn't the PS3 system software. Add PS3UPDAT.PUP (about 200 MB).");
                 Emulation.ExternalEmulator.InstallPs3Firmware(path);
+                return "Installed";
+            case "switchKeys":
+            {
+                // A text file of "name = hex" lines with header_key among them (the iPhone's check).
+                var text = size < 1 << 20 ? File.ReadAllText(path) : "";
+                if (!KeyLines(text).Any(k => k.name == "header_key" && k.value.Length == 64))
+                    throw new InvalidDataException($"{name} isn't a prod.keys file. It's a text file with a header_key line, dumped from your Switch.");
+                Directory.CreateDirectory(Path.GetDirectoryName(Emulation.ExternalEmulator.SwitchKeysFile)!);
+                AtomicFile.Write(Emulation.ExternalEmulator.SwitchKeysFile, global::System.Text.Encoding.UTF8.GetBytes(text));
+                return "prod.keys";
+            }
+            case "switchTitleKeys":
+            {
+                var text = size < 4 << 20 ? File.ReadAllText(path) : "";
+                if (!KeyLines(text).Any(k => k.name.Length == 32 && k.value.Length == 32))
+                    throw new InvalidDataException($"{name} isn't a title.keys file. Each line is a 32-character rights ID, =, and a 32-character key.");
+                Directory.CreateDirectory(Path.GetDirectoryName(Emulation.ExternalEmulator.SwitchTitleKeysFile)!);
+                AtomicFile.Write(Emulation.ExternalEmulator.SwitchTitleKeysFile, global::System.Text.Encoding.UTF8.GetBytes(text));
+                return "title.keys";
+            }
+            case "switchFirmware":
+                if (!Directory.Exists(path) && !lower.EndsWith(".zip") && !lower.EndsWith(".xci"))
+                    throw new InvalidDataException($"{name} isn't Switch firmware. Add a ZIP or folder of your Switch's firmware (.nca files).");
+                Emulation.ExternalEmulator.InstallSwitchFirmware(path);
                 return "Installed";
             case "n3dsSeeds":
             {
@@ -174,6 +208,9 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             try { Directory.Delete(Path.Combine(Emulation.ExternalEmulator.Rpcs3.DataFolder, "dev_flash"), recursive: true); } catch (IOException) { }
             return;
         }
+        if (Id == "switchFirmware") { Emulation.ExternalEmulator.RemoveSwitchFirmware(); return; }
+        if (Id == "switchKeys") { try { File.Delete(Emulation.ExternalEmulator.SwitchKeysFile); } catch (IOException) { } return; }
+        if (Id == "switchTitleKeys") { try { File.Delete(Emulation.ExternalEmulator.SwitchTitleKeysFile); } catch (IOException) { } return; }
         if (Id == "n3dsKeys") { try { File.Delete(Emulation.N3dsDecryption.KeysFile); } catch (IOException) { } return; }
         if (Id == "n3dsSeeds") { try { File.Delete(Emulation.N3dsDecryption.SeedsFile); } catch (IOException) { } return; }
         var folder = Id switch { "dcBIOS" => DreamcastFolder, "ps2BIOS" => Ps2Folder, _ => Root };
@@ -188,6 +225,12 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     /// A Saturn BIOS dump's usual names ("sega_101", "mpr-17933", "Sega Saturn BIOS v1.01 (JAP)").
     public static bool IsSaturnName(string lower) => lower.StartsWith("sega_10", StringComparison.Ordinal) || lower.StartsWith("mpr-1793", StringComparison.Ordinal)
         || lower.Contains("saturn") && lower.Contains("bios");
+
+    /// A keys file's "name = value" lines (value hexadecimal), for checking prod.keys and title.keys.
+    private static IEnumerable<(string name, string value)> KeyLines(string text) =>
+        text.Split('\n').Select(line => line.Split('=', 2)).Where(parts => parts.Length == 2)
+            .Select(parts => (name: parts[0].Trim().ToLowerInvariant(), value: parts[1].Trim()))
+            .Where(k => k.value.Length > 0 && k.value.All(Uri.IsHexDigit));
 
     /// "12 seeds", from seeddb.bin's count.
     private static string SeedCount()
@@ -224,6 +267,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             if (ext == ".img" && lower == "lynxboot") return size == 512 ? LynxBios : null;
             if (ext == ".txt" && lower == "aes_keys" && size < 1 << 20) return N3dsKeys;
             if (ext == ".pup" && size > 100L << 20) return Ps3Firmware;
+            if (ext == ".keys" && size < 4 << 20) return lower == "title" ? SwitchTitleKeys : lower is "prod" or "keys" ? SwitchKeys : null;
             if (lower == "seeddb" && ext == ".bin" || Emulation.N3dsDecryption.SingleSeedTitleId(path) != null) return N3dsSeeds;
             if (ext == ".pce" && IsPceCardName(lower)) return size is 256 * 1024 or 256 * 1024 + 512 ? PceSystemCard : null;
             if (ext is ".bin" && size == 512 * 1024 && IsSaturnName(lower)) return SaturnBios;

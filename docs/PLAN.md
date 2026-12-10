@@ -92,10 +92,16 @@ Host work this needs:
 
 ## Milestone 4: the Switch core
 
-- A Ryujinx-family core with JIT on Windows (the iPhone app uses MeloNX; Ryujinx's own desktop app is Avalonia, so it
-  integrates as a library rather than a rewrite). It would run in-process as a second host kind beside libretro.
-- The player's own `prod.keys` and firmware only, added through Settings > System files, never downloaded or
-  bundled. No online services, no connection to Nintendo servers.
+- Started 2026-12-10 as a separate program, like Xbox 360 and PS3: Ryujinx (MIT, the Ryubing project at
+  git.ryujinx.app, the family the iPhone's MeloNX comes from), built from source in CI (emulators/build-ryujinx.ps1)
+  with the updater compiled out and emulators/patches/ryujinx-*.patch (a windowless firmware install, Discord and
+  the log console off by default, no controller-database download). Kestrel Lab starts it full screen with its data
+  under Emulators\Ryujinx; update files beside a game ([0100…800] in the name) are handed to it in updates.json.
+- The player's own `prod.keys`, `title.keys` and firmware only, added through Settings > System files, never
+  downloaded or bundled. No online services: Ryujinx's guest internet access is off by default and it blocks
+  Nintendo's hosts itself; Kestrel Lab turns nothing on.
+- Later: in-process as a second host kind beside libretro (pause card, Kestrel Lab's controller settings), since
+  Ryujinx's desktop app is Avalonia too. DLC hand-off (dlc.json needs the NCAs inside each file).
 - Shared pieces with the iPhone app (the Kestrel interpreter lab, patches) stay per-core so they don't slow others.
 
 ## Milestone 5: RetroAchievements

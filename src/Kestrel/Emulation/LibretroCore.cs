@@ -350,9 +350,17 @@ public sealed unsafe class LibretroCore : IDisposable
             // The context is ready once the game is loaded; the core sets up its GL objects in context_reset.
             _gl.EnsureFramebuffer((int)Math.Max(av.Geometry.MaxWidth, av.Geometry.BaseWidth), (int)Math.Max(av.Geometry.MaxHeight, av.Geometry.BaseHeight));
             Trace?.Invoke("context_reset");
+            LastMessage = null;
             if (_contextReset != null) _contextReset();
+            ContextResetMessage = LastMessage;
         }
     }
+
+    /// The core's last on-screen message (RETRO_ENVIRONMENT_SET_MESSAGE), if any.
+    public string? LastMessage { get; private set; }
+    /// The message the core sent while setting up its graphics, after the game was loaded: Azahar opens the game
+    /// there and reports a failure only this way.
+    public string? ContextResetMessage { get; private set; }
 
     /// Whether the core draws with the GPU (it then needs this thread for the whole session).
     public bool UsesGpu => _gl != null;
@@ -604,6 +612,12 @@ public sealed unsafe class LibretroCore : IDisposable
             case EnvSetContentInfoOverride:
                 return true;
             case EnvSetMessage:
+                // struct retro_message { const char *msg; unsigned frames; }: kept and logged.
+                if (data != null && *(nint*)data != 0)
+                {
+                    LastMessage = Marshal.PtrToStringUTF8(*(nint*)data);
+                    Models.Log.Write("core message: " + LastMessage);
+                }
                 return true;
             case EnvShutdown:
                 return true;

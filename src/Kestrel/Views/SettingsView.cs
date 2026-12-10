@@ -220,7 +220,7 @@ public sealed class SettingsView : IPage
     /// The iPhone's System files page: what each console can use, whether it's added, and Add / Replace / Remove.
     private void BuildSystemFiles(StackPanel form)
     {
-        form.Children.Add(KTheme.Body("Kestrel Lab never includes or downloads these files. Dump them from consoles you own, then add them here. PlayStation 3, Saturn and PC Engine CD games need theirs; everything else runs without.", 13, opacity: 0.65)
+        form.Children.Add(KTheme.Body("Kestrel Lab never includes or downloads these files. Dump them from consoles you own, then add them here. PlayStation 3, Switch, Saturn and PC Engine CD games need theirs; everything else runs without.", 13, opacity: 0.65)
             .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(4, 0, 4, 4); }));
         string? previous = null;
         foreach (var file in SystemFile.All)
@@ -229,9 +229,11 @@ public sealed class SettingsView : IPage
             var heading = file.Id == "pceCD" ? "PC Engine CD" : file.System.Name();
             var rows = new List<Control>
             {
-                Row(file.Title, Chevron(installed.Count > 0 ? "Added · " + string.Join(", ", installed) : file.Required ? "Needed" : file.Id == "ps2BIOS" ? "Recommended" : "Optional"), () => _ = AddSystemFile(file), Icons.Key),
+                Row(file.Title, Chevron(installed.Count > 0 ? "Added · " + string.Join(", ", installed) : file.Required ? "Needed" : file.Id is "ps2BIOS" or "switchFirmware" ? "Recommended" : "Optional"), () => _ = AddSystemFile(file), Icons.Key),
                 Row(installed.Count > 0 ? "Replace…" : "Add…", null, () => _ = AddSystemFile(file), Icons.Plus),
             };
+            // Switch firmware is often a folder of .nca files rather than a ZIP.
+            if (file.Id == "switchFirmware") rows.Insert(2, Row("Add a folder…", null, () => _ = AddSystemFile(file, folder: true), Icons.Folder));
             if (installed.Count > 0) rows.Add(Row("Remove", null, () => { file.Remove(); Build(); }, Icons.Close));
             // A console with two kinds of file (3DS keys and seeds) is headed once.
             form.Children.Add(Section(heading == previous ? null : heading, file.Detail, rows.ToArray()));
@@ -243,18 +245,23 @@ public sealed class SettingsView : IPage
         form.Children.Add(Section(null, null, Row("Open the System folder", Chevron(""), () => OpenFolder(AppPaths.SystemFiles), Icons.Folder)));
     }
 
-    private async System.Threading.Tasks.Task AddSystemFile(SystemFile file)
+    private async System.Threading.Tasks.Task AddSystemFile(SystemFile file, bool folder = false)
     {
-        var picked = await _app.Window.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
-        {
-            Title = $"Add the {file.System.Name()} {file.Title}",
-            AllowMultiple = file.Id is "dsBIOS" or "dcBIOS" or "ps2BIOS" or "n3dsSeeds",
-        });
-        var paths = picked.Select(p => p.TryGetLocalPath()).OfType<string>().ToList();
+        var title = $"Add the {file.System.Name()} {file.Title}";
+        var picked = folder
+            ? (await _app.Window.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions { Title = title }))
+                .Select(p => p.TryGetLocalPath())
+            : (await _app.Window.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+            {
+                Title = title,
+                AllowMultiple = file.Id is "dsBIOS" or "dcBIOS" or "ps2BIOS" or "n3dsSeeds",
+            })).Select(p => p.TryGetLocalPath());
+        var paths = picked.OfType<string>().ToList();
         if (paths.Count == 0) return;
         try
         {
             if (file.Id == "ps3Firmware") _app.Window.ShowToast("Installing the PS3 system software…");
+            if (file.Id == "switchFirmware") _app.Window.ShowToast("Installing the Switch firmware…");
             foreach (var path in paths) await System.Threading.Tasks.Task.Run(() => file.Install(path));
             _app.Window.ShowToast($"{file.System.Name()} {file.Title.Split(' ')[0]} added");
         }

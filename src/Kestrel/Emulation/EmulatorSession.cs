@@ -55,7 +55,7 @@ public static class CoreCatalog
     public static string? CorePath(GameSystem system) =>
         CoreName(system) is string name && File.Exists(Path.Combine(AppPaths.Cores, name + ".dll")) ? Path.Combine(AppPaths.Cores, name + ".dll") : null;
 
-    /// Xbox 360 and PS3 are played by whole emulators (ExternalEmulator) when this copy has them.
+    /// Xbox 360, PS3 and Switch are played by whole emulators (ExternalEmulator) when this copy has them.
     public static bool CanPlay(GameSystem system) => CorePath(system) != null || ExternalEmulator.For(system) is { Available: true };
 
     /// Why a console can't be played: its core is missing from this copy's cores folder, or it has none yet.
@@ -163,6 +163,9 @@ public sealed class EmulatorSession : IDisposable
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = pad.Axis;
                 core.Start(game.System == GameSystem.n3ds && N3dsDecryption.Ready(game) is string decrypted ? decrypted : Archives.Playable(game));
+                // Azahar opens the game while setting up its graphics and can only say so in a message.
+                if (game.System == GameSystem.n3ds && core.ContextResetMessage is string failure)
+                    throw new InvalidOperationException(failure.TrimEnd('!', '.') + ".");
                 if (GameCheats.Supports(game.System)) core.InstallCheats(game.System, GameCheats.For(game.Id));
                 session.LoadBattery();
                 if (pad.AudioAvailable) session._audioDevice = Sdl.OpenOutput(OutputRate, 1024);

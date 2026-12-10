@@ -153,11 +153,17 @@ public sealed class OnboardingView : IPage
     /// How many consoles this copy plays (the iPhone says 18; a PC copy has more, and fewer when cores are missing).
     private static int ConsoleCount => Enum.GetValues<GameSystem>().Count(CoreCatalog.CanPlay);
 
-    /// The newest consoles this copy plays, for the welcome sentence.
-    private static string Newest => CoreCatalog.CanPlay(GameSystem.xbox360) && CoreCatalog.CanPlay(GameSystem.ps3) ? "the Xbox 360 and PS3"
-        : CoreCatalog.CanPlay(GameSystem.ps3) ? "the PS3"
-        : CoreCatalog.CanPlay(GameSystem.xbox360) ? "the Xbox 360"
-        : CoreCatalog.CanPlay(GameSystem.ps2) ? "the Wii and PS2" : "the Wii";
+    /// The newest consoles this copy plays, for the welcome sentence ("the Switch, Xbox 360 and PS3").
+    private static string Newest
+    {
+        get
+        {
+            var names = new[] { (GameSystem.nintendoSwitch, "Switch"), (GameSystem.xbox360, "Xbox 360"), (GameSystem.ps3, "PS3") }
+                .Where(n => CoreCatalog.CanPlay(n.Item1)).Select(n => n.Item2).ToList();
+            if (names.Count == 0) return CoreCatalog.CanPlay(GameSystem.ps2) ? "the Wii and PS2" : "the Wii";
+            return "the " + (names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1]);
+        }
+    }
 
     private Control Lead(Page page) => page switch
     {

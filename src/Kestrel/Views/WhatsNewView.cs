@@ -14,8 +14,8 @@ public sealed class WhatsNewView : IPage
 {
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Xbox 360 and PS3",
-            "Xbox 360 games play on Xenia and PS3 games on RPCS3, full screen from your library. Hold Start and Back to come back. PS3 needs your console's PS3UPDAT.PUP (Settings › System files)."),
+        (Icons.Controller, "Switch, Xbox 360 and PS3",
+            "Switch games play on Ryujinx, Xbox 360 games on Xenia and PS3 games on RPCS3, full screen from your library. Hold Start and Back to come back. Switch needs your prod.keys and PS3 your PS3UPDAT.PUP (Settings › System files)."),
         (Icons.Key, "Encrypted 3DS games",
             "Add your 3DS's aes_keys.txt in Settings › System files: encrypted games are decrypted once into a copy in the data folder, and your own file stays as it is."),
         (Icons.Speed, "Faster 3D games",

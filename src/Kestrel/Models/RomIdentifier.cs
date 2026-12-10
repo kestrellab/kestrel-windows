@@ -70,6 +70,8 @@ public static class RomIdentifier
         if (ext == "xex") return !strict || System.IO.Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase) ? GameSystem.xbox360 : null;
         if (ext.Length == 0) return ConsoleFolders.IsXboxPackage(path) ? GameSystem.xbox360 : null;
         if (strict && Ambiguous.Contains(ext)) return null;
+        // Switch updates and DLC go with their game rather than being listed (SwitchContent).
+        if (ext == "nsp" && SwitchContent.IsAddOn(path)) return null;
         switch (ext)
         {
             case "md": return IsMegaDriveImage(path) ? GameSystem.genesis : null;

@@ -118,6 +118,32 @@ jobs:
           path: build/emulators/xenia/
           if-no-files-found: error
 
+  emu-ryujinx:
+    name: emulator ryujinx (Nintendo Switch)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built emulator
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/emulators/ryujinx
+          key: emu-ryujinx-${{ hashFiles('emulators/build-ryujinx.ps1', 'emulators/patches/ryujinx-*.patch') }}
+      - uses: actions/setup-dotnet@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build Ryujinx from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./emulators/build-ryujinx.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu-ryujinx
+          path: build/emulators/ryujinx/
+          if-no-files-found: error
+
   emu-rpcs3:
     name: emulator rpcs3 (PlayStation 3)
     runs-on: windows-latest
@@ -220,7 +246,7 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, app]
+    needs: [cores, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, app]
     # A large core that doesn't build yet doesn't hold back the rest.
     if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest
