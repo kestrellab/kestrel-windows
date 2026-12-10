@@ -122,6 +122,17 @@ public sealed class AppSettings
     public bool KeepAwake { get; set; } = true;
     /// Look up box art by name in the libretro-thumbnails database (iOS does this on import).
     public bool FetchCovers { get; set; } = true;
+    /// Seconds between automatic saves while playing; 0 is off (iOS RewindTimelineView.intervals).
+    public int AutoSaveSeconds { get; set; } = 60;
+    public static readonly int[] AutoSaveChoices = { 0, 10, 30, 60, 120 };
+
+    public static string AutoSaveLabel(int seconds) => seconds switch
+    {
+        0 => "Off",
+        < 60 => $"Every {seconds} s",
+        60 => "Every minute",
+        _ => $"Every {seconds / 60} min",
+    };
     public List<string> LibraryFolders { get; set; } = new();
     /// Set once the library has been tidied of files the first drive scan wrongly took for games.
     public bool DriveScanTidied { get; set; }

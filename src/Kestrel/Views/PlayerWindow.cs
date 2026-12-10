@@ -30,7 +30,7 @@ public sealed class PlayerWindow : Window
     /// The save picker (iOS "Saves"): the newest states, three across.
     private List<SaveSlot>? _picking;
     private int _pickIndex;
-    private const int PickColumns = 3, PickLimit = 12;
+    private const int PickColumns = 4, PickLimit = 16;
 
     private readonly AppModel _app;
     private readonly EmulatorSession _session;
@@ -106,6 +106,10 @@ public sealed class PlayerWindow : Window
         _app.Pad.GameHasInput = true;
         _app.Pad.Push("player", HandlePaused, capturesMenu: true);
         if (_app.Settings.KeepAwake) KeepAwake.Set(true);
+        var autoSaves = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        autoSaves.Tick += (_, _) => AutoSaveTick();
+        autoSaves.Start();
+        Closing += (_, _) => autoSaves.Stop();
         // Consoles with a touch screen or pointer keep the mouse visible: it is the stylus or the Wii Remote.
         var usesPointer = _session.Game.System is GameSystem.nds or GameSystem.n3ds or GameSystem.wii or GameSystem.wiiu;
         Cursor = usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
@@ -171,6 +175,28 @@ public sealed class PlayerWindow : Window
             ShowToast("Screenshot saved to Pictures\\Kestrel Lab");
         }
         catch (Exception error) { ShowToast("Couldn't save the screenshot"); Log.Write("screenshot: " + error.Message); }
+    }
+
+    private int _playedSeconds;
+    private bool _autoSaving;
+
+    /// Counts seconds of play (not paused, not rewinding) and saves by itself at the chosen interval.
+    private async void AutoSaveTick()
+    {
+        var interval = _app.Settings.AutoSaveSeconds;
+        if (interval <= 0 || _paused || _session.Fault != null || _autoSaving) return;
+        if (++_playedSeconds < interval) return;
+        _playedSeconds = 0;
+        _autoSaving = true;
+        try
+        {
+            var state = await _session.SaveStateAsync();
+            var picture = Thumbnail();
+            var id = _session.Game.Id;
+            if (state != null) await Task.Run(() => SaveStateStore.Write(state, picture, id, "auto"));
+        }
+        catch (Exception error) { Log.Write("automatic save: " + error.Message); }
+        finally { _autoSaving = false; }
     }
 
     private byte[]? Thumbnail()
@@ -335,10 +361,10 @@ public sealed class PlayerWindow : Window
                 catch (Exception) { }
                 var shot = new Border
                 {
-                    Height = 80, CornerRadius = new CornerRadius(7), ClipToBounds = true, Background = KTheme.Black(0.5),
+                    Height = 64, CornerRadius = new CornerRadius(7), ClipToBounds = true, Background = KTheme.Black(0.5),
                     Child = picture != null ? new Image { Source = picture, Stretch = Stretch.UniformToFill } : null,
                 };
-                var when = KTheme.Body(Ago(slot.Date), 11, FontWeight.SemiBold, 0.75).With(t => t.HorizontalAlignment = HorizontalAlignment.Center);
+                var when = KTheme.Body((slot.Kind == "auto" ? "Auto · " : "") + Ago(slot.Date), 11, FontWeight.SemiBold, 0.75).With(t => t.HorizontalAlignment = HorizontalAlignment.Center);
                 var tile = new Border
                 {
                     Child = UI.VStack(4, shot, when), Padding = new Thickness(5), Margin = new Thickness(3),
@@ -349,7 +375,7 @@ public sealed class PlayerWindow : Window
                 tile.Tap(() => { _pickIndex = index; LoadPicked(); });
                 grid.Children.Add(tile);
             }
-            var heading = KTheme.Display("Load a save", 17, FontWeight.SemiBold);
+            var heading = KTheme.Display("Load a save or an automatic save", 17, FontWeight.SemiBold);
             var help = KTheme.Body("Enter or A loads · Delete removes · Esc or B goes back", 11.5, opacity: 0.5);
             actions = UI.VStack(8, heading, grid, help);
         }
@@ -698,7 +724,7 @@ public sealed class PlayerWindow : Window
 
     private void OpenPicker()
     {
-        _picking = SaveStateStore.Slots(_session.Game.Id).Take(PickLimit).ToList();
+        _picking = SaveStateStore.Timeline(_session.Game.Id).Take(PickLimit).ToList();
         if (_picking.Count == 0) { _picking = null; return; }
         _pickIndex = 0;
         BuildPauseCard();

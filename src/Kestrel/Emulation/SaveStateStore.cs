@@ -11,7 +11,8 @@ public sealed record SaveSlot(Guid GameId, string Kind, int Index, DateTime Date
 }
 
 /// Save states on disk, under States\<game id>\, named as on iOS: manual-<n>.state and manual-<n>.png.
-/// Each manual save is its own slot; Load state loads the newest.
+/// Each manual save is its own slot; automatic saves (auto-<n>) are taken while playing, the newest 40 kept (iOS
+/// RewindTimelineView.autoLimit). Load state loads the newest manual save; the picker shows both.
 public static class SaveStateStore
 {
     public static string Directory(Guid gameId) =>
@@ -35,11 +36,19 @@ public static class SaveStateStore
         return result.OrderByDescending(slot => slot.Date).ToList();
     }
 
-    public static SaveSlot? Write(byte[] state, byte[]? thumbnailPng, Guid gameId)
+    public const int AutoLimit = 40;
+
+    /// Manual and automatic saves together, newest first (the rewind timeline).
+    public static List<SaveSlot> Timeline(Guid gameId) =>
+        Slots(gameId).Concat(Slots(gameId, "auto")).OrderByDescending(slot => slot.Date).ToList();
+
+    public static SaveSlot? Write(byte[] state, byte[]? thumbnailPng, Guid gameId, string kind = "manual")
     {
         if (state.Length == 0) return null;
-        var next = (Slots(gameId).Select(slot => slot.Index).DefaultIfEmpty(0).Max()) + 1;
-        var slot = new SaveSlot(gameId, "manual", next, DateTime.UtcNow);
+        var existing = Slots(gameId, kind);
+        var next = (existing.Select(slot => slot.Index).DefaultIfEmpty(0).Max()) + 1;
+        var slot = new SaveSlot(gameId, kind, next, DateTime.UtcNow);
+        if (kind == "auto") foreach (var old in existing.Skip(AutoLimit - 1)) Delete(old);
         AtomicFile.Write(slot.StatePath, state);
         if (thumbnailPng != null) AtomicFile.Write(slot.ThumbnailPath, thumbnailPng);
         return slot;

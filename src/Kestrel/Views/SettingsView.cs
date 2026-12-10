@@ -112,6 +112,17 @@ public sealed class SettingsView : IPage
             Row("Find box art online", covers, () => covers.IsChecked = !(covers.IsChecked == true)),
             Row("Open the Covers folder", KTheme.Icon(Icons.Folder, 14), () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(CoverArt.Folder) { UseShellExecute = true }))));
 
+        var autoLabel = Chevron(AppSettings.AutoSaveLabel(settings.AutoSaveSeconds));
+        form.Children.Add(Section("Saves",
+            "While you play, the game is saved by itself; the newest 40 are kept for each game, beside your own saves in Load state.",
+            Row("Automatic saves", autoLabel, () =>
+            {
+                var choices = AppSettings.AutoSaveChoices;
+                settings.AutoSaveSeconds = choices[(Array.IndexOf(choices, settings.AutoSaveSeconds) + 1) % choices.Length];
+                settings.Save();
+                Build();
+            }, Icons.Clock)));
+
         var folderRows = new List<Control>();
         foreach (var folder in settings.LibraryFolders.ToList())
         {
