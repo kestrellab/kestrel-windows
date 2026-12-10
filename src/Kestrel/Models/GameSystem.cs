@@ -162,7 +162,7 @@ public static class GameSystems
     public static IBrush Gradient(this GameSystem system)
     {
         var (top, bottom) = system.Colors();
-        return Design.Theme.Linear(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 1, RelativeUnit.Relative), (top, 0), (bottom, 1));
+        return Design.KTheme.Linear(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 1, RelativeUnit.Relative), (top, 0), (bottom, 1));
     }
 
     /// SwiftUI's Color(hue:saturation:brightness:).
