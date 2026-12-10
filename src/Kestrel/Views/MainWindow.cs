@@ -91,6 +91,7 @@ public sealed class MainWindow : Window
             if (Program.PlayOnStart is string file && RomIdentifier.Classify(file) is GameSystem system)
                 await Model.PlayAsync(new Game { Title = Game.CleanTitle(file), System = system, Path = file });
             await Model.RescanAsync();
+            Model.TidyDriveScanOnce();
         };
         Closing += (_, _) => Model.Library.Save();
     }

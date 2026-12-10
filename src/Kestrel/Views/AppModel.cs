@@ -161,6 +161,26 @@ public sealed class AppModel
     public void StopDriveScan() => _driveScan?.Cancel();
 
     /// Rescans every library folder (at launch and from Settings).
+    /// The first drive scan believed file extensions alone and took cache files for games; take those out once.
+    public async void TidyDriveScanOnce()
+    {
+        if (Settings.DriveScanTidied) return;
+        var folders = Settings.LibraryFolders.ToList();
+        // Reading headers of many files: off the UI thread, then remove on it.
+        var wrong = await Task.Run(() => Library.Games.ToList().Where(game => File.Exists(game.Path)
+            && !folders.Any(f => game.Path.StartsWith(f.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+            && LibraryStore.DriveScanWouldSkip(game.Path)).ToList());
+        foreach (var game in wrong) Library.Games.Remove(game);
+        if (wrong.Count > 0)
+        {
+            Library.NotifyChanged();
+            Library.Save();
+            Window.ShowToast(wrong.Count == 1 ? "Removed 1 file that wasn't a game" : $"Removed {wrong.Count} files that weren't games");
+        }
+        Settings.DriveScanTidied = true;
+        Settings.Save();
+    }
+
     /// `report`: say what was found (from Settings); at launch it looks quietly.
     public async Task RescanAsync(bool report = false)
     {

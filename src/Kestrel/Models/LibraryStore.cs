@@ -119,6 +119,8 @@ public sealed class AppSettings
     public double GameLevel { get; set; } = 1;
     public bool KeepAwake { get; set; } = true;
     public List<string> LibraryFolders { get; set; } = new();
+    /// Set once the library has been tidied of files the first drive scan wrongly took for games.
+    public bool DriveScanTidied { get; set; }
     /// A folder the player chose (OneDrive, Dropbox, Google Drive...). Null means iCloud Drive, found automatically.
     public string? SyncFolder { get; set; }
 
@@ -127,8 +129,8 @@ public sealed class AppSettings
 
     public static string LayoutLabel(LayoutMode mode) => mode switch
     {
-        LayoutMode.grid => "Grid",
-        LayoutMode.touch => "Touch",
+        LayoutMode.grid => "Controller",
+        LayoutMode.touch => "Default",
         _ => "Automatic",
     };
 
@@ -244,7 +246,30 @@ public sealed class LibraryStore
         "Windows", "Program Files", "Program Files (x86)", "ProgramData", "AppData", "$Recycle.Bin", "System Volume Information",
         "$WINDOWS.~BT", "$Windows.~WS", "$WinREAgent", "Recovery", "MSOCache", "PerfLogs", "WindowsApps", "WpSystem", "Config.Msi",
         "node_modules", ".git", ".svn", "__pycache__", "Microsoft", "Temp", "steamapps", "XboxGames", "Epic Games",
+        "BurstCache", "Cache", "Caches", "obj", "ShaderCache", "Unity", "Unreal Projects",
     };
+
+    /// A folder a whole-drive scan stays out of: system and program folders, caches, folders whose names start with a
+    /// dot, and source-code checkouts (their test programs are not a game collection).
+    private static bool SkipsFolder(string folder)
+    {
+        var name = Path.GetFileName(folder);
+        if (name.StartsWith('.') || SkippedFolders.Contains(name)) return true;
+        if (folder.StartsWith(AppPaths.Root, StringComparison.OrdinalIgnoreCase)) return true;
+        var git = Path.Combine(folder, ".git");
+        return Directory.Exists(git) || File.Exists(git);
+    }
+
+    /// Whether a whole-drive scan would leave this file out. Used once to tidy libraries filled by the first drive
+    /// scan, which believed file extensions alone.
+    public static bool DriveScanWouldSkip(string file)
+    {
+        if (RomIdentifier.Classify(file, strict: true) == null) return true;
+        for (var folder = Path.GetDirectoryName(file); !string.IsNullOrEmpty(folder) && Path.GetDirectoryName(folder) != null;
+             folder = Path.GetDirectoryName(folder))
+            if (SkipsFolder(folder)) return true;
+        return false;
+    }
 
     /// `progress` gets the folder being read, the games found and the bytes of files looked at so far.
     private static List<Game> Walk(string root, bool strict, IEnumerable<string> knownPaths, Action<string, int, long>? progress, CancellationToken cancel)
@@ -265,7 +290,7 @@ public sealed class LibraryStore
             {
                 foreach (var child in Directory.EnumerateDirectories(folder, "*", options))
                 {
-                    if (strict && (SkippedFolders.Contains(Path.GetFileName(child)) || child.StartsWith(AppPaths.Root, StringComparison.OrdinalIgnoreCase))) continue;
+                    if (strict && SkipsFolder(child)) continue;
                     folders.Push(child);
                 }
                 progress?.Invoke(folder, found.Count, bytes);

@@ -83,7 +83,7 @@ public sealed class SettingsView : IPage
     {
         var settings = _app.Settings;
 
-        var layout = new ComboBox { ItemsSource = new[] { "Automatic", "Grid", "Touch" }, SelectedIndex = (int)settings.Layout, MinWidth = 140 };
+        var layout = new ComboBox { ItemsSource = new[] { "Automatic", "Controller", "Default" }, SelectedIndex = (int)settings.Layout, MinWidth = 140 };
         layout.SelectionChanged += (_, _) =>
         {
             if (layout.SelectedIndex >= 0 && layout.SelectedIndex != (int)settings.Layout) _app.SetLayout((AppSettings.LayoutMode)layout.SelectedIndex);
@@ -96,7 +96,7 @@ public sealed class SettingsView : IPage
             _app.Window.ShowHome();
         };
         form.Children.Add(Section(null,
-            "Automatic switches to the grid when a controller connects and back to touch when it disconnects. Hiding names shows covers only.",
+            "Default is the mouse and keyboard home; Controller is the big grid you move through with a pad. Automatic switches to Controller when a controller connects and back when it disconnects. Hiding names shows covers only.",
             Row("Home layout", layout, () => _app.CycleLayout()),
             Row("Hide game names in the grid", hideNames, () => hideNames.IsChecked = !(hideNames.IsChecked == true))));
 

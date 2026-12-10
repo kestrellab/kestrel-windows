@@ -67,7 +67,66 @@ public static class RomIdentifier
             case "iso": return SniffDisc(path);
             case "rvz": case "wia": return SniffWia(path);
         }
-        return ByExtension.TryGetValue(ext, out var system) ? system : null;
+        if (!ByExtension.TryGetValue(ext, out var system)) return null;
+        // A whole-drive scan believes a cartridge extension only with the console's header behind it: other programs
+        // use the same names (Unity's Burst cache writes thousands of .gbc files).
+        return strict && !HeaderMatches(system, ext, path) ? null : system;
+    }
+
+    /// Checks the header each console's own hardware checks, where it has one.
+    public static bool HeaderMatches(GameSystem system, string ext, string path)
+    {
+        try
+        {
+            switch (system)
+            {
+                case GameSystem.gb or GameSystem.gbc:
+                {
+                    // The boot ROM refuses a cartridge whose header checksum (0x14D, over 0x134-0x14C) is wrong.
+                    var header = Read(path, 0x134, 0x1A);
+                    if (header.Length < 0x1A) return false;
+                    byte sum = 0;
+                    for (var i = 0; i < 0x19; i++) sum = (byte)(sum - header[i] - 1);
+                    return sum == header[0x19];
+                }
+                case GameSystem.nes:
+                {
+                    var magic = Read(path, 0, 16);
+                    if (magic.Length < 4) return false;
+                    if (ext is "nes") return magic[0] == 'N' && magic[1] == 'E' && magic[2] == 'S' && magic[3] == 0x1A;
+                    if (ext is "fds") return (magic[0] == 'F' && magic[1] == 'D' && magic[2] == 'S' && magic[3] == 0x1A)
+                        || System.Text.Encoding.ASCII.GetString(magic, 1, Math.Min(14, magic.Length - 1)) == "*NINTENDO-HVC*";
+                    return true;
+                }
+                case GameSystem.gba:
+                {
+                    var fixedByte = Read(path, 0xB2, 1);
+                    return fixedByte.Length == 1 && fixedByte[0] == 0x96;
+                }
+                case GameSystem.n64:
+                {
+                    var magic = Read(path, 0, 4);
+                    if (magic.Length < 4) return false;
+                    var word = (uint)(magic[0] << 24 | magic[1] << 16 | magic[2] << 8 | magic[3]);
+                    return word is 0x80371240 or 0x37804012 or 0x40123780;
+                }
+                case GameSystem.masterSystem or GameSystem.gameGear:
+                    foreach (var at in new[] { 0x7FF0, 0x3FF0, 0x1FF0 })
+                        if (System.Text.Encoding.ASCII.GetString(Read(path, at, 8)) == "TMR SEGA") return true;
+                    return false;
+                case GameSystem.lynx:
+                    return ext != "lnx" || System.Text.Encoding.ASCII.GetString(Read(path, 0, 4)) == "LYNX";
+                case GameSystem.nds:
+                {
+                    // CRC of the Nintendo logo, the same in every cartridge.
+                    var crc = Read(path, 0x15C, 2);
+                    return crc.Length == 2 && crc[0] == 0x56 && crc[1] == 0xCF;
+                }
+                default:
+                    return true;
+            }
+        }
+        catch (Exception) { return false; }
     }
 
     /// Extensions the add-files picker offers.
