@@ -45,4 +45,11 @@ public static class Icons
     public const string Music = "";            // music.note
     public const string FastForward = "";       // forward.fill
     public const string Rewind = "";            // backward.fill
+    public const string Disc = "\uE958";            // opticaldisc.fill
+    public const string Speed = "\uEC4A";           // speedometer
+    public const string Sparkle = "\uEA80";         // sparkles (a light bulb in Segoe)
+    public const string Check = "\uE73E";           // checkmark.circle.fill
+    public const string Keyboard = "\uE765";        // keyboard
+    public const string Menu = "\uE700";            // line.3.horizontal
+    public const string Flame = "\uECAD";           // flame.fill
 }

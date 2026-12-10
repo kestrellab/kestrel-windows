@@ -119,6 +119,10 @@ public sealed class AppSettings
     /// 1: the layout was set back to Automatic once (2026-12-10), the default, so a controller switches it again.
     public int LayoutVersion { get; set; }
     public bool HideGameNames { get; set; }
+    /// The welcome tour has been shown (or skipped), or the library already had games when it was added.
+    public bool OnboardingDone { get; set; }
+    /// The version whose What's New was last shown (or recorded silently on a fresh install).
+    public string? WhatsNewVersion { get; set; }
     public double SoundLevel { get; set; } = 0.4;
     public double GameLevel { get; set; } = 1;
     /// Menu music (an ambient chord, as on iPhone); off by default there too.

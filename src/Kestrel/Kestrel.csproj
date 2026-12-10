@@ -18,7 +18,7 @@
     <Product>Kestrel Lab</Product>
     <Company>Kestrel Lab</Company>
     <Copyright>GPL-3.0-or-later. Based on Texel.</Copyright>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <InvariantGlobalization>false</InvariantGlobalization>
     <!-- The libretro host and SDL calls use function pointers; trimming stays off so Avalonia's reflection keeps working. -->
     <PublishTrimmed>false</PublishTrimmed>

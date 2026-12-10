@@ -84,6 +84,11 @@ public sealed class MainWindow : Window
             if (started) return;
             started = true;
             ShowHome();
+            // The welcome tour for a first start, What's New after an update (it records the version silently on a
+            // fresh install, so it is asked either way).
+            var whatsNew = WhatsNewView.ShouldShow(Model);
+            if (OnboardingView.ShouldShow(Model)) ShowSheet(new OnboardingView(Model));
+            else if (whatsNew) ShowSheet(new WhatsNewView(Model));
             if (Program.OpenOnStart is string pages)
             {
                 // "A>B>C" walks through the pages in turn, as clicking rows does, and stays on the last.

@@ -171,6 +171,7 @@ public sealed class SettingsView : IPage
         form.Children.Add(Section("About",
             "Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges.",
             Labeled("Version", version),
+            Row("Welcome tour", Chevron(""), () => _app.Window.ShowSheet(new OnboardingView(_app)), Icons.Sparkle),
             Row("Open-source licenses", Chevron(""), () => { _detail = "Open-source licenses"; _focus = 0; Build(); }, Icons.Document),
             Row("Source code", Chevron("GitHub"), () => Open("https://github.com/kestrellab/kestrel-windows"), Icons.Code)));
     }
