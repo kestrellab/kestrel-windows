@@ -2,7 +2,7 @@ namespace Kestrel.Design;
 
 /// The brand, ported value for value from the iOS app's Texel/Design/Theme.swift so a look change there carries over
 /// here by editing one file. Where Windows can't match iOS exactly, docs/PLAN.md says so ("Look differences").
-public static class Theme
+public static class KTheme
 {
     public static Color Hex(uint hex, double opacity = 1) =>
         Color.FromArgb((byte)Math.Round(255 * Math.Clamp(opacity, 0, 1)), (byte)((hex >> 16) & 0xFF), (byte)((hex >> 8) & 0xFF), (byte)(hex & 0xFF));

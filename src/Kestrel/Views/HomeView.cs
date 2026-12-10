@@ -24,7 +24,7 @@ public sealed class HomeView : IPage
         _app = app;
 
         // MARK: Toolbar: the logo, then grid layout, quick menu, add and settings.
-        var logo = UI.HStack(7, MainWindow.MarkImage(28), Theme.Display("kestrel lab", 21).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        var logo = UI.HStack(7, MainWindow.MarkImage(28), KTheme.Display("kestrel lab", 21).With(t => t.VerticalAlignment = VerticalAlignment.Center));
         var buttons = UI.HStack(10,
             UI.GlassIconButton(Icons.Grid, () => _app.SetLayout(AppSettings.LayoutMode.grid)).With(b => ToolTip.SetTip(b, "Switch to grid layout")),
             UI.GlassIconButton(Icons.Sliders, () => _app.Window.TogglePanel()).With(b => ToolTip.SetTip(b, "Quick menu")),
@@ -91,7 +91,7 @@ public sealed class HomeView : IPage
         var games = _app.Library.GamesIn(_system)
             .Where(game => _query.Length == 0 || game.DisplayTitle.Contains(_query, StringComparison.CurrentCultureIgnoreCase)).ToList();
         var page = new StackPanel { Spacing = 26, Margin = new Thickness(0, 0, 0, 40) };
-        page.Children.Add(Theme.Display("Library", 34).With(t => t.Margin = new Thickness(20, 0, 20, -12)));
+        page.Children.Add(KTheme.Display("Library", 34).With(t => t.Margin = new Thickness(20, 0, 20, -12)));
         if (_app.Library.Games.Count == 0)
         {
             page.Children.Add(EmptyLibrary());
@@ -108,21 +108,21 @@ public sealed class HomeView : IPage
 
     private Control Header(string title, string? subtitle)
     {
-        var stack = UI.VStack(2, Theme.Display(title, 22), subtitle == null ? null : Theme.Body(subtitle, 13, opacity: 0.6));
+        var stack = UI.VStack(2, KTheme.Display(title, 22), subtitle == null ? null : KTheme.Body(subtitle, 13, opacity: 0.6));
         stack.Margin = new Thickness(20, 0);
         return stack;
     }
 
     private Control EmptyLibrary()
     {
-        var button = Theme.Capsule(UI.HStack(8, Theme.Icon(Icons.Tray, 17), Theme.Display("Add games", 17).With(t => t.VerticalAlignment = VerticalAlignment.Center))
-            .With(s => s.HorizontalAlignment = HorizontalAlignment.Center), Theme.Brand, 52, 16);
+        var button = KTheme.Capsule(UI.HStack(8, KTheme.Icon(Icons.Tray, 17), KTheme.Display("Add games", 17).With(t => t.VerticalAlignment = VerticalAlignment.Center))
+            .With(s => s.HorizontalAlignment = HorizontalAlignment.Center), KTheme.Brand, 52, 16);
         button.CornerRadius = new CornerRadius(16);
         button.Tap(() => _ = _app.AddGamesAsync());
-        var card = Theme.GlassCard(UI.VStack(16,
+        var card = KTheme.GlassCard(UI.VStack(16,
             MainWindow.MarkImage(64).With(i => i.HorizontalAlignment = HorizontalAlignment.Left),
-            Theme.Display("Add your first game", 26),
-            Theme.Body("Pick a folder of your own game files. Kestrel Lab sorts each game by system and keeps it where it is.", 15, opacity: 0.6),
+            KTheme.Display("Add your first game", 26),
+            KTheme.Body("Pick a folder of your own game files. Kestrel Lab sorts each game by system and keeps it where it is.", 15, opacity: 0.6),
             button), 28);
         card.Padding = new Thickness(22);
         card.MaxWidth = 560;
@@ -154,14 +154,14 @@ public sealed class HomeView : IPage
                 CornerRadius = new CornerRadius(12),
                 ClipToBounds = true,
                 Child = new GameArtwork(game, showsTitle: false),
-                BorderBrush = current ? Theme.Brand : Theme.Tint(0.16),
+                BorderBrush = current ? KTheme.Brand : KTheme.Tint(0.16),
                 BorderThickness = new Thickness(current ? 3 : 0.5),
-                BoxShadow = current ? Theme.Shadow(Theme.U.Opacity(0.6), 18, 6) : default,
+                BoxShadow = current ? KTheme.Shadow(KTheme.U.Opacity(0.6), 18, 6) : default,
             };
-            var play = Theme.Icon(Icons.Play, 10, Theme.Brand);
+            var play = KTheme.Icon(Icons.Play, 10, KTheme.Brand);
             play.Opacity = current ? 1 : 0;
-            var name = Theme.Display(game.DisplayTitle, 12);
-            var tag = Theme.Body(game.System.Tag(), 11, FontWeight.SemiBold, 0.6);
+            var name = KTheme.Display(game.DisplayTitle, 12);
+            var tag = KTheme.Body(game.System.Tag(), 11, FontWeight.SemiBold, 0.6);
             tag.TextWrapping = TextWrapping.NoWrap;
             var caption = UI.HStack(5, play, name, tag);
             caption.Margin = new Thickness(2, 0);
@@ -211,7 +211,7 @@ public sealed class HomeView : IPage
         section.Children.Add(new ScrollViewer { Content = chips, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
 
         if (games.Count == 0)
-            section.Children.Add(Theme.Body(_query.Length > 0 ? $"No games match \"{_query}\"." : "No games for this system yet.", 14, opacity: 0.6)
+            section.Children.Add(KTheme.Body(_query.Length > 0 ? $"No games match \"{_query}\"." : "No games for this system yet.", 14, opacity: 0.6)
                 .With(t => t.Margin = new Thickness(20, 0)));
 
         // One system: its box scans; otherwise wide art.
@@ -231,18 +231,18 @@ public sealed class HomeView : IPage
                 Width = tileWidth, Height = tileWidth / aspect,
                 CornerRadius = new CornerRadius(10), ClipToBounds = true,
                 Child = new GameArtwork(game, showsTitle: !mixed && !_app.Settings.HideGameNames),
-                BorderBrush = mixed ? Theme.Tint(0.12) : null,
+                BorderBrush = mixed ? KTheme.Tint(0.12) : null,
                 BorderThickness = new Thickness(mixed ? 0.5 : 0),
             };
             var tile = new StackPanel { Spacing = 6, Width = tileWidth, Margin = new Thickness(0, 0, 14, 14) };
             tile.Children.Add(art);
             if (mixed && !_app.Settings.HideGameNames)
             {
-                var name = Theme.Display(game.DisplayTitle, 12, FontWeight.SemiBold);
+                var name = KTheme.Display(game.DisplayTitle, 12, FontWeight.SemiBold);
                 name.TextWrapping = TextWrapping.Wrap;
                 name.MaxLines = 2;
                 name.Height = 34;
-                var tag = Theme.Body(game.System.Tag(), 11, FontWeight.SemiBold, 0.6);
+                var tag = KTheme.Body(game.System.Tag(), 11, FontWeight.SemiBold, 0.6);
                 tag.TextWrapping = TextWrapping.NoWrap;
                 var line = new DockPanel { Margin = new Thickness(2, 0) };
                 DockPanel.SetDock(tag, Dock.Right);
@@ -270,8 +270,8 @@ public sealed class HomeView : IPage
 
     private static Control Chip(string title, bool selected, Action action)
     {
-        var label = Theme.Mono(title, 13, FontWeight.SemiBold);
+        var label = KTheme.Mono(title, 13, FontWeight.SemiBold);
         label.VerticalAlignment = VerticalAlignment.Center;
-        return Theme.Capsule(label, selected ? Theme.Brand : Theme.Tint(0.1), 34, 14).Tap(action);
+        return KTheme.Capsule(label, selected ? KTheme.Brand : KTheme.Tint(0.1), 34, 14).Tap(action);
     }
 }

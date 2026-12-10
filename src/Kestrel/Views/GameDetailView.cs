@@ -29,9 +29,9 @@ public sealed class GameDetailView : IPage
             MaxWidth = 1100,
             MaxHeight = 760,
             Margin = new Thickness(32),
-            BorderBrush = Theme.Tint(0.16),
+            BorderBrush = KTheme.Tint(0.16),
             BorderThickness = new Thickness(1),
-            BoxShadow = Theme.Shadow(Colors.Black.Opacity(0.5), 30, 14),
+            BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 30, 14),
         };
         Build();
     }
@@ -42,9 +42,9 @@ public sealed class GameDetailView : IPage
         var game = _game;
         var background = new Grid();
         // The game's colours behind everything (iOS blurs the artwork there).
-        background.Children.Add(new Border { Background = new SolidColorBrush(Theme.Graphite) });
+        background.Children.Add(new Border { Background = new SolidColorBrush(KTheme.Graphite) });
         background.Children.Add(new Border { Background = game.System.Gradient(), Opacity = 0.35 });
-        background.Children.Add(new Border { Background = Theme.Vertical((Theme.Graphite.Opacity(0.55), 0), (Theme.Graphite.Opacity(0.85), 1)) });
+        background.Children.Add(new Border { Background = KTheme.Vertical((KTheme.Graphite.Opacity(0.55), 0), (KTheme.Graphite.Opacity(0.85), 1)) });
 
         // MARK: Left: the cover and the secondary row.
         var aspect = ArtKind.box.AspectRatio(game.System);
@@ -54,8 +54,8 @@ public sealed class GameDetailView : IPage
             Width = coverWidth, Height = coverWidth / aspect,
             CornerRadius = new CornerRadius(14), ClipToBounds = true,
             Child = new GameArtwork(game, showsTitle: true, showsSystemTag: false),
-            BorderBrush = Theme.Tint(0.18), BorderThickness = new Thickness(1),
-            BoxShadow = Theme.Shadow(Colors.Black.Opacity(0.5), 24, 12),
+            BorderBrush = KTheme.Tint(0.18), BorderThickness = new Thickness(1),
+            BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 24, 12),
         };
         var secondary = new UniformGrid { Rows = 1, Margin = new Thickness(-6, 0) };
         secondary.Children.Add(Focusable(SecondaryTile(game.IsFavorite ? "Favorited" : "Favorite", game.IsFavorite ? Icons.StarFill : Icons.Star),
@@ -67,12 +67,12 @@ public sealed class GameDetailView : IPage
         left.VerticalAlignment = VerticalAlignment.Center;
 
         // MARK: Right: title, details, Play, buttons.
-        var pill = Theme.Capsule(UI.HStack(4,
-                Theme.Body(game.System.Name().ToUpperInvariant(), 12, FontWeight.Heavy).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.LetterSpacing = 1.2; }),
-                Theme.Icon(Icons.ChevronUpDown, 8)),
-            Theme.Brand, 24, 9);
+        var pill = KTheme.Capsule(UI.HStack(4,
+                KTheme.Body(game.System.Name().ToUpperInvariant(), 12, FontWeight.Heavy).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.LetterSpacing = 1.2; }),
+                KTheme.Icon(Icons.ChevronUpDown, 8)),
+            KTheme.Brand, 24, 9);
         pill.HorizontalAlignment = HorizontalAlignment.Left;
-        var title = Theme.Display(game.DisplayTitle, 26);
+        var title = KTheme.Display(game.DisplayTitle, 26);
         title.TextWrapping = TextWrapping.Wrap;
         title.MaxLines = 3;
         var titleBlock = UI.VStack(6, pill, title);
@@ -80,11 +80,11 @@ public sealed class GameDetailView : IPage
         var chips = new WrapPanel();
         void Chip(string glyph, string text)
         {
-            var label = UI.HStack(6, Theme.Icon(glyph, 12, Theme.Tint(0.85)), Theme.Body(text, 12, FontWeight.Medium, 0.85).With(t => t.TextWrapping = TextWrapping.NoWrap));
+            var label = UI.HStack(6, KTheme.Icon(glyph, 12, KTheme.Tint(0.85)), KTheme.Body(text, 12, FontWeight.Medium, 0.85).With(t => t.TextWrapping = TextWrapping.NoWrap));
             chips.Children.Add(new Border
             {
                 Child = label, Padding = new Thickness(10, 6), CornerRadius = new CornerRadius(14),
-                Background = Theme.Tint(0.1), Margin = new Thickness(0, 0, 6, 6),
+                Background = KTheme.Tint(0.1), Margin = new Thickness(0, 0, 6, 6),
             });
         }
         Chip(Icons.Clock, game.LastPlayedAt is DateTime played ? $"Played {Relative(played)}" : "Not played yet");
@@ -98,13 +98,13 @@ public sealed class GameDetailView : IPage
         Chip(Icons.Calendar, $"Added {game.AddedAt.ToLocalTime():MMM d, yyyy}");
 
         var playable = CoreCatalog.CanPlay(game.System);
-        var playLabel = UI.HStack(8, Theme.Icon(Icons.Play, 16), Theme.Display("Play", 18).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        var playLabel = UI.HStack(8, KTheme.Icon(Icons.Play, 16), KTheme.Display("Play", 18).With(t => t.VerticalAlignment = VerticalAlignment.Center));
         playLabel.HorizontalAlignment = HorizontalAlignment.Center;
         playLabel.VerticalAlignment = VerticalAlignment.Center;
         var playButton = new Border
         {
             Child = playLabel, MinHeight = 56, CornerRadius = new CornerRadius(18),
-            Background = Theme.Brand, Opacity = playable ? 1 : 0.5,
+            Background = KTheme.Brand, Opacity = playable ? 1 : 0.5,
         };
         var play = Focusable(playButton, () => _ = _app.PlayAsync(game), 18, 1.03);
         _focus = _focusables.Count - 1;
@@ -113,7 +113,7 @@ public sealed class GameDetailView : IPage
         cells.Children.Add(Focusable(Cell("Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));
 
-        var notice = playable ? null : Theme.Body($"{game.System.Name()} games can't be played in this build yet. NES and Super NES games can; more systems are on the way.", 13, opacity: 0.65);
+        var notice = playable ? null : KTheme.Body($"{game.System.Name()} games can't be played in this build yet. NES and Super NES games can; more systems are on the way.", 13, opacity: 0.65);
         var right = UI.VStack(12, titleBlock, chips, play, notice, cells);
         right.MaxWidth = 520;
         right.VerticalAlignment = VerticalAlignment.Center;
@@ -129,8 +129,8 @@ public sealed class GameDetailView : IPage
         // A close button, top left (the landscape sheet has one on iOS).
         var close = new Border
         {
-            Child = Theme.Icon(Icons.Close, 15), Width = 38, Height = 38, CornerRadius = new CornerRadius(19),
-            Background = Theme.Tint(0.14), BorderBrush = Theme.Tint(0.2), BorderThickness = new Thickness(1),
+            Child = KTheme.Icon(Icons.Close, 15), Width = 38, Height = 38, CornerRadius = new CornerRadius(19),
+            Background = KTheme.Tint(0.14), BorderBrush = KTheme.Tint(0.2), BorderThickness = new Thickness(1),
         };
         var closeRing = Focusable(close, () => _app.Window.CloseSheet(), 19, 1.07);
         closeRing.HorizontalAlignment = HorizontalAlignment.Left;
@@ -160,19 +160,19 @@ public sealed class GameDetailView : IPage
 
     private static Control SecondaryTile(string title, string glyph)
     {
-        var stack = UI.VStack(6, Theme.Icon(glyph, 18), Theme.Body(title, 12).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; }));
+        var stack = UI.VStack(6, KTheme.Icon(glyph, 18), KTheme.Body(title, 12).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; }));
         stack.VerticalAlignment = VerticalAlignment.Center;
-        var card = Theme.GlassCard(stack, 18);
+        var card = KTheme.GlassCard(stack, 18);
         card.MinHeight = 64;
         return card;
     }
 
     private static Control Cell(string title, string glyph)
     {
-        var row = UI.HStack(10, Theme.Icon(glyph, 17), Theme.Body(title, 14, FontWeight.SemiBold).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.VerticalAlignment = VerticalAlignment.Center; }));
+        var row = UI.HStack(10, KTheme.Icon(glyph, 17), KTheme.Body(title, 14, FontWeight.SemiBold).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.VerticalAlignment = VerticalAlignment.Center; }));
         row.VerticalAlignment = VerticalAlignment.Center;
         row.Margin = new Thickness(16, 0);
-        var card = Theme.GlassCard(row, 18);
+        var card = KTheme.GlassCard(row, 18);
         card.MinHeight = 52;
         return card;
     }

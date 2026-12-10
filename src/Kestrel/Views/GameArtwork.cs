@@ -15,12 +15,12 @@ public sealed class GameArtwork : Grid
         Children.Add(new TexelPattern(Seed(game.Title)));
         Children.Add(new Border
         {
-            Background = Theme.Vertical((Colors.Transparent, 0.5), (Colors.Black.Opacity(0.55), 1)),
+            Background = KTheme.Vertical((Colors.Transparent, 0.5), (Colors.Black.Opacity(0.55), 1)),
             IsHitTestVisible = false,
         });
         if (showsTitle)
         {
-            var title = Theme.Display(game.DisplayTitle, 16);
+            var title = KTheme.Display(game.DisplayTitle, 16);
             title.MaxLines = 2;
             title.TextWrapping = TextWrapping.Wrap;
             var stack = UI.VStack(6, showsSystemTag ? SystemTag(game.System) : null, title);
@@ -33,10 +33,10 @@ public sealed class GameArtwork : Grid
         {
             Children.Add(new Border
             {
-                Child = Theme.Icon(Icons.StarFill, 12),
+                Child = KTheme.Icon(Icons.StarFill, 12),
                 Width = 26, Height = 26,
                 CornerRadius = new CornerRadius(13),
-                Background = Theme.Black(0.45),
+                Background = KTheme.Black(0.45),
                 Margin = new Thickness(8),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top,
@@ -46,9 +46,9 @@ public sealed class GameArtwork : Grid
 
     public static Border SystemTag(GameSystem system) => new()
     {
-        Child = Theme.Mono(system.Tag(), 10, FontWeight.SemiBold),
+        Child = KTheme.Mono(system.Tag(), 10, FontWeight.SemiBold),
         Padding = new Thickness(6, 3),
-        Background = Theme.Black(0.55),
+        Background = KTheme.Black(0.55),
         CornerRadius = new CornerRadius(5),
         HorizontalAlignment = HorizontalAlignment.Left,
     };
@@ -113,10 +113,10 @@ public sealed class StatusCluster : StackPanel
         Orientation = Orientation.Horizontal;
         Spacing = 12;
         VerticalAlignment = VerticalAlignment.Center;
-        _time = Theme.Mono("", large ? 18 : 15, FontWeight.SemiBold);
-        _network = Theme.Icon(Icons.Wifi, large ? 16 : 15);
-        _battery = Theme.Icon(Icons.Battery, large ? 16 : 15);
-        _percent = Theme.Mono("", large ? 14 : 12);
+        _time = KTheme.Mono("", large ? 18 : 15, FontWeight.SemiBold);
+        _network = KTheme.Icon(Icons.Wifi, large ? 16 : 15);
+        _battery = KTheme.Icon(Icons.Battery, large ? 16 : 15);
+        _percent = KTheme.Mono("", large ? 14 : 12);
         _percent.VerticalAlignment = VerticalAlignment.Center;
         _time.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(_time);

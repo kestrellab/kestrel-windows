@@ -48,7 +48,7 @@ public static class UI
     /// A circular icon button, as the iOS top bar's glass buttons (36 x 36, radius 18).
     public static Border GlassIconButton(string glyph, Action action, double size = 36, double iconSize = 15)
     {
-        var card = Theme.GlassCard(Theme.Icon(glyph, iconSize), size / 2);
+        var card = KTheme.GlassCard(KTheme.Icon(glyph, iconSize), size / 2);
         card.Width = size;
         card.Height = size;
         return card.Tap(action);
@@ -137,6 +137,6 @@ public static class UI
         var target = horizontal
             ? new Vector(origin.Value.X + item.Bounds.Width / 2 - scroll.Viewport.Width / 2, scroll.Offset.Y)
             : new Vector(scroll.Offset.X, origin.Value.Y + item.Bounds.Height / 2 - scroll.Viewport.Height / 2);
-        ScrollTo(scroll, target, Theme.ScrollDuration);
+        ScrollTo(scroll, target, KTheme.ScrollDuration);
     }
 }

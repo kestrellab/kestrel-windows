@@ -23,14 +23,14 @@ public sealed class QuickPanel : IPage
         _app = app;
         var close = new Border
         {
-            Child = Theme.Icon(Icons.Close, 13), Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = Theme.Tint(0.12),
+            Child = KTheme.Icon(Icons.Close, 13), Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = KTheme.Tint(0.12),
         }.Tap(() => _app.Window.TogglePanel());
         var header = new DockPanel();
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
         if (_app.Pad.IsConnected)
         {
-            var pad = UI.HStack(6, Theme.Icon(Icons.Controller, 13, Theme.Tint(0.8)), Theme.Mono("On", 13).With(t => t.Foreground = Theme.Tint(0.8)));
+            var pad = UI.HStack(6, KTheme.Icon(Icons.Controller, 13, KTheme.Tint(0.8)), KTheme.Mono("On", 13).With(t => t.Foreground = KTheme.Tint(0.8)));
             pad.Margin = new Thickness(0, 0, 10, 0);
             pad.VerticalAlignment = VerticalAlignment.Center;
             DockPanel.SetDock(pad, Dock.Right);
@@ -39,14 +39,14 @@ public sealed class QuickPanel : IPage
         header.Children.Add(new StatusCluster(large: true));
 
         var content = UI.VStack(10, header, _rows);
-        _root = Theme.GlassCard(content, 28);
-        _root.Background = new SolidColorBrush(Theme.Substrate.Opacity(0.92));
+        _root = KTheme.GlassCard(content, 28);
+        _root.Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.92));
         _root.Padding = new Thickness(14);
         _root.Width = 344;
         _root.HorizontalAlignment = HorizontalAlignment.Right;
         _root.VerticalAlignment = VerticalAlignment.Top;
         _root.Margin = new Thickness(12, 58, 12, 8);
-        _root.BoxShadow = Theme.Shadow(Colors.Black.Opacity(0.45), 30, 14);
+        _root.BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.45), 30, 14);
         Build();
     }
 
@@ -68,8 +68,8 @@ public sealed class QuickPanel : IPage
         {
             Child = child,
             CornerRadius = new CornerRadius(14),
-            Background = Theme.Tint(selected ? 0.14 : 0.06),
-            BorderBrush = Theme.Brand,
+            Background = KTheme.Tint(selected ? 0.14 : 0.06),
+            BorderBrush = KTheme.Brand,
             BorderThickness = new Thickness(selected && _app.Pad.IsConnected ? 2 : 0),
             Padding = new Thickness(12, 10),
         };
@@ -83,8 +83,8 @@ public sealed class QuickPanel : IPage
             set(e.NewValue);
             _app.Settings.Save();
         };
-        var label = UI.HStack(12, Theme.Icon(glyph, 16), Theme.Body(title, 14, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
-        var percent = Theme.Mono($"{Math.Round(value * 100)}%", 12).With(t => { t.Foreground = Theme.Tint(0.6); t.HorizontalAlignment = HorizontalAlignment.Right; t.VerticalAlignment = VerticalAlignment.Center; });
+        var label = UI.HStack(12, KTheme.Icon(glyph, 16), KTheme.Body(title, 14, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        var percent = KTheme.Mono($"{Math.Round(value * 100)}%", 12).With(t => { t.Foreground = KTheme.Tint(0.6); t.HorizontalAlignment = HorizontalAlignment.Right; t.VerticalAlignment = VerticalAlignment.Center; });
         slider.ValueChanged += (_, e) => percent.Text = $"{Math.Round(e.NewValue * 100)}%";
         var top = new Grid();
         top.Children.Add(label);
@@ -94,8 +94,8 @@ public sealed class QuickPanel : IPage
 
     private Control Toggle(Row row, string title, string value, string glyph, Action action)
     {
-        var stack = UI.VStack(4, Theme.Icon(glyph, 18), Theme.Body(title, 13, FontWeight.SemiBold).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; }),
-            Theme.Mono(value, 11).With(t => { t.Foreground = Theme.Tint(0.6); t.HorizontalAlignment = HorizontalAlignment.Center; }));
+        var stack = UI.VStack(4, KTheme.Icon(glyph, 18), KTheme.Body(title, 13, FontWeight.SemiBold).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; }),
+            KTheme.Mono(value, 11).With(t => { t.Foreground = KTheme.Tint(0.6); t.HorizontalAlignment = HorizontalAlignment.Center; }));
         return RowBackground(row, stack).Tap(() =>
         {
             _selection = (int)row;

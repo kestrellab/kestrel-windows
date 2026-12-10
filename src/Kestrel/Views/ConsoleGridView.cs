@@ -36,12 +36,12 @@ public sealed class ConsoleGridView : IPage
     private readonly ScrollViewer _tabScroll;
     private readonly ScrollViewer _scroll;
     private readonly Border _hintBar;
-    private readonly TextBlock _focusTitle = Theme.Display("", 17);
-    private readonly TextBlock _focusSubtitle = Theme.Mono("", 12);
+    private readonly TextBlock _focusTitle = KTheme.Display("", 17);
+    private readonly TextBlock _focusSubtitle = KTheme.Mono("", 12);
     private readonly StackPanel _hints;
-    private readonly TextBlock _brandName = Theme.Display("kestrel lab", 22);
+    private readonly TextBlock _brandName = KTheme.Display("kestrel lab", 22);
     private readonly Border _controllerChip;
-    private readonly TextBlock _controllerName = Theme.Body("", 12, FontWeight.SemiBold);
+    private readonly TextBlock _controllerName = KTheme.Body("", 12, FontWeight.SemiBold);
     private readonly List<FocusRing> _tiles = new();
     private List<Item> _items = new();
     private List<Tab> _tabs = new();
@@ -60,10 +60,10 @@ public sealed class ConsoleGridView : IPage
         _root.RowDefinitions = new RowDefinitions("Auto,Auto,*");
 
         // MARK: Top bar
-        _controllerChip = Theme.Capsule(UI.HStack(6, Theme.Icon(Icons.Controller, 13), _controllerName), Theme.Tint(0.1), 30, 10);
+        _controllerChip = KTheme.Capsule(UI.HStack(6, KTheme.Icon(Icons.Controller, 13), _controllerName), KTheme.Tint(0.1), 30, 10);
         _controllerName.TextWrapping = TextWrapping.NoWrap;
         _controllerName.VerticalAlignment = VerticalAlignment.Center;
-        var status = Theme.GlassCard(new StatusCluster().Pad(12, 0, 12, 0), 18);
+        var status = KTheme.GlassCard(new StatusCluster().Pad(12, 0, 12, 0), 18);
         status.Height = 36;
         status.Tap(() => _app.Window.TogglePanel());
         var right = UI.HStack(12, _controllerChip, status,
@@ -95,14 +95,14 @@ public sealed class ConsoleGridView : IPage
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             // Tiles fade out under the tabs instead of being cut by a hard edge.
-            OpacityMask = Theme.Linear(new RelativePoint(0, 0, RelativeUnit.Absolute), new RelativePoint(0, 26, RelativeUnit.Absolute),
+            OpacityMask = KTheme.Linear(new RelativePoint(0, 0, RelativeUnit.Absolute), new RelativePoint(0, 26, RelativeUnit.Absolute),
                 (Colors.Transparent, 0), (Colors.Black, 1)),
         };
         Grid.SetRow(_scroll, 2);
         _root.Children.Add(_scroll);
 
         // MARK: Hint bar, floating over the grid
-        _focusSubtitle.Foreground = Theme.Tint(0.65);
+        _focusSubtitle.Foreground = KTheme.Tint(0.65);
         _focusTitle.MaxLines = 1;
         _hints = UI.HStack(16, Hint("A", "Open"), Hint("Y", "Favorite"), Hint("L1 R1", "Tabs"), Hint("☰", "Menu"));
         _hints.VerticalAlignment = VerticalAlignment.Center;
@@ -112,11 +112,11 @@ public sealed class ConsoleGridView : IPage
         var title = UI.VStack(1, _focusTitle, _focusSubtitle);
         title.VerticalAlignment = VerticalAlignment.Center;
         bar.Children.Add(title);
-        _hintBar = Theme.GlassCard(bar, 24);
-        _hintBar.Background = new SolidColorBrush(Theme.Substrate.Opacity(0.82));
+        _hintBar = KTheme.GlassCard(bar, 24);
+        _hintBar.Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.82));
         _hintBar.Padding = new Thickness(18, 0);
         _hintBar.Height = 52;
-        _hintBar.BoxShadow = Theme.Shadow(Colors.Black.Opacity(0.4), 18, 8);
+        _hintBar.BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.4), 18, 8);
         _hintBar.Margin = new Thickness(16, 8, 16, 6);
         _hintBar.VerticalAlignment = VerticalAlignment.Bottom;
         Grid.SetRow(_hintBar, 2);
@@ -128,9 +128,9 @@ public sealed class ConsoleGridView : IPage
 
     private static Control Hint(string glyph, string label)
     {
-        var key = Theme.Capsule(Theme.Mono(glyph, 11, FontWeight.Bold).With(t => t.HorizontalAlignment = HorizontalAlignment.Center), Theme.Tint(0.18), 24, 7);
+        var key = KTheme.Capsule(KTheme.Mono(glyph, 11, FontWeight.Bold).With(t => t.HorizontalAlignment = HorizontalAlignment.Center), KTheme.Tint(0.18), 24, 7);
         key.MinWidth = 24;
-        var text = Theme.Body(label, 12, FontWeight.SemiBold);
+        var text = KTheme.Body(label, 12, FontWeight.SemiBold);
         text.VerticalAlignment = VerticalAlignment.Center;
         return UI.HStack(6, key, text);
     }
@@ -211,9 +211,9 @@ public sealed class ConsoleGridView : IPage
         for (var i = 0; i < _tabs.Count; i++)
         {
             var index = i;
-            var label = Theme.Mono(_tabs[i].Title, 13, FontWeight.SemiBold);
+            var label = KTheme.Mono(_tabs[i].Title, 13, FontWeight.SemiBold);
             label.VerticalAlignment = VerticalAlignment.Center;
-            var capsule = Theme.Capsule(label, index == _tabIndex ? Theme.Brand : Theme.Tint(0.1), 36, 16);
+            var capsule = KTheme.Capsule(label, index == _tabIndex ? KTheme.Brand : KTheme.Tint(0.1), 36, 16);
             capsule.Tap(() =>
             {
                 _tabIndex = index;
@@ -297,14 +297,14 @@ public sealed class ConsoleGridView : IPage
 
     private static Control AddTile()
     {
-        var label = Theme.Display("Import", 15, FontWeight.SemiBold);
-        label.Foreground = Theme.Tint(0.85);
+        var label = KTheme.Display("Import", 15, FontWeight.SemiBold);
+        label.Foreground = KTheme.Tint(0.85);
         label.HorizontalAlignment = HorizontalAlignment.Center;
-        var plus = Theme.Icon(Icons.Plus, 34, Theme.Tint(0.85));
+        var plus = KTheme.Icon(Icons.Plus, 34, KTheme.Tint(0.85));
         var stack = UI.VStack(10, plus, label);
         stack.VerticalAlignment = VerticalAlignment.Center;
         stack.HorizontalAlignment = HorizontalAlignment.Center;
-        return new Border { Background = Theme.Tint(0.07), Child = stack };
+        return new Border { Background = KTheme.Tint(0.07), Child = stack };
     }
 
     private ContextMenu GameContextMenu(Game game)

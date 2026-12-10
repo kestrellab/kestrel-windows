@@ -31,10 +31,10 @@ public sealed class SettingsView : IPage
             ClipToBounds = true,
             Width = 720,
             Margin = new Thickness(32),
-            Background = new SolidColorBrush(Theme.Substrate),
-            BorderBrush = Theme.Tint(0.16),
+            Background = new SolidColorBrush(KTheme.Substrate),
+            BorderBrush = KTheme.Tint(0.16),
             BorderThickness = new Thickness(1),
-            BoxShadow = Theme.Shadow(Colors.Black.Opacity(0.5), 30, 14),
+            BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 30, 14),
         };
         Build();
     }
@@ -43,10 +43,10 @@ public sealed class SettingsView : IPage
     {
         _focusables.Clear();
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        var title = Theme.Display(_detail ?? "Settings", 17, FontWeight.SemiBold);
+        var title = KTheme.Display(_detail ?? "Settings", 17, FontWeight.SemiBold);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.VerticalAlignment = VerticalAlignment.Center;
-        var done = Theme.Body(_detail == null ? "Done" : "Back", 15, FontWeight.SemiBold).With(t => { t.Foreground = new SolidColorBrush(Theme.V); t.TextWrapping = TextWrapping.NoWrap; });
+        var done = KTheme.Body(_detail == null ? "Done" : "Back", 15, FontWeight.SemiBold).With(t => { t.Foreground = new SolidColorBrush(KTheme.V); t.TextWrapping = TextWrapping.NoWrap; });
         var doneButton = new Border { Child = done, Padding = new Thickness(16, 14), HorizontalAlignment = _detail == null ? HorizontalAlignment.Right : HorizontalAlignment.Left }
             .Tap(() => { if (_detail == null) _app.Window.CloseSheet(); else { _detail = null; Build(); } });
         var bar = new Grid { Height = 52 };
@@ -92,7 +92,7 @@ public sealed class SettingsView : IPage
         var folderRows = new List<Control>();
         foreach (var folder in settings.LibraryFolders.ToList())
         {
-            var remove = Theme.Body("Remove", 13, FontWeight.SemiBold).With(t => { t.Foreground = new SolidColorBrush(Theme.Rose); t.TextWrapping = TextWrapping.NoWrap; });
+            var remove = KTheme.Body("Remove", 13, FontWeight.SemiBold).With(t => { t.Foreground = new SolidColorBrush(KTheme.Rose); t.TextWrapping = TextWrapping.NoWrap; });
             folderRows.Add(Row(folder, remove, () =>
             {
                 settings.LibraryFolders.Remove(folder);
@@ -188,9 +188,9 @@ public sealed class SettingsView : IPage
     {
         var notice = Path.Combine(AppContext.BaseDirectory, "NOTICE.txt");
         var text = File.Exists(notice) ? File.ReadAllText(notice) : "NOTICE.txt is missing from this copy of Kestrel Lab.";
-        var body = Theme.Body(text, 12, opacity: 0.85);
+        var body = KTheme.Body(text, 12, opacity: 0.85);
         body.FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace");
-        form.Children.Add(Theme.GlassCard(body.Pad(16, 14, 16, 14), 14));
+        form.Children.Add(KTheme.GlassCard(body.Pad(16, 14, 16, 14), 14));
     }
 
     // MARK: Building blocks
@@ -200,13 +200,13 @@ public sealed class SettingsView : IPage
         var card = new StackPanel();
         for (var i = 0; i < rows.Length; i++)
         {
-            if (i > 0) card.Children.Add(new Border { Height = 1, Background = Theme.Tint(0.08), Margin = new Thickness(16, 0, 0, 0) });
+            if (i > 0) card.Children.Add(new Border { Height = 1, Background = KTheme.Tint(0.08), Margin = new Thickness(16, 0, 0, 0) });
             card.Children.Add(rows[i]);
         }
         var stack = new StackPanel { Spacing = 6 };
-        if (header != null) stack.Children.Add(Theme.Body(header.ToUpperInvariant(), 12, FontWeight.SemiBold, 0.55).Pad(16, 0, 16, 0));
-        stack.Children.Add(new Border { Child = card, CornerRadius = new CornerRadius(14), Background = Theme.Tint(0.06), ClipToBounds = true });
-        if (footer != null) stack.Children.Add(Theme.Body(footer, 12, opacity: 0.55).Pad(16, 0, 16, 0));
+        if (header != null) stack.Children.Add(KTheme.Body(header.ToUpperInvariant(), 12, FontWeight.SemiBold, 0.55).Pad(16, 0, 16, 0));
+        stack.Children.Add(new Border { Child = card, CornerRadius = new CornerRadius(14), Background = KTheme.Tint(0.06), ClipToBounds = true });
+        if (footer != null) stack.Children.Add(KTheme.Body(footer, 12, opacity: 0.55).Pad(16, 0, 16, 0));
         return stack;
     }
 
@@ -219,12 +219,12 @@ public sealed class SettingsView : IPage
             DockPanel.SetDock(accessory, Dock.Right);
             dock.Children.Add(accessory);
         }
-        var label = Theme.Body(title, 15);
+        var label = KTheme.Body(title, 15);
         label.TextWrapping = TextWrapping.NoWrap;
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         label.VerticalAlignment = VerticalAlignment.Center;
         // The iOS settings tint each row's icon teal (.tealIcon).
-        dock.Children.Add(glyph == null ? label : UI.HStack(12, Theme.Icon(glyph, 16, new SolidColorBrush(Theme.V)), label));
+        dock.Children.Add(glyph == null ? label : UI.HStack(12, KTheme.Icon(glyph, 16, new SolidColorBrush(KTheme.V)), label));
         var ring = new FocusRing(dock, 14, 1.0, 2);
         var index = _focusables.Count;
         _focusables.Add((ring, action));
@@ -242,13 +242,13 @@ public sealed class SettingsView : IPage
     private static Control Labeled(string title, string value)
     {
         var dock = new DockPanel { MinHeight = 44, Margin = new Thickness(16, 8) };
-        var right = Theme.Body(value, 14, opacity: 0.55);
+        var right = KTheme.Body(value, 14, opacity: 0.55);
         right.TextAlignment = TextAlignment.Right;
         right.MaxWidth = 380;
         right.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(right, Dock.Right);
         dock.Children.Add(right);
-        var label = Theme.Body(title, 15);
+        var label = KTheme.Body(title, 15);
         label.VerticalAlignment = VerticalAlignment.Center;
         label.Margin = new Thickness(0, 0, 12, 0);
         dock.Children.Add(label);
@@ -256,8 +256,8 @@ public sealed class SettingsView : IPage
     }
 
     private static Control Chevron(string value) => UI.HStack(8,
-        Theme.Body(value, 14, opacity: 0.55).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.VerticalAlignment = VerticalAlignment.Center; }),
-        Theme.Body("›", 18, opacity: 0.4).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        KTheme.Body(value, 14, opacity: 0.55).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.VerticalAlignment = VerticalAlignment.Center; }),
+        KTheme.Body("›", 18, opacity: 0.4).With(t => t.VerticalAlignment = VerticalAlignment.Center));
 
     private static void OpenFolder(string folder) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
 

@@ -1,7 +1,7 @@
 # Kestrel Lab for Windows: plan
 
 The iPhone app is the specification. Each screen here is a port of its SwiftUI view, with the same words, colours,
-sizes and timings, and Design/Theme.cs mirrors Texel/Design/Theme.swift value for value so a look change there
+sizes and timings, and Design/Theme.cs (class `KTheme`, since `Theme` is a property on every Avalonia control) mirrors Texel/Design/Theme.swift value for value so a look change there
 carries over by editing one file.
 
 Rules that hold for every milestone:

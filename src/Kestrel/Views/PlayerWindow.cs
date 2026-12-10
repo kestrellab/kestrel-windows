@@ -43,11 +43,11 @@ public sealed class PlayerWindow : Window
         _session.Volume = () => _app.Settings.GameLevel;
         _latestSlot = SaveStateStore.Slots(session.Game.Id).FirstOrDefault();
 
-        _toastText = Theme.Body("", 14, FontWeight.SemiBold);
+        _toastText = KTheme.Body("", 14, FontWeight.SemiBold);
         _toast = new Border
         {
             Child = _toastText, Padding = new Thickness(18, 10), CornerRadius = new CornerRadius(20),
-            Background = new SolidColorBrush(Theme.Substrate.Opacity(0.92)), HorizontalAlignment = HorizontalAlignment.Center,
+            Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.92)), HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 24, 0, 0), Opacity = 0, IsHitTestVisible = false,
             Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.2) } },
         };
@@ -183,11 +183,11 @@ public sealed class PlayerWindow : Window
         var status = new StatusCluster();
         DockPanel.SetDock(status, Dock.Right);
         header.Children.Add(status);
-        header.Children.Add(UI.HStack(6, MainWindow.MarkImage(22), Theme.Display("Paused", 16, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center)));
+        header.Children.Add(UI.HStack(6, MainWindow.MarkImage(22), KTheme.Display("Paused", 16, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center)));
 
-        var system = Theme.Mono(game.System.Name(), 12, FontWeight.Bold);
-        system.Foreground = new SolidColorBrush(Theme.V);
-        var title = Theme.Display(game.DisplayTitle, 20);
+        var system = KTheme.Mono(game.System.Name(), 12, FontWeight.Bold);
+        system.Foreground = new SolidColorBrush(KTheme.V);
+        var title = KTheme.Display(game.DisplayTitle, 20);
         title.TextWrapping = TextWrapping.Wrap;
         var cover = new Border
         {
@@ -199,7 +199,7 @@ public sealed class PlayerWindow : Window
         Control actions;
         if (_confirmRestart)
         {
-            var question = Theme.Display("Restart this game?", 17, FontWeight.SemiBold);
+            var question = KTheme.Display("Restart this game?", 17, FontWeight.SemiBold);
             var row = new UniformGrid { Columns = 2 };
             row.Children.Add(ActionTile(PauseItem.restart, "Restart", Icons.Restart, destructive: true).Pad(0, 0, 3, 0));
             row.Children.Add(ActionTile(PauseItem.resume, "Cancel", Icons.Close).Pad(3, 0, 0, 0));
@@ -216,27 +216,27 @@ public sealed class PlayerWindow : Window
             var load = ActionTile(PauseItem.load, "Load state", Icons.LoadState);
             if (_latestSlot == null) load.Opacity = 0.45;
             saves.Children.Add(load.Pad(3, 0, 0, 0));
-            var heading = Theme.Body("Game controls", 13, FontWeight.SemiBold, 0.6);
+            var heading = KTheme.Body("Game controls", 13, FontWeight.SemiBold, 0.6);
             actions = UI.VStack(6, resume, heading, top, saves);
         }
 
-        var content = UI.VStack(12, header, new Border { Height = 1, Background = Theme.Tint(0.09) }, identity, actions);
+        var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
         var card = new Border
         {
             Child = content,
             Padding = new Thickness(16),
             Width = 480,
             CornerRadius = new CornerRadius(24),
-            Background = Theme.Linear(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 1, RelativeUnit.Relative),
-                (Blend(Theme.Violet, 0.18), 0), (Theme.Substrate, 0.5), (Blend(Theme.U, 0.09), 1)),
-            BorderBrush = Theme.Tint(0.16),
+            Background = KTheme.Linear(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 1, RelativeUnit.Relative),
+                (Blend(KTheme.Violet, 0.18), 0), (KTheme.Substrate, 0.5), (Blend(KTheme.U, 0.09), 1)),
+            BorderBrush = KTheme.Tint(0.16),
             BorderThickness = new Thickness(1),
-            BoxShadow = Theme.Shadow(Colors.Black.Opacity(0.45), 15, 5),
+            BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.45), 15, 5),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
         _pauseLayer.Children.Clear();
-        _pauseLayer.Children.Add(new Border { Background = Theme.Black(0.45) });
+        _pauseLayer.Children.Add(new Border { Background = KTheme.Black(0.45) });
         _pauseLayer.Children.Add(card);
         UpdateSelection();
     }
@@ -244,17 +244,17 @@ public sealed class PlayerWindow : Window
     /// A colour at `opacity` over graphite, as the card's layered fills composite.
     private static Color Blend(Color color, double opacity)
     {
-        var g = Theme.Graphite;
+        var g = KTheme.Graphite;
         byte Mix(byte c, byte b) => (byte)Math.Round(c * opacity + b * (1 - opacity));
         return Color.FromRgb(Mix(color.R, g.R), Mix(color.G, g.G), Mix(color.B, g.B));
     }
 
     private Border ActionRow(PauseItem action, string title, string glyph)
     {
-        var label = UI.HStack(9, Theme.Icon(glyph, 14), Theme.Display(title, 15, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        var label = UI.HStack(9, KTheme.Icon(glyph, 14), KTheme.Display(title, 15, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
         label.HorizontalAlignment = HorizontalAlignment.Center;
         label.VerticalAlignment = VerticalAlignment.Center;
-        var border = new Border { Child = label, MinHeight = 44, CornerRadius = new CornerRadius(11), Background = Theme.PrimaryAction, Tag = "primary" };
+        var border = new Border { Child = label, MinHeight = 44, CornerRadius = new CornerRadius(11), Background = KTheme.PrimaryAction, Tag = "primary" };
         border.Tap(() => Run(action));
         _actionViews[action] = border;
         return border;
@@ -262,8 +262,8 @@ public sealed class PlayerWindow : Window
 
     private Border ActionTile(PauseItem action, string title, string glyph, bool destructive = false)
     {
-        var icon = Theme.Icon(glyph, 16, new SolidColorBrush(destructive ? Theme.Rose : Theme.V));
-        var text = Theme.Body(title, 11.5, FontWeight.SemiBold).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; });
+        var icon = KTheme.Icon(glyph, 16, new SolidColorBrush(destructive ? KTheme.Rose : KTheme.V));
+        var text = KTheme.Body(title, 11.5, FontWeight.SemiBold).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; });
         var stack = UI.VStack(4, icon, text);
         stack.VerticalAlignment = VerticalAlignment.Center;
         var border = new Border
@@ -283,8 +283,8 @@ public sealed class PlayerWindow : Window
             var focused = action == _selected;
             var kind = view.Tag as string;
             if (kind != "primary")
-                view.Background = kind == "destructive" ? new SolidColorBrush(Theme.Rose.Opacity(focused ? 0.22 : 0.12)) : Theme.Tint(focused ? 0.12 : 0.045);
-            view.BorderBrush = focused ? new SolidColorBrush(Theme.V) : Theme.Tint(kind == "primary" ? 0.22 : 0.075);
+                view.Background = kind == "destructive" ? new SolidColorBrush(KTheme.Rose.Opacity(focused ? 0.22 : 0.12)) : KTheme.Tint(focused ? 0.12 : 0.045);
+            view.BorderBrush = focused ? new SolidColorBrush(KTheme.V) : KTheme.Tint(kind == "primary" ? 0.22 : 0.075);
             view.BorderThickness = new Thickness(focused ? 2 : 1);
         }
     }

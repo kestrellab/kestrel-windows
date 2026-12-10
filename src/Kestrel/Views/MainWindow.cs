@@ -41,18 +41,18 @@ public sealed class MainWindow : Window
         Height = 800;
         MinWidth = 640;
         MinHeight = 420;
-        Background = new SolidColorBrush(Theme.Graphite);
+        Background = new SolidColorBrush(KTheme.Graphite);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Model = new AppModel(this);
 
-        _toastText = Theme.Body("", 14, FontWeight.SemiBold);
+        _toastText = KTheme.Body("", 14, FontWeight.SemiBold);
         _toast = new Border
         {
             Child = _toastText,
             Padding = new Thickness(18, 10),
             CornerRadius = new CornerRadius(20),
-            Background = new SolidColorBrush(Theme.Substrate.Opacity(0.94)),
-            BorderBrush = Theme.Tint(0.16),
+            Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.94)),
+            BorderBrush = KTheme.Tint(0.16),
             BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top,
@@ -119,7 +119,7 @@ public sealed class MainWindow : Window
         _home?.Deactivate();
         _sheet = sheet;
         _sheetLayer.Children.Clear();
-        var dim = new Border { Background = Theme.Black(0.35) };
+        var dim = new Border { Background = KTheme.Black(0.35) };
         dim.Tapped += (_, _) => CloseSheet();
         _sheetLayer.Children.Add(dim);
         _sheetLayer.Children.Add(sheet.View);

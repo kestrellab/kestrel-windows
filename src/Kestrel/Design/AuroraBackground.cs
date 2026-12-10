@@ -17,9 +17,9 @@ public sealed class AuroraBackground : Control
     // Each colour already over graphite, as the SwiftUI view's .background(Theme.graphite) composites it.
     private static readonly Color[] Points =
     {
-        Over(Theme.Violet, 0.95), Over(Theme.U, 0.95), Over(Theme.V, 0.85),
-        Over(Theme.Hex(0x1B1C5C), 0.9), Over(Theme.Hex(0x10245E), 0.9), Over(Theme.Hex(0x0B3A52), 0.9),
-        Theme.Hex(0x1A1550), Theme.Hex(0x0C1C4A), Theme.Hex(0x073A44),
+        Over(KTheme.Violet, 0.95), Over(KTheme.U, 0.95), Over(KTheme.V, 0.85),
+        Over(KTheme.Hex(0x1B1C5C), 0.9), Over(KTheme.Hex(0x10245E), 0.9), Over(KTheme.Hex(0x0B3A52), 0.9),
+        KTheme.Hex(0x1A1550), KTheme.Hex(0x0C1C4A), KTheme.Hex(0x073A44),
     };
 
     public AuroraBackground()
@@ -57,7 +57,7 @@ public sealed class AuroraBackground : Control
 
     private static Color Over(Color color, double opacity)
     {
-        var g = Theme.Graphite;
+        var g = KTheme.Graphite;
         byte Mix(byte c, byte b) => (byte)Math.Round(c * opacity + b * (1 - opacity));
         return Color.FromRgb(Mix(color.R, g.R), Mix(color.G, g.G), Mix(color.B, g.B));
     }
@@ -96,7 +96,7 @@ public sealed class AuroraBackground : Control
                 var bl = Channel(c00.B, c10.B, c01.B, c11.B);
                 // The scrim: graphite at 0.34 at the top, 0.6 in the middle, 0.5 at the bottom.
                 var scrim = v < 0.5 ? Lerp(0.34, 0.6, v / 0.5) : Lerp(0.6, 0.5, (v - 0.5) / 0.5);
-                var gr = Theme.Graphite;
+                var gr = KTheme.Graphite;
                 r = r * (1 - scrim) + gr.R * scrim;
                 g = g * (1 - scrim) + gr.G * scrim;
                 bl = bl * (1 - scrim) + gr.B * scrim;
@@ -109,7 +109,7 @@ public sealed class AuroraBackground : Control
 
     public override void Render(DrawingContext context)
     {
-        context.FillRectangle(new SolidColorBrush(Theme.Graphite), new Rect(Bounds.Size));
+        context.FillRectangle(new SolidColorBrush(KTheme.Graphite), new Rect(Bounds.Size));
         context.DrawImage(_bitmap, new Rect(0, 0, W, H), new Rect(Bounds.Size));
     }
 }

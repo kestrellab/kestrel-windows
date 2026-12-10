@@ -16,8 +16,8 @@ public sealed class FocusRing : Grid
         _glow = new Border
         {
             CornerRadius = new CornerRadius(cornerRadius),
-            Background = new SolidColorBrush(Theme.Substrate),
-            BoxShadow = Theme.Shadow(Theme.U.Opacity(0.65), 22, 8),
+            Background = new SolidColorBrush(KTheme.Substrate),
+            BoxShadow = KTheme.Shadow(KTheme.U.Opacity(0.65), 22, 8),
             Opacity = 0,
             Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.28) } },
         };
@@ -25,7 +25,7 @@ public sealed class FocusRing : Grid
         _ring = new Border
         {
             CornerRadius = new CornerRadius(cornerRadius),
-            BorderBrush = Theme.Brand,
+            BorderBrush = KTheme.Brand,
             BorderThickness = new Thickness(lineWidth),
             Opacity = 0,
             IsHitTestVisible = false,
@@ -37,7 +37,7 @@ public sealed class FocusRing : Grid
         RenderTransform = TransformOperations.Parse("scale(1)");
         Transitions = new Transitions
         {
-            new TransformOperationsTransition { Property = RenderTransformProperty, Duration = Theme.FocusSpringDuration, Easing = Theme.FocusSpring },
+            new TransformOperationsTransition { Property = RenderTransformProperty, Duration = KTheme.FocusSpringDuration, Easing = KTheme.FocusSpring },
         };
     }
 
