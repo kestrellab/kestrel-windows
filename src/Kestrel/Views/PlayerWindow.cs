@@ -62,6 +62,14 @@ public sealed class PlayerWindow : Window
         AddHandler(KeyUpEvent, OnKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Deactivated += (_, _) => _app.Pad.ClearKeyboard();
         _session.MenuRequested += () => Dispatcher.UIThread.Post(() => { if (!_paused) Pause(); });
+        void Stopped() => Dispatcher.UIThread.Post(() =>
+        {
+            if (_closing) return;
+            Close();
+            _app.Window.ShowToast("The game stopped because of an error. Details are in the log.");
+        });
+        _session.Crashed += _ => Stopped();
+        if (_session.Fault != null) Stopped();
         _app.Pad.OnGuide = () => { if (_paused) Resume(); else Pause(); };
         _app.Pad.GameHasInput = true;
         _app.Pad.Push("player", HandlePaused, capturesMenu: true);

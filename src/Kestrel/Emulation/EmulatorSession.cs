@@ -54,6 +54,10 @@ public sealed class EmulatorSession : IDisposable
     public Func<double> Volume = () => 1;
     /// The Start button held 0.45 s, or Guide: the player wants the pause menu. Raised on the session thread.
     public event Action? MenuRequested;
+    /// The game's thread stopped on an error (logged). Raised on the session thread.
+    public event Action<string>? Crashed;
+    /// Set when the game's thread stopped on an error, for a window that subscribes after it happened.
+    public string? Fault { get; private set; }
 
     public bool Paused
     {
@@ -96,7 +100,16 @@ public sealed class EmulatorSession : IDisposable
                 ready.SetException(error);
                 return;
             }
-            session!.Loop();
+            // A fault in the game's thread ends the game, not the app.
+            try { session!.Loop(); }
+            catch (Exception error)
+            {
+                Log.Write($"session {game.Path}: {error}");
+                session!._stopping = true;
+                session.Fault = error.Message;
+                session.Crashed?.Invoke(error.Message);
+            }
+            finally { session!.Finish(); }
         }) { IsBackground = true, Name = "Kestrel emulation", Priority = ThreadPriority.AboveNormal };
         thread.Start();
         return ready.Task;
@@ -168,8 +181,15 @@ public sealed class EmulatorSession : IDisposable
                 SaveBattery();
             }
         }
-        while (_jobs.TryDequeue(out var job)) job();
-        // Shut down on this thread, where the core has always run.
+    }
+
+    /// Shuts down on this thread, where the core has always run: after the loop ends, and after a fault too.
+    private void Finish()
+    {
+        while (_jobs.TryDequeue(out var job))
+        {
+            try { job(); } catch (Exception error) { Log.Write("job: " + error.Message); }
+        }
         try { SaveBattery(); } catch (Exception error) { Log.Write("battery: " + error.Message); }
         if (_audioDevice != 0) Sdl.SDL_CloseAudioDevice(_audioDevice);
         _audioDevice = 0;
@@ -183,8 +203,11 @@ public sealed class EmulatorSession : IDisposable
         if (frames == 0) return;
         var step = sourceRate / OutputRate;
         var volume = Math.Clamp(Volume(), 0, 1);
+        // Positions run from -1 (between the last block's final frame and this block's first) up to, but not
+        // including, the last frame: each output interpolates frames i and i + 1. At equal rates (Mesen's 48 kHz) the
+        // step is exactly 1, so p lands on frames - 1 itself and would read past the end; it waits for the next block.
         var p = _resamplePosition;
-        while (p <= frames - 1)
+        while (p < frames - 1)
         {
             var i = (int)Math.Floor(p);
             var f = p - i;
