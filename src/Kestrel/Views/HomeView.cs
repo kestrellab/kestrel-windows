@@ -1,0 +1,277 @@
+using Kestrel.Controller;
+using Kestrel.Design;
+using Kestrel.Models;
+
+namespace Kestrel.Views;
+
+/// The touch layout, for the mouse here (iOS HomeView): the "Jump back in" shelf, then "Your games" with system chips
+/// and a cover grid. Wide art in a mixed grid, the console's box shape when one system is chosen.
+public sealed class HomeView : IPage
+{
+    private readonly AppModel _app;
+    private readonly Grid _root = new() { RowDefinitions = new RowDefinitions("Auto,*") };
+    private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly TextBox _search;
+    private GameSystem? _system;
+    private string _query = "";
+    private int _quickIndex;
+    private bool _active;
+
+    public Control View => _root;
+
+    public HomeView(AppModel app)
+    {
+        _app = app;
+
+        // MARK: Toolbar: the logo, then grid layout, quick menu, add and settings.
+        var logo = UI.HStack(7, MainWindow.MarkImage(28), Theme.Display("kestrel lab", 21).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        var buttons = UI.HStack(10,
+            UI.GlassIconButton(Icons.Grid, () => _app.SetLayout(AppSettings.LayoutMode.grid)).With(b => ToolTip.SetTip(b, "Switch to grid layout")),
+            UI.GlassIconButton(Icons.Sliders, () => _app.Window.TogglePanel()).With(b => ToolTip.SetTip(b, "Quick menu")),
+            UI.GlassIconButton(Icons.Plus, () => _ = _app.AddGamesAsync()).With(b => ToolTip.SetTip(b, "Add games")),
+            UI.GlassIconButton(Icons.Gear, () => _app.Window.ShowSettings()).With(b => ToolTip.SetTip(b, "Settings")));
+        _search = new TextBox
+        {
+            Watermark = "Search your games",
+            Margin = new Thickness(20, 0),
+            MaxWidth = 420,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center,
+            CornerRadius = new CornerRadius(18),
+        };
+        _search.TextChanged += (_, _) =>
+        {
+            _query = _search.Text ?? "";
+            Refresh();
+        };
+        var bar = new DockPanel { Margin = new Thickness(20, 10, 20, 4), LastChildFill = true };
+        DockPanel.SetDock(logo, Dock.Left);
+        DockPanel.SetDock(buttons, Dock.Right);
+        bar.Children.Add(logo);
+        bar.Children.Add(buttons);
+        bar.Children.Add(_search);
+        _root.Children.Add(bar);
+
+        Grid.SetRow(_scroll, 1);
+        _root.Children.Add(_scroll);
+        // The grid's columns and the shelf's card size follow the window's width.
+        _root.SizeChanged += (_, e) =>
+        {
+            if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 1) Refresh();
+        };
+    }
+
+    public void Activate()
+    {
+        _active = true;
+        // The mouse layout still answers a keyboard: left and right move Jump back in, Return opens its front game.
+        _app.Pad.Push("home", Handle);
+    }
+
+    public void Deactivate()
+    {
+        _active = false;
+        _app.Pad.Pop("home");
+    }
+
+    private void Handle(PadCommand command)
+    {
+        if (!_active) return;
+        var picks = _app.Library.QuickPlayGames(_system);
+        switch (command)
+        {
+            case PadCommand.left: if (_quickIndex > 0) { _quickIndex--; Refresh(); } break;
+            case PadCommand.right: if (_quickIndex < picks.Count - 1) { _quickIndex++; Refresh(); } break;
+            case PadCommand.confirm: if (_quickIndex < picks.Count) _app.OpenGame(picks[_quickIndex]); break;
+        }
+    }
+
+    public void Refresh()
+    {
+        var games = _app.Library.GamesIn(_system)
+            .Where(game => _query.Length == 0 || game.DisplayTitle.Contains(_query, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        var page = new StackPanel { Spacing = 26, Margin = new Thickness(0, 0, 0, 40) };
+        page.Children.Add(Theme.Display("Library", 34).With(t => t.Margin = new Thickness(20, 0, 20, -12)));
+        if (_app.Library.Games.Count == 0)
+        {
+            page.Children.Add(EmptyLibrary());
+        }
+        else
+        {
+            if (_query.Length == 0 && QuickPlayShelf() is Control shelf) page.Children.Add(shelf);
+            page.Children.Add(Emulated(games));
+        }
+        var offset = _scroll.Offset;
+        _scroll.Content = page;
+        _scroll.Offset = offset;
+    }
+
+    private Control Header(string title, string? subtitle)
+    {
+        var stack = UI.VStack(2, Theme.Display(title, 22), subtitle == null ? null : Theme.Body(subtitle, 13, opacity: 0.6));
+        stack.Margin = new Thickness(20, 0);
+        return stack;
+    }
+
+    private Control EmptyLibrary()
+    {
+        var button = Theme.Capsule(UI.HStack(8, Theme.Icon(Icons.Tray, 17), Theme.Display("Add games", 17).With(t => t.VerticalAlignment = VerticalAlignment.Center))
+            .With(s => s.HorizontalAlignment = HorizontalAlignment.Center), Theme.Brand, 52, 16);
+        button.CornerRadius = new CornerRadius(16);
+        button.Tap(() => _ = _app.AddGamesAsync());
+        var card = Theme.GlassCard(UI.VStack(16,
+            MainWindow.MarkImage(64).With(i => i.HorizontalAlignment = HorizontalAlignment.Left),
+            Theme.Display("Add your first game", 26),
+            Theme.Body("Pick a folder of your own game files. Kestrel Lab sorts each game by system and keeps it where it is.", 15, opacity: 0.6),
+            button), 28);
+        card.Padding = new Thickness(22);
+        card.MaxWidth = 560;
+        card.HorizontalAlignment = HorizontalAlignment.Left;
+        card.Margin = new Thickness(20, 8, 20, 0);
+        return card;
+    }
+
+    /// Jump back in: every game gets a wide card; the one in front wears the focus ring, the others are smaller and dim.
+    private Control? QuickPlayShelf()
+    {
+        var picks = _app.Library.QuickPlayGames(_system);
+        if (picks.Count == 0) return null;
+        _quickIndex = Math.Clamp(_quickIndex, 0, picks.Count - 1);
+        var aspect = ArtKind.wide.AspectRatio();
+        var width = Math.Max(160, Math.Min(_root.Bounds.Width - 20 - 56, 174 * 1.7 * aspect));
+        if (width <= 160 && _root.Bounds.Width <= 0) width = 560;
+        var height = width / aspect;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(20, 14, 20, 14) };
+        var cards = new List<Control>();
+        for (var i = 0; i < picks.Count; i++)
+        {
+            var index = i;
+            var game = picks[i];
+            var current = i == _quickIndex;
+            var art = new Border
+            {
+                Width = width, Height = height,
+                CornerRadius = new CornerRadius(12),
+                ClipToBounds = true,
+                Child = new GameArtwork(game, showsTitle: false),
+                BorderBrush = current ? Theme.Brand : Theme.Tint(0.16),
+                BorderThickness = new Thickness(current ? 3 : 0.5),
+                BoxShadow = current ? Theme.Shadow(Theme.U.Opacity(0.6), 18, 6) : default,
+            };
+            var play = Theme.Icon(Icons.Play, 10, Theme.Brand);
+            play.Opacity = current ? 1 : 0;
+            var name = Theme.Display(game.DisplayTitle, 12);
+            var tag = Theme.Body(game.System.Tag(), 11, FontWeight.SemiBold, 0.6);
+            tag.TextWrapping = TextWrapping.NoWrap;
+            var caption = UI.HStack(5, play, name, tag);
+            caption.Margin = new Thickness(2, 0);
+            var card = UI.VStack(6, art, caption);
+            card.Width = width;
+            card.RenderTransform = TransformOperations.Parse(current ? "scale(1)" : "scale(0.88)");
+            card.Opacity = current ? 1 : 0.55;
+            card.Tap(() =>
+            {
+                if (_quickIndex == index) _app.OpenGame(game);
+                else { _quickIndex = index; Refresh(); }
+            });
+            row.Children.Add(card);
+            cards.Add(card);
+        }
+        var scroll = new ScrollViewer
+        {
+            Content = row,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        var front = cards[_quickIndex];
+        Dispatcher.UIThread.Post(() =>
+        {
+            var origin = front.TranslatePoint(new Point(0, 0), row);
+            if (origin != null) UI.ScrollTo(scroll, new Vector(origin.Value.X - 20, 0), TimeSpan.FromSeconds(0.3));
+        }, DispatcherPriority.Loaded);
+        var header = Header(picks[0].LastPlayedAt == null ? "Quick play" : "Jump back in", null);
+        header.Margin = new Thickness(20, 0, 20, -14);
+        return UI.VStack(10, header, scroll);
+    }
+
+    private Control Emulated(List<Game> games)
+    {
+        var library = _app.Library;
+        var subtitle = $"{library.Games.Count} across {library.SystemsInLibrary.Count} systems";
+        var section = new StackPanel { Spacing = 14 };
+        section.Children.Add(Header("Your games", subtitle));
+
+        var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(20, 0) };
+        chips.Children.Add(Chip("All", _system == null, () => { _system = null; _quickIndex = 0; Refresh(); }));
+        foreach (var system in library.SystemsInLibrary)
+        {
+            var value = system;
+            chips.Children.Add(Chip(system.Tag(), _system == system, () => { _system = value; _quickIndex = 0; Refresh(); }));
+        }
+        section.Children.Add(new ScrollViewer { Content = chips, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+
+        if (games.Count == 0)
+            section.Children.Add(Theme.Body(_query.Length > 0 ? $"No games match \"{_query}\"." : "No games for this system yet.", 14, opacity: 0.6)
+                .With(t => t.Margin = new Thickness(20, 0)));
+
+        // One system: its box scans; otherwise wide art.
+        var mixed = _system == null;
+        var aspect = mixed ? ArtKind.wide.AspectRatio() : ArtKind.box.AspectRatio(_system);
+        var minWidth = 150.0;
+        var maxWidth = mixed ? 320.0 : 230.0;
+        var available = Math.Max(_root.Bounds.Width - 40, 300);
+        var columns = Math.Max(1, (int)((available + 14) / (minWidth + 14)));
+        while (columns > 1 && (available - 14 * (columns - 1)) / columns < minWidth) columns--;
+        var tileWidth = Math.Min(maxWidth, (available - 14 * (columns - 1)) / columns);
+        var grid = new WrapPanel { Margin = new Thickness(20, 0), ItemWidth = tileWidth + 14 };
+        foreach (var game in games)
+        {
+            var art = new Border
+            {
+                Width = tileWidth, Height = tileWidth / aspect,
+                CornerRadius = new CornerRadius(10), ClipToBounds = true,
+                Child = new GameArtwork(game, showsTitle: !mixed && !_app.Settings.HideGameNames),
+                BorderBrush = mixed ? Theme.Tint(0.12) : null,
+                BorderThickness = new Thickness(mixed ? 0.5 : 0),
+            };
+            var tile = new StackPanel { Spacing = 6, Width = tileWidth, Margin = new Thickness(0, 0, 14, 14) };
+            tile.Children.Add(art);
+            if (mixed && !_app.Settings.HideGameNames)
+            {
+                var name = Theme.Display(game.DisplayTitle, 12, FontWeight.SemiBold);
+                name.TextWrapping = TextWrapping.Wrap;
+                name.MaxLines = 2;
+                name.Height = 34;
+                var tag = Theme.Body(game.System.Tag(), 11, FontWeight.SemiBold, 0.6);
+                tag.TextWrapping = TextWrapping.NoWrap;
+                var line = new DockPanel { Margin = new Thickness(2, 0) };
+                DockPanel.SetDock(tag, Dock.Right);
+                line.Children.Add(tag);
+                line.Children.Add(name);
+                tile.Children.Add(line);
+            }
+            var captured = game;
+            tile.Tap(() => _app.OpenGame(captured));
+            tile.ContextMenu = ContextMenuFor(game);
+            grid.Children.Add(tile);
+        }
+        section.Children.Add(grid);
+        return section;
+    }
+
+    private ContextMenu ContextMenuFor(Game game)
+    {
+        var favorite = new MenuItem { Header = game.IsFavorite ? "Remove favorite" : "Favorite" };
+        favorite.Click += (_, _) => _app.Library.ToggleFavorite(game);
+        var remove = new MenuItem { Header = "Remove from library" };
+        remove.Click += (_, _) => _app.Library.Remove(game);
+        return new ContextMenu { Items = { favorite, remove } };
+    }
+
+    private static Control Chip(string title, bool selected, Action action)
+    {
+        var label = Theme.Mono(title, 13, FontWeight.SemiBold);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        return Theme.Capsule(label, selected ? Theme.Brand : Theme.Tint(0.1), 34, 14).Tap(action);
+    }
+}

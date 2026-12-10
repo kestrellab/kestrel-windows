@@ -1,0 +1,36 @@
+diff --git a/Core/MemoryManager.cpp b/Core/MemoryManager.cpp
+index 44243c1..27beebb 100644
+--- a/Core/MemoryManager.cpp
++++ b/Core/MemoryManager.cpp
+@@ -412,7 +412,30 @@ bool MemoryManager::IsWorkRam(uint32_t cpuAddress)
+ 
+ void MemoryManager::Serialize(Serializer &s)
+ {
+-	s.Stream(_masterClock, _openBus, _cpuSpeed, _hClock, _dramRefreshPosition);
++	//Kestrel Lab: the next timed event (DRAM refresh, HDMA, end of scanline) is saved with the clock. A loaded
++	//state used to keep the event of whatever ran last (run-ahead's hidden frames load a state every frame). When
++	//that event's time was already behind _hClock, the event never came and the scanline ran on until _hClock
++	//wrapped (about 48 scanlines' time), and a refresh could land a few clocks off.
++	uint8_t nextEvent = (uint8_t)_nextEvent;
++	uint16_t nextEventClock = _nextEventClock;
++	ValueInfo<uint8_t> nextEventInfo = { &nextEvent, 0xFF };
++	ValueInfo<uint16_t> nextEventClockInfo = { &nextEventClock, 0 };
++	s.Stream(_masterClock, _openBus, _cpuSpeed, _hClock, _dramRefreshPosition, nextEventInfo, nextEventClockInfo);
++	if(!s.IsSaving()) {
++		if(nextEvent <= (uint8_t)SnesEventType::EndOfScanline) {
++			_nextEvent = (SnesEventType)nextEvent;
++			_nextEventClock = nextEventClock;
++		} else if(_nextEventClock <= _hClock) {
++			//A state from before this change, whose event would be missed: the line's next event that is still ahead.
++			if(_hClock < _dramRefreshPosition) {
++				_nextEvent = SnesEventType::DramRefresh;
++				_nextEventClock = _dramRefreshPosition;
++			} else {
++				_nextEvent = SnesEventType::EndOfScanline;
++				_nextEventClock = std::max<uint16_t>(1360, (_hClock + 2) & ~1);
++			}
++		}
++	}
+ 	s.StreamArray(_workRam, MemoryManager::WorkRamSize);
+ 
+ 	if(s.GetVersion() < 8) {

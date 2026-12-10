@@ -1,0 +1,247 @@
+using System.Diagnostics;
+using Kestrel.Controller;
+using Kestrel.Design;
+using Kestrel.Emulation;
+using Kestrel.Models;
+
+namespace Kestrel.Views;
+
+/// A game's page, laid out as the iOS GameDetailView is in landscape: the cover and quick actions on the left; the
+/// system pill, title, detail pills, Play and the game's buttons on the right.
+public sealed class GameDetailView : IPage
+{
+    private readonly AppModel _app;
+    private readonly Game _game;
+    private readonly Border _root;
+    private readonly List<(FocusRing ring, Action action)> _focusables = new();
+    private int _focus;
+
+    public Control View => _root;
+
+    public GameDetailView(AppModel app, Game game)
+    {
+        _app = app;
+        _game = game;
+        _root = new Border
+        {
+            CornerRadius = new CornerRadius(28),
+            ClipToBounds = true,
+            MaxWidth = 1100,
+            MaxHeight = 760,
+            Margin = new Thickness(32),
+            BorderBrush = Theme.Tint(0.16),
+            BorderThickness = new Thickness(1),
+            BoxShadow = Theme.Shadow(Colors.Black.Opacity(0.5), 30, 14),
+        };
+        Build();
+    }
+
+    private void Build()
+    {
+        _focusables.Clear();
+        var game = _game;
+        var background = new Grid();
+        // The game's colours behind everything (iOS blurs the artwork there).
+        background.Children.Add(new Border { Background = new SolidColorBrush(Theme.Graphite) });
+        background.Children.Add(new Border { Background = game.System.Gradient(), Opacity = 0.35 });
+        background.Children.Add(new Border { Background = Theme.Vertical((Theme.Graphite.Opacity(0.55), 0), (Theme.Graphite.Opacity(0.85), 1)) });
+
+        // MARK: Left: the cover and the secondary row.
+        var aspect = ArtKind.box.AspectRatio(game.System);
+        var coverWidth = Math.Min(400 * aspect, 440);
+        var cover = new Border
+        {
+            Width = coverWidth, Height = coverWidth / aspect,
+            CornerRadius = new CornerRadius(14), ClipToBounds = true,
+            Child = new GameArtwork(game, showsTitle: true, showsSystemTag: false),
+            BorderBrush = Theme.Tint(0.18), BorderThickness = new Thickness(1),
+            BoxShadow = Theme.Shadow(Colors.Black.Opacity(0.5), 24, 12),
+        };
+        var secondary = new UniformGrid { Rows = 1, Margin = new Thickness(-6, 0) };
+        secondary.Children.Add(Focusable(SecondaryTile(game.IsFavorite ? "Favorited" : "Favorite", game.IsFavorite ? Icons.StarFill : Icons.Star),
+            () => { _app.Library.ToggleFavorite(game); Rebuild(); }, 18, 1.04).Pad(6, 0, 6, 0));
+        secondary.Children.Add(Focusable(SecondaryTile("Show file", Icons.Folder), ShowFile, 18, 1.04).Pad(6, 0, 6, 0));
+        secondary.Children.Add(Focusable(SecondaryTile("Remove", Icons.Trash), Remove, 18, 1.04).Pad(6, 0, 6, 0));
+        var left = UI.VStack(12, cover, secondary);
+        left.Width = Math.Max(coverWidth, 280);
+        left.VerticalAlignment = VerticalAlignment.Center;
+
+        // MARK: Right: title, details, Play, buttons.
+        var pill = Theme.Capsule(UI.HStack(4,
+                Theme.Body(game.System.Name().ToUpperInvariant(), 12, FontWeight.Heavy).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.LetterSpacing = 1.2; }),
+                Theme.Icon(Icons.ChevronUpDown, 8)),
+            Theme.Brand, 24, 9);
+        pill.HorizontalAlignment = HorizontalAlignment.Left;
+        var title = Theme.Display(game.DisplayTitle, 26);
+        title.TextWrapping = TextWrapping.Wrap;
+        title.MaxLines = 3;
+        var titleBlock = UI.VStack(6, pill, title);
+
+        var chips = new WrapPanel();
+        void Chip(string glyph, string text)
+        {
+            var label = UI.HStack(6, Theme.Icon(glyph, 12, Theme.Tint(0.85)), Theme.Body(text, 12, FontWeight.Medium, 0.85).With(t => t.TextWrapping = TextWrapping.NoWrap));
+            chips.Children.Add(new Border
+            {
+                Child = label, Padding = new Thickness(10, 6), CornerRadius = new CornerRadius(14),
+                Background = Theme.Tint(0.1), Margin = new Thickness(0, 0, 6, 6),
+            });
+        }
+        Chip(Icons.Clock, game.LastPlayedAt is DateTime played ? $"Played {Relative(played)}" : "Not played yet");
+        if (game.System.SupportsSaveStates())
+        {
+            var saves = SaveStateStore.Slots(game.Id).Count;
+            Chip(Icons.SaveState, saves == 0 ? "No saves" : saves == 1 ? "1 save" : $"{saves} saves");
+        }
+        if (game.PlaySeconds > 0) Chip(Icons.Hourglass, $"{Game.PlaytimeText(game.PlaySeconds)} played");
+        Chip(Icons.Drive, game.SizeText);
+        Chip(Icons.Calendar, $"Added {game.AddedAt.ToLocalTime():MMM d, yyyy}");
+
+        var playable = CoreCatalog.CanPlay(game.System);
+        var playLabel = UI.HStack(8, Theme.Icon(Icons.Play, 16), Theme.Display("Play", 18).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        playLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        playLabel.VerticalAlignment = VerticalAlignment.Center;
+        var playButton = new Border
+        {
+            Child = playLabel, MinHeight = 56, CornerRadius = new CornerRadius(18),
+            Background = Theme.Brand, Opacity = playable ? 1 : 0.5,
+        };
+        var play = Focusable(playButton, () => _ = _app.PlayAsync(game), 18, 1.03);
+        _focus = _focusables.Count - 1;
+
+        var cells = new UniformGrid { Columns = 2, Margin = new Thickness(-5) };
+        cells.Children.Add(Focusable(Cell("Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
+        cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));
+
+        var notice = playable ? null : Theme.Body($"{game.System.Name()} games can't be played in this build yet. NES and Super NES games can; more systems are on the way.", 13, opacity: 0.65);
+        var right = UI.VStack(12, titleBlock, chips, play, notice, cells);
+        right.MaxWidth = 520;
+        right.VerticalAlignment = VerticalAlignment.Center;
+
+        var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(24, 56, 24, 24) };
+        Grid.SetColumn(right, 1);
+        right.Margin = new Thickness(24, 0, 0, 0);
+        columns.Children.Add(left);
+        columns.Children.Add(right);
+        var scroll = new ScrollViewer { Content = columns, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        background.Children.Add(scroll);
+
+        // A close button, top left (the landscape sheet has one on iOS).
+        var close = new Border
+        {
+            Child = Theme.Icon(Icons.Close, 15), Width = 38, Height = 38, CornerRadius = new CornerRadius(19),
+            Background = Theme.Tint(0.14), BorderBrush = Theme.Tint(0.2), BorderThickness = new Thickness(1),
+        };
+        var closeRing = Focusable(close, () => _app.Window.CloseSheet(), 19, 1.07);
+        closeRing.HorizontalAlignment = HorizontalAlignment.Left;
+        closeRing.VerticalAlignment = VerticalAlignment.Top;
+        closeRing.Margin = new Thickness(14, 12, 0, 0);
+        background.Children.Add(closeRing);
+
+        _root.Child = background;
+        SetFocus(_focus);
+    }
+
+    private void Rebuild()
+    {
+        var focus = _focus;
+        Build();
+        SetFocus(focus);
+    }
+
+    private FocusRing Focusable(Control content, Action action, double radius, double scale)
+    {
+        var ring = new FocusRing(content, radius, scale, 3);
+        var index = _focusables.Count;
+        ring.Tap(() => { SetFocus(index); action(); });
+        _focusables.Add((ring, action));
+        return ring;
+    }
+
+    private static Control SecondaryTile(string title, string glyph)
+    {
+        var stack = UI.VStack(6, Theme.Icon(glyph, 18), Theme.Body(title, 12).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; }));
+        stack.VerticalAlignment = VerticalAlignment.Center;
+        var card = Theme.GlassCard(stack, 18);
+        card.MinHeight = 64;
+        return card;
+    }
+
+    private static Control Cell(string title, string glyph)
+    {
+        var row = UI.HStack(10, Theme.Icon(glyph, 17), Theme.Body(title, 14, FontWeight.SemiBold).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.VerticalAlignment = VerticalAlignment.Center; }));
+        row.VerticalAlignment = VerticalAlignment.Center;
+        row.Margin = new Thickness(16, 0);
+        var card = Theme.GlassCard(row, 18);
+        card.MinHeight = 52;
+        return card;
+    }
+
+    private static string Relative(DateTime utc)
+    {
+        var span = DateTime.UtcNow - utc;
+        if (span.TotalMinutes < 1) return "now";
+        if (span.TotalHours < 1) return $"{(int)span.TotalMinutes} min. ago";
+        if (span.TotalDays < 1) return $"{(int)span.TotalHours} hr. ago";
+        if (span.TotalDays < 2) return "yesterday";
+        if (span.TotalDays < 7) return $"{(int)span.TotalDays} days ago";
+        return utc.ToLocalTime().ToString("MMM d");
+    }
+
+    private void ShowFile()
+    {
+        if (!File.Exists(_game.Path)) { _app.Window.ShowToast("The game's file isn't where it was added from"); return; }
+        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_game.Path}\"") { UseShellExecute = true });
+    }
+
+    private void OpenSaves()
+    {
+        var folder = SaveStateStore.Directory(_game.Id);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+    }
+
+    private void Remove()
+    {
+        _app.Library.Remove(_game);
+        _app.Window.CloseSheet();
+        _app.Window.ShowToast("Removed from your library. The file is still in its folder.");
+    }
+
+    private void SetFocus(int index)
+    {
+        if (_focusables.Count == 0) return;
+        _focus = Math.Clamp(index, 0, _focusables.Count - 1);
+        for (var i = 0; i < _focusables.Count; i++) _focusables[i].ring.Focused = i == _focus && _app.Pad.IsConnected;
+    }
+
+    public void Activate() => _app.Pad.Push("detail", Handle);
+
+    public void Deactivate() => _app.Pad.Pop("detail");
+
+    public void Refresh() { }
+
+    private void Handle(PadCommand command)
+    {
+        switch (command)
+        {
+            case PadCommand.up or PadCommand.left:
+                SetFocus((_focus - 1 + _focusables.Count) % _focusables.Count);
+                _focusables[_focus].ring.Focused = true;
+                break;
+            case PadCommand.down or PadCommand.right:
+                SetFocus((_focus + 1) % _focusables.Count);
+                _focusables[_focus].ring.Focused = true;
+                break;
+            case PadCommand.confirm:
+                _focusables[_focus].action();
+                break;
+            case PadCommand.favorite:
+                _app.Library.ToggleFavorite(_game);
+                Rebuild();
+                break;
+            case PadCommand.back:
+                _app.Window.CloseSheet();
+                break;
+        }
+    }
+}

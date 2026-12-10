@@ -1,0 +1,394 @@
+using Kestrel.Controller;
+using Kestrel.Design;
+using Kestrel.Models;
+
+namespace Kestrel.Views;
+
+/// The controller layout: one full-screen grid where focus moves with the d-pad and everything is reachable from
+/// buttons. A port of the iOS ConsoleGridView: tabs All, Recent, then one per system; it opens on Recent; A opens,
+/// L/R change tabs, B goes back to the home tab, Y favorites.
+public sealed class ConsoleGridView : IPage
+{
+    private abstract record Tab
+    {
+        public sealed record All : Tab;
+        public sealed record Recent : Tab;
+        public sealed record System(GameSystem Value) : Tab;
+
+        public string Title => this switch
+        {
+            All => "All",
+            Recent => "Recent",
+            System s => s.Value.Tag(),
+            _ => "",
+        };
+    }
+
+    private abstract record Item
+    {
+        public sealed record GameItem(Game Game) : Item;
+        public sealed record Add : Item;
+    }
+
+    private readonly AppModel _app;
+    private readonly Grid _root = new();
+    private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(20, 0) };
+    private readonly ScrollViewer _tabScroll;
+    private readonly ScrollViewer _scroll;
+    private readonly Border _hintBar;
+    private readonly TextBlock _focusTitle = Theme.Display("", 17);
+    private readonly TextBlock _focusSubtitle = Theme.Mono("", 12);
+    private readonly StackPanel _hints;
+    private readonly TextBlock _brandName = Theme.Display("kestrel lab", 22);
+    private readonly Border _controllerChip;
+    private readonly TextBlock _controllerName = Theme.Body("", 12, FontWeight.SemiBold);
+    private readonly List<FocusRing> _tiles = new();
+    private List<Item> _items = new();
+    private List<Tab> _tabs = new();
+    private int _focus;
+    private int _tabIndex;
+    private bool _startedOnHomeTab;
+    private int _columns = 4;
+    private bool _shelf;
+    private bool _active;
+
+    public Control View => _root;
+
+    public ConsoleGridView(AppModel app)
+    {
+        _app = app;
+        _root.RowDefinitions = new RowDefinitions("Auto,Auto,*");
+
+        // MARK: Top bar
+        _controllerChip = Theme.Capsule(UI.HStack(6, Theme.Icon(Icons.Controller, 13), _controllerName), Theme.Tint(0.1), 30, 10);
+        _controllerName.TextWrapping = TextWrapping.NoWrap;
+        _controllerName.VerticalAlignment = VerticalAlignment.Center;
+        var status = Theme.GlassCard(new StatusCluster().Pad(12, 0, 12, 0), 18);
+        status.Height = 36;
+        status.Tap(() => _app.Window.TogglePanel());
+        var right = UI.HStack(12, _controllerChip, status,
+            UI.GlassIconButton(Icons.List, () => _app.SetLayout(AppSettings.LayoutMode.touch)),
+            UI.GlassIconButton(Icons.Gear, () => _app.Window.ShowSettings()));
+        var topBar = new DockPanel { Margin = new Thickness(20, 8, 20, 0), LastChildFill = false };
+        var brand = UI.HStack(12, MainWindow.MarkImage(30), _brandName);
+        _brandName.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(brand, Dock.Left);
+        DockPanel.SetDock(right, Dock.Right);
+        topBar.Children.Add(brand);
+        topBar.Children.Add(right);
+        _root.Children.Add(topBar);
+
+        // MARK: Tab bar
+        _tabScroll = new ScrollViewer
+        {
+            Content = _tabStrip,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Margin = new Thickness(0, 14, 0, 0),
+        };
+        Grid.SetRow(_tabScroll, 1);
+        _root.Children.Add(_tabScroll);
+
+        // MARK: Grid
+        _scroll = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            // Tiles fade out under the tabs instead of being cut by a hard edge.
+            OpacityMask = Theme.Linear(new RelativePoint(0, 0, RelativeUnit.Absolute), new RelativePoint(0, 26, RelativeUnit.Absolute),
+                (Colors.Transparent, 0), (Colors.Black, 1)),
+        };
+        Grid.SetRow(_scroll, 2);
+        _root.Children.Add(_scroll);
+
+        // MARK: Hint bar, floating over the grid
+        _focusSubtitle.Foreground = Theme.Tint(0.65);
+        _focusTitle.MaxLines = 1;
+        _hints = UI.HStack(16, Hint("A", "Open"), Hint("Y", "Favorite"), Hint("L1 R1", "Tabs"), Hint("☰", "Menu"));
+        _hints.VerticalAlignment = VerticalAlignment.Center;
+        var bar = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(_hints, Dock.Right);
+        bar.Children.Add(_hints);
+        var title = UI.VStack(1, _focusTitle, _focusSubtitle);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        bar.Children.Add(title);
+        _hintBar = Theme.GlassCard(bar, 24);
+        _hintBar.Background = new SolidColorBrush(Theme.Substrate.Opacity(0.82));
+        _hintBar.Padding = new Thickness(18, 0);
+        _hintBar.Height = 52;
+        _hintBar.BoxShadow = Theme.Shadow(Colors.Black.Opacity(0.4), 18, 8);
+        _hintBar.Margin = new Thickness(16, 8, 16, 6);
+        _hintBar.VerticalAlignment = VerticalAlignment.Bottom;
+        Grid.SetRow(_hintBar, 2);
+        _root.Children.Add(_hintBar);
+
+        _root.SizeChanged += (_, _) => Layout();
+        _app.Pad.ConnectionChanged += UpdateChrome;
+    }
+
+    private static Control Hint(string glyph, string label)
+    {
+        var key = Theme.Capsule(Theme.Mono(glyph, 11, FontWeight.Bold).With(t => t.HorizontalAlignment = HorizontalAlignment.Center), Theme.Tint(0.18), 24, 7);
+        key.MinWidth = 24;
+        var text = Theme.Body(label, 12, FontWeight.SemiBold);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        return UI.HStack(6, key, text);
+    }
+
+    // MARK: Data
+
+    private IReadOnlyList<Game> RecentGames => _app.Library.RecentGames;
+
+    private List<Tab> BuildTabs()
+    {
+        var tabs = new List<Tab> { new Tab.All() };
+        if (RecentGames.Count > 0) tabs.Add(new Tab.Recent());
+        tabs.AddRange(_app.Library.SystemsInLibrary.Select(system => (Tab)new Tab.System(system)));
+        return tabs;
+    }
+
+    private Tab CurrentTab => _tabs[Math.Min(_tabIndex, _tabs.Count - 1)];
+
+    /// Recent when there is one, otherwise All. The grid opens here and B returns here.
+    private int HomeTabIndex => Math.Max(0, _tabs.FindIndex(tab => tab is Tab.Recent));
+
+    private List<Item> BuildItems() => CurrentTab switch
+    {
+        Tab.All => _app.Library.GamesIn(null).Select(game => (Item)new Item.GameItem(game)).Append(new Item.Add()).ToList(),
+        Tab.Recent => RecentGames.Select(game => (Item)new Item.GameItem(game)).ToList(),
+        Tab.System s => _app.Library.GamesIn(s.Value).Select(game => (Item)new Item.GameItem(game)).Append(new Item.Add()).ToList(),
+        _ => new List<Item>(),
+    };
+
+    /// A system tab shows that console's box shape; mixed tabs show portrait art.
+    private double TileAspect => CurrentTab is Tab.System s ? ArtKind.box.AspectRatio(s.Value) : ArtKind.portrait.AspectRatio();
+
+    // MARK: Page
+
+    public void Activate()
+    {
+        _active = true;
+        _app.Pad.Push("grid", Handle);
+        UpdateChrome();
+    }
+
+    public void Deactivate()
+    {
+        _active = false;
+        _app.Pad.Pop("grid");
+    }
+
+    public void Refresh()
+    {
+        _tabs = BuildTabs();
+        if (!_startedOnHomeTab)
+        {
+            _startedOnHomeTab = true;
+            _tabIndex = HomeTabIndex;
+            _focus = 0;
+        }
+        _tabIndex = Math.Min(_tabIndex, _tabs.Count - 1);
+        RebuildTabs();
+        RebuildItems();
+        UpdateChrome();
+    }
+
+    private void UpdateChrome()
+    {
+        var narrow = _root.Bounds.Width is > 0 and < 600;
+        _brandName.IsVisible = !narrow;
+        _controllerChip.IsVisible = _app.Pad.IsConnected;
+        _controllerName.Text = narrow ? "" : string.IsNullOrEmpty(_app.Pad.Name) ? "Controller" : _app.Pad.Name;
+        _hints.IsVisible = _app.Pad.IsConnected;
+        _hintBar.IsVisible = !(_app.Settings.HideGameNames && !_app.Pad.IsConnected);
+        _focusTitle.IsVisible = _focusSubtitle.IsVisible = !_app.Settings.HideGameNames;
+        UpdateFocusText();
+    }
+
+    private void RebuildTabs()
+    {
+        _tabStrip.Children.Clear();
+        for (var i = 0; i < _tabs.Count; i++)
+        {
+            var index = i;
+            var label = Theme.Mono(_tabs[i].Title, 13, FontWeight.SemiBold);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            var capsule = Theme.Capsule(label, index == _tabIndex ? Theme.Brand : Theme.Tint(0.1), 36, 16);
+            capsule.Tap(() =>
+            {
+                _tabIndex = index;
+                _focus = 0;
+                RebuildTabs();
+                RebuildItems();
+            });
+            _tabStrip.Children.Add(capsule);
+        }
+        if (_tabStrip.Children.Count > _tabIndex)
+        {
+            var selected = _tabStrip.Children[_tabIndex];
+            Dispatcher.UIThread.Post(() => UI.ScrollToCenter(_tabScroll, selected, horizontal: true), DispatcherPriority.Loaded);
+        }
+    }
+
+    private void Layout()
+    {
+        var size = _root.Bounds.Size;
+        // A short, wide window gets the single shelf; taller ones keep the multi-row grid.
+        var shelf = size.Height < 480 && size.Width > size.Height;
+        var columns = shelf ? 1 : Math.Max(2, (int)((size.Width - 40) / 172));
+        if (shelf != _shelf || columns != _columns)
+        {
+            _shelf = shelf;
+            _columns = columns;
+            RebuildItems();
+        }
+        UpdateChrome();
+    }
+
+    private void RebuildItems()
+    {
+        _items = BuildItems();
+        _focus = Math.Clamp(_focus, 0, Math.Max(_items.Count - 1, 0));
+        _tiles.Clear();
+        var aspect = TileAspect;
+        Panel panel;
+        if (_shelf)
+        {
+            // One row of covers that scrolls sideways, sized to the space between the tabs and the info strip.
+            var height = Math.Max(120, _scroll.Bounds.Height - 14 - 10 - 52 - 14);
+            panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Margin = new Thickness(24, 14, 24, 10 + 66) };
+            foreach (var item in _items) panel.Children.Add(new UI.HeightAspectBox { Aspect = aspect, TileHeight = height, Child = Tile(item) });
+            _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
+            _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        }
+        else
+        {
+            var grid = new UniformGrid { Columns = _columns, Margin = new Thickness(12, 10, 12, 10 + 66) };
+            foreach (var item in _items)
+                grid.Children.Add(new UI.AspectBox { Aspect = aspect, Margin = new Thickness(8), Child = Tile(item), VerticalAlignment = VerticalAlignment.Top });
+            // UniformGrid fills rows: an empty tab still gets its column widths.
+            panel = grid;
+            _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        }
+        _scroll.Content = panel;
+        _scroll.Offset = default;
+        SetFocus(_focus, scroll: false);
+    }
+
+    private Control Tile(Item item)
+    {
+        var index = _tiles.Count;
+        Control content = item switch
+        {
+            Item.GameItem g => new GameArtwork(g.Game),
+            _ => AddTile(),
+        };
+        var ring = new FocusRing(content, 12);
+        ring.Tap(() =>
+        {
+            if (_focus == index) Activate(_items[index]);
+            else SetFocus(index);
+        });
+        if (item is Item.GameItem gameItem) ring.ContextMenu = GameContextMenu(gameItem.Game);
+        _tiles.Add(ring);
+        return ring;
+    }
+
+    private static Control AddTile()
+    {
+        var label = Theme.Display("Import", 15, FontWeight.SemiBold);
+        label.Foreground = Theme.Tint(0.85);
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        var plus = Theme.Icon(Icons.Plus, 34, Theme.Tint(0.85));
+        var stack = UI.VStack(10, plus, label);
+        stack.VerticalAlignment = VerticalAlignment.Center;
+        stack.HorizontalAlignment = HorizontalAlignment.Center;
+        return new Border { Background = Theme.Tint(0.07), Child = stack };
+    }
+
+    private ContextMenu GameContextMenu(Game game)
+    {
+        var favorite = new MenuItem { Header = game.IsFavorite ? "Remove favorite" : "Favorite" };
+        favorite.Click += (_, _) => _app.Library.ToggleFavorite(game);
+        var open = new MenuItem { Header = "Open" };
+        open.Click += (_, _) => _app.OpenGame(game);
+        var remove = new MenuItem { Header = "Remove from library" };
+        remove.Click += (_, _) => _app.Library.Remove(game);
+        return new ContextMenu { Items = { open, favorite, remove } };
+    }
+
+    private void SetFocus(int index, bool scroll = true)
+    {
+        if (_items.Count == 0) { _focus = 0; UpdateFocusText(); return; }
+        _focus = Math.Clamp(index, 0, _items.Count - 1);
+        for (var i = 0; i < _tiles.Count; i++) _tiles[i].Focused = i == _focus;
+        UpdateFocusText();
+        if (scroll && _focus < _tiles.Count) UI.ScrollToCenter(_scroll, _tiles[_focus], horizontal: _shelf);
+    }
+
+    private void UpdateFocusText()
+    {
+        var focused = _focus < _items.Count ? _items[_focus] : null;
+        switch (focused)
+        {
+            case Item.GameItem g:
+                _focusTitle.Text = g.Game.DisplayTitle;
+                _focusSubtitle.Text = $"{g.Game.System.Name()} · {g.Game.SizeText}";
+                break;
+            default:
+                _focusTitle.Text = "Import games";
+                _focusSubtitle.Text = "A folder of your own game files";
+                break;
+        }
+    }
+
+    // MARK: Input
+
+    private void Activate(Item item)
+    {
+        switch (item)
+        {
+            case Item.GameItem g: _app.OpenGame(g.Game); break;
+            default: _ = _app.AddGamesAsync(); break;
+        }
+    }
+
+    private void Handle(PadCommand command)
+    {
+        if (!_active) return;
+        var last = Math.Max(_items.Count - 1, 0);
+        switch (command)
+        {
+            case PadCommand.left: SetFocus(Math.Max(_focus - 1, 0)); break;
+            case PadCommand.right: SetFocus(Math.Min(_focus + 1, last)); break;
+            case PadCommand.up: if (!_shelf && _focus - _columns >= 0) SetFocus(_focus - _columns); break;
+            case PadCommand.down: if (!_shelf) SetFocus(Math.Min(_focus + _columns, last)); break;
+            case PadCommand.confirm: if (_focus < _items.Count) Activate(_items[_focus]); break;
+            case PadCommand.favorite:
+                if (_focus < _items.Count && _items[_focus] is Item.GameItem g) _app.Library.ToggleFavorite(g.Game);
+                break;
+            case PadCommand.previousTab: SwitchTab(-1); break;
+            case PadCommand.nextTab: SwitchTab(1); break;
+            case PadCommand.back:
+                if (_tabIndex != HomeTabIndex)
+                {
+                    _tabIndex = HomeTabIndex;
+                    _focus = 0;
+                    RebuildTabs();
+                    RebuildItems();
+                }
+                break;
+        }
+    }
+
+    private void SwitchTab(int step)
+    {
+        var count = _tabs.Count;
+        if (count == 0) return;
+        _tabIndex = (_tabIndex + step + count) % count;
+        _focus = 0;
+        RebuildTabs();
+        RebuildItems();
+    }
+}

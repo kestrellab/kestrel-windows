@@ -1,0 +1,57 @@
+using System.Text.RegularExpressions;
+
+namespace Kestrel.Models;
+
+/// One game in the library. The file stays where the player keeps it; the library only remembers it.
+public sealed class Game
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Title { get; set; } = "";
+    public string? CustomTitle { get; set; }
+    public GameSystem System { get; set; }
+    public string Path { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public DateTime AddedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? LastPlayedAt { get; set; }
+    public double PlaySeconds { get; set; }
+    public bool IsFavorite { get; set; }
+    /// SHA-256 of the file, filled in the background; the cloud library knows games by it (docs/sync-format.md).
+    public string? Sha256 { get; set; }
+
+    public string DisplayTitle => string.IsNullOrEmpty(CustomTitle) ? Title : CustomTitle!;
+
+    public string SizeText => FormatBytes(SizeBytes);
+
+    /// Apple's ByteCountFormatter with countStyle .file: decimal units.
+    public static string FormatBytes(long bytes)
+    {
+        if (bytes < 1000) return bytes == 1 ? "1 byte" : $"{bytes} bytes";
+        string[] units = { "KB", "MB", "GB", "TB" };
+        double value = bytes;
+        var unit = -1;
+        while (value >= 1000 && unit < units.Length - 1) { value /= 1000; unit++; }
+        return unit == 0 ? $"{Math.Round(value):0} KB" : $"{value:0.#} {units[unit]}";
+    }
+
+    /// "3 h 5 min", "12 min" or "Under a minute".
+    public static string PlaytimeText(double seconds)
+    {
+        if (seconds < 60) return "Under a minute";
+        var total = (int)(seconds / 60);
+        if (seconds >= 3600) return $"{total / 60} h {total % 60} min";
+        return $"{total} min";
+    }
+
+    /// Turns "Some_Game (USA) [!].iso" into "Some Game" (RomIdentifier.cleanTitle).
+    public static string CleanTitle(string path)
+    {
+        var name = global::System.IO.Path.GetFileNameWithoutExtension(path);
+        var original = name;
+        if (name.EndsWith(".nkit", StringComparison.OrdinalIgnoreCase)) name = name[..^5];
+        name = Regex.Replace(name, @"\s*[\(\[][^\)\]]*[\)\]]", "");
+        name = name.Replace("_", " ");
+        name = Regex.Replace(name, @"\s{2,}", " ");
+        name = name.Trim();
+        return name.Length == 0 ? original : name;
+    }
+}

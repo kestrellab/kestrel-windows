@@ -1,0 +1,184 @@
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Kestrel.Design;
+using Kestrel.Models;
+
+namespace Kestrel.Views;
+
+/// A screen that takes controller input while it is in front.
+public interface IPage
+{
+    Control View { get; }
+    void Activate();
+    void Deactivate();
+    void Refresh();
+}
+
+/// The library window: the aurora, the home screen (controller grid or touch layout), and sheets over it.
+public sealed class MainWindow : Window
+{
+    public AppModel Model { get; }
+    public AuroraBackground Aurora { get; } = new();
+    private readonly ContentControl _page = new();
+    private readonly Grid _sheetLayer = new() { IsVisible = false };
+    private readonly Grid _panelLayer = new() { IsVisible = false };
+    private readonly Border _toast;
+    private readonly TextBlock _toastText;
+    private DispatcherTimer? _toastTimer;
+    private IPage? _home;
+    private ConsoleGridView? _grid;
+    private HomeView? _touch;
+    private IPage? _sheet;
+    private QuickPanel? _panel;
+
+    public static Bitmap Mark { get; } = new(AssetLoader.Open(new Uri("avares://KestrelLab/Assets/KestrelMark.png")));
+
+    public MainWindow()
+    {
+        Title = "Kestrel Lab";
+        Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://KestrelLab/Assets/kestrel.ico")));
+        Width = 1280;
+        Height = 800;
+        MinWidth = 640;
+        MinHeight = 420;
+        Background = new SolidColorBrush(Theme.Graphite);
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Model = new AppModel(this);
+
+        _toastText = Theme.Body("", 14, FontWeight.SemiBold);
+        _toast = new Border
+        {
+            Child = _toastText,
+            Padding = new Thickness(18, 10),
+            CornerRadius = new CornerRadius(20),
+            Background = new SolidColorBrush(Theme.Substrate.Opacity(0.94)),
+            BorderBrush = Theme.Tint(0.16),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 24, 0, 0),
+            Opacity = 0,
+            IsHitTestVisible = false,
+            Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.2) } },
+        };
+
+        var root = new Grid();
+        root.Children.Add(Aurora);
+        root.Children.Add(_page);
+        root.Children.Add(_sheetLayer);
+        root.Children.Add(_panelLayer);
+        root.Children.Add(_toast);
+        Content = root;
+
+        AddHandler(KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) => Model.Pad.KeyUp(e.Key), Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        Deactivated += (_, _) => Model.Pad.ResetKeys();
+        Model.Library.Changed += () =>
+        {
+            _home?.Refresh();
+        };
+        Opened += async (_, _) =>
+        {
+            ShowHome();
+            await Model.RescanAsync();
+        };
+        Closing += (_, _) => Model.Library.Save();
+    }
+
+    private void OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        // Typing in a text field (search, rename) keeps its keys, except Escape.
+        if (FocusManager?.GetFocusedElement() is TextBox && e.Key != Key.Escape) return;
+        if (Model.Pad.KeyDown(e.Key)) e.Handled = true;
+    }
+
+    /// The controller grid or the touch layout, as the layout setting says.
+    public void ShowHome()
+    {
+        IPage page = Model.UsesGrid ? (_grid ??= new ConsoleGridView(Model)) : (_touch ??= new HomeView(Model));
+        if (_home != page)
+        {
+            _home?.Deactivate();
+            _home = page;
+            _page.Content = page.View;
+        }
+        page.Refresh();
+        if (_sheet == null && _panel == null) page.Activate();
+    }
+
+    // MARK: Sheets
+
+    public void ShowDetail(Game game) => ShowSheet(new GameDetailView(Model, game));
+
+    public void ShowSettings() => ShowSheet(new SettingsView(Model));
+
+    public void ShowSheet(IPage sheet)
+    {
+        ClosePanel();
+        _sheet?.Deactivate();
+        _home?.Deactivate();
+        _sheet = sheet;
+        _sheetLayer.Children.Clear();
+        var dim = new Border { Background = Theme.Black(0.35) };
+        dim.Tapped += (_, _) => CloseSheet();
+        _sheetLayer.Children.Add(dim);
+        _sheetLayer.Children.Add(sheet.View);
+        _sheetLayer.IsVisible = true;
+        sheet.Activate();
+    }
+
+    public void CloseSheet()
+    {
+        if (_sheet == null) return;
+        _sheet.Deactivate();
+        _sheet = null;
+        _sheetLayer.Children.Clear();
+        _sheetLayer.IsVisible = false;
+        _home?.Refresh();
+        _home?.Activate();
+    }
+
+    // MARK: Quick menu
+
+    public void TogglePanel()
+    {
+        if (_panel != null) { ClosePanel(); return; }
+        _home?.Deactivate();
+        _sheet?.Deactivate();
+        _panel = new QuickPanel(Model);
+        _panelLayer.Children.Clear();
+        var outside = new Border { Background = Brushes.Transparent };
+        outside.Tapped += (_, _) => ClosePanel();
+        _panelLayer.Children.Add(outside);
+        _panelLayer.Children.Add(_panel.View);
+        _panelLayer.IsVisible = true;
+        _panel.Activate();
+    }
+
+    public void ClosePanel()
+    {
+        if (_panel == null) return;
+        _panel.Deactivate();
+        _panel = null;
+        _panelLayer.Children.Clear();
+        _panelLayer.IsVisible = false;
+        if (_sheet != null) _sheet.Activate(); else _home?.Activate();
+    }
+
+    public void ShowToast(string message)
+    {
+        _toastText.Text = message;
+        _toast.Opacity = 1;
+        _toastTimer?.Stop();
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.4) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toast.Opacity = 0;
+            _toastTimer?.Stop();
+        };
+        _toastTimer.Start();
+    }
+
+    /// The Kestrel Lab mark (the app icon's foreground).
+    public static Image MarkImage(double size) => new() { Source = Mark, Width = size, Height = size };
+}

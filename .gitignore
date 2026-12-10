@@ -1,0 +1,9 @@
+bin/
+obj/
+out/
+build/
+test-roms/
+selftest-*.txt
+*.user
+.vs/
+.vscode/

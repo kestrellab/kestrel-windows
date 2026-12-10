@@ -1,0 +1,492 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace Kestrel.Emulation;
+
+/// A libretro core DLL, driven through its retro_* functions: the C# counterpart of the iOS LibretroCore/LibretroHost.
+/// One core runs at a time (the callbacks are static, as libretro's are global), always on the session's thread.
+public sealed unsafe class LibretroCore : IDisposable
+{
+    // MARK: libretro.h
+
+    private const uint EnvExperimental = 0x10000;
+    private const uint EnvGetCanDupe = 3, EnvSetMessage = 6, EnvShutdown = 7, EnvSetPerformanceLevel = 8, EnvGetSystemDirectory = 9,
+        EnvSetPixelFormat = 10, EnvSetInputDescriptors = 11, EnvGetVariable = 15, EnvSetVariables = 16, EnvGetVariableUpdate = 17,
+        EnvSetSupportNoGame = 18, EnvGetLogInterface = 27, EnvGetSaveDirectory = 31, EnvSetSystemAvInfo = 32,
+        EnvSetSubsystemInfo = 34, EnvSetControllerInfo = 35, EnvSetMemoryMaps = 36, EnvSetGeometry = 37, EnvGetLanguage = 39,
+        EnvSetSerializationQuirks = 44, EnvGetAudioVideoEnable = 47, EnvGetFastForwarding = 49, EnvGetInputBitmasks = 51,
+        EnvGetCoreOptionsVersion = 52, EnvSetCoreOptionsDisplay = 55, EnvGetMessageInterfaceVersion = 59, EnvSetContentInfoOverride = 65,
+        EnvGetGameInfoExt = 66;
+
+    public const uint DeviceJoypad = 1, DeviceAnalog = 5;
+    public const uint JoypadMask = 256;
+    public const uint MemorySaveRam = 0;
+
+    private const int PixelFormat0Rgb1555 = 0, PixelFormatXrgb8888 = 1, PixelFormatRgb565 = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SystemInfo
+    {
+        public IntPtr LibraryName, LibraryVersion, ValidExtensions;
+        public byte NeedFullpath, BlockExtract;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GameGeometry
+    {
+        public uint BaseWidth, BaseHeight, MaxWidth, MaxHeight;
+        public float AspectRatio;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SystemTiming
+    {
+        public double Fps, SampleRate;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SystemAvInfo
+    {
+        public GameGeometry Geometry;
+        public SystemTiming Timing;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GameInfo
+    {
+        public IntPtr Path, Data;
+        public nuint Size;
+        public IntPtr Meta;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Variable
+    {
+        public IntPtr Key, Value;
+    }
+
+    // MARK: Exports
+
+    private IntPtr _library;
+    private delegate* unmanaged<void> _init, _deinit, _run, _reset, _unloadGame;
+    private delegate* unmanaged<uint> _apiVersion;
+    private delegate* unmanaged<SystemInfo*, void> _getSystemInfo;
+    private delegate* unmanaged<SystemAvInfo*, void> _getAvInfo;
+    private delegate* unmanaged<IntPtr, void> _setEnvironment, _setVideoRefresh, _setAudioSample, _setAudioSampleBatch, _setInputPoll, _setInputState;
+    private delegate* unmanaged<uint, uint, void> _setControllerPortDevice;
+    private delegate* unmanaged<GameInfo*, byte> _loadGame;
+    private delegate* unmanaged<nuint> _serializeSize;
+    private delegate* unmanaged<void*, nuint, byte> _serialize, _unserialize;
+    private delegate* unmanaged<uint, void*> _getMemoryData;
+    private delegate* unmanaged<uint, nuint> _getMemorySize;
+
+    // MARK: State
+
+    private static LibretroCore? _current;
+    private readonly List<IntPtr> _allocations = new();
+    private readonly Dictionary<string, IntPtr> _variables = new();
+    private IntPtr _systemDirectory, _saveDirectory, _gamePath;
+    private IntPtr _gameData;
+    private bool _initialized, _loaded;
+    private int _pixelFormat = PixelFormat0Rgb1555;
+
+    public string Name { get; private set; } = "";
+    public string Version { get; private set; } = "";
+    public bool NeedsFullPath { get; private set; }
+    public SystemAvInfo AvInfo { get; private set; }
+
+    /// The newest picture, as 0xAARRGGBB pixels (Bgra8888 in memory), and its size. Guarded by FrameLock.
+    public readonly object FrameLock = new();
+    public uint[] Frame { get; private set; } = Array.Empty<uint>();
+    public int FrameWidth { get; private set; }
+    public int FrameHeight { get; private set; }
+    public long FrameSerial { get; private set; }
+    public float AspectRatio { get; private set; } = 4f / 3f;
+
+    /// Sound the core made since the last TakeAudio, interleaved stereo at AvInfo.Timing.SampleRate.
+    private short[] _audio = new short[16384];
+    private int _audioCount;
+
+    /// Which buttons each player holds (bit per retro joypad id), and analog sticks (port, stick, axis).
+    public Func<int, int> Buttons = _ => 0;
+    public Func<int, int, int, short> Axis = (_, _, _) => 0;
+
+    public static LibretroCore Load(string dllPath, string systemDirectory, string saveDirectory)
+    {
+        var core = new LibretroCore();
+        core._library = NativeLibrary.Load(dllPath);
+        core.Bind();
+        core._systemDirectory = core.Utf8(systemDirectory);
+        core._saveDirectory = core.Utf8(saveDirectory);
+        return core;
+    }
+
+    private void Bind()
+    {
+        IntPtr Export(string name) => NativeLibrary.GetExport(_library, name);
+        _init = (delegate* unmanaged<void>)Export("retro_init");
+        _deinit = (delegate* unmanaged<void>)Export("retro_deinit");
+        _run = (delegate* unmanaged<void>)Export("retro_run");
+        _reset = (delegate* unmanaged<void>)Export("retro_reset");
+        _unloadGame = (delegate* unmanaged<void>)Export("retro_unload_game");
+        _apiVersion = (delegate* unmanaged<uint>)Export("retro_api_version");
+        _getSystemInfo = (delegate* unmanaged<SystemInfo*, void>)Export("retro_get_system_info");
+        _getAvInfo = (delegate* unmanaged<SystemAvInfo*, void>)Export("retro_get_system_av_info");
+        _setEnvironment = (delegate* unmanaged<IntPtr, void>)Export("retro_set_environment");
+        _setVideoRefresh = (delegate* unmanaged<IntPtr, void>)Export("retro_set_video_refresh");
+        _setAudioSample = (delegate* unmanaged<IntPtr, void>)Export("retro_set_audio_sample");
+        _setAudioSampleBatch = (delegate* unmanaged<IntPtr, void>)Export("retro_set_audio_sample_batch");
+        _setInputPoll = (delegate* unmanaged<IntPtr, void>)Export("retro_set_input_poll");
+        _setInputState = (delegate* unmanaged<IntPtr, void>)Export("retro_set_input_state");
+        _setControllerPortDevice = (delegate* unmanaged<uint, uint, void>)Export("retro_set_controller_port_device");
+        _loadGame = (delegate* unmanaged<GameInfo*, byte>)Export("retro_load_game");
+        _serializeSize = (delegate* unmanaged<nuint>)Export("retro_serialize_size");
+        _serialize = (delegate* unmanaged<void*, nuint, byte>)Export("retro_serialize");
+        _unserialize = (delegate* unmanaged<void*, nuint, byte>)Export("retro_unserialize");
+        _getMemoryData = (delegate* unmanaged<uint, void*>)Export("retro_get_memory_data");
+        _getMemorySize = (delegate* unmanaged<uint, nuint>)Export("retro_get_memory_size");
+    }
+
+    private IntPtr Utf8(string text)
+    {
+        var pointer = Marshal.StringToCoTaskMemUTF8(text);
+        _allocations.Add(pointer);
+        return pointer;
+    }
+
+    private static string? Read(IntPtr text) => text == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(text);
+
+    /// retro_init, then the game. Throws with a message for the player when the core refuses the game.
+    public void Start(string gamePath)
+    {
+        _current = this;
+        if (_apiVersion() != 1) throw new InvalidOperationException("This core uses a different libretro version.");
+        SystemInfo info;
+        _getSystemInfo(&info);
+        Name = Read(info.LibraryName) ?? "";
+        Version = Read(info.LibraryVersion) ?? "";
+        NeedsFullPath = info.NeedFullpath != 0;
+
+        _setEnvironment((IntPtr)(delegate* unmanaged[Cdecl]<uint, void*, byte>)&Environment);
+        _setVideoRefresh((IntPtr)(delegate* unmanaged[Cdecl]<void*, uint, uint, nuint, void>)&VideoRefresh);
+        _setAudioSample((IntPtr)(delegate* unmanaged[Cdecl]<short, short, void>)&AudioSample);
+        _setAudioSampleBatch((IntPtr)(delegate* unmanaged[Cdecl]<short*, nuint, nuint>)&AudioSampleBatch);
+        _setInputPoll((IntPtr)(delegate* unmanaged[Cdecl]<void>)&InputPoll);
+        _setInputState((IntPtr)(delegate* unmanaged[Cdecl]<uint, uint, uint, uint, short>)&InputState);
+        _init();
+        _initialized = true;
+
+        var game = new GameInfo { Path = _gamePath = Utf8(gamePath) };
+        if (!NeedsFullPath)
+        {
+            var bytes = File.ReadAllBytes(gamePath);
+            _gameData = Marshal.AllocHGlobal(Math.Max(bytes.Length, 1));
+            Marshal.Copy(bytes, 0, _gameData, bytes.Length);
+            game.Data = _gameData;
+            game.Size = (nuint)bytes.Length;
+        }
+        if (_loadGame(&game) == 0) throw new InvalidOperationException("The core couldn't open this game.");
+        _loaded = true;
+        _setControllerPortDevice(0, DeviceJoypad);
+        _setControllerPortDevice(1, DeviceJoypad);
+        SystemAvInfo av;
+        _getAvInfo(&av);
+        AvInfo = av;
+        UpdateAspect(av.Geometry);
+    }
+
+    private void UpdateAspect(GameGeometry geometry)
+    {
+        AspectRatio = geometry.AspectRatio > 0 ? geometry.AspectRatio
+            : geometry.BaseHeight > 0 ? (float)geometry.BaseWidth / geometry.BaseHeight : 4f / 3f;
+    }
+
+    public void Run()
+    {
+        _current = this;
+        _run();
+    }
+
+    public void Reset() => _reset();
+
+    public int TakeAudio(Span<short> destination)
+    {
+        var count = Math.Min(_audioCount, destination.Length);
+        _audio.AsSpan(0, count).CopyTo(destination);
+        _audioCount = 0;
+        return count;
+    }
+
+    public int PendingAudio => _audioCount;
+
+    public byte[]? Serialize()
+    {
+        var size = (int)_serializeSize();
+        if (size <= 0) return null;
+        var state = new byte[size];
+        fixed (byte* data = state)
+            return _serialize(data, (nuint)size) != 0 ? state : null;
+    }
+
+    public bool Unserialize(byte[] state)
+    {
+        fixed (byte* data = state)
+            return _unserialize(data, (nuint)state.Length) != 0;
+    }
+
+    /// The cartridge's battery-backed memory, if it has any.
+    public Span<byte> SaveRam
+    {
+        get
+        {
+            var data = _getMemoryData(MemorySaveRam);
+            var size = (int)_getMemorySize(MemorySaveRam);
+            return data == null || size <= 0 ? Span<byte>.Empty : new Span<byte>(data, size);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_loaded) _unloadGame();
+        if (_initialized) _deinit();
+        _loaded = _initialized = false;
+        if (_current == this) _current = null;
+        foreach (var pointer in _allocations) Marshal.FreeCoTaskMem(pointer);
+        _allocations.Clear();
+        foreach (var pointer in _variables.Values) Marshal.FreeCoTaskMem(pointer);
+        _variables.Clear();
+        if (_gameData != IntPtr.Zero) Marshal.FreeHGlobal(_gameData);
+        _gameData = IntPtr.Zero;
+        if (_library != IntPtr.Zero) NativeLibrary.Free(_library);
+        _library = IntPtr.Zero;
+    }
+
+    // MARK: Callbacks
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte Environment(uint command, void* data)
+    {
+        try { return _current?.HandleEnvironment(command & ~EnvExperimental, data) == true ? (byte)1 : (byte)0; }
+        catch (Exception error) { Models.Log.Write("environment: " + error.Message); return 0; }
+    }
+
+    private bool HandleEnvironment(uint command, void* data)
+    {
+        switch (command)
+        {
+            case EnvGetCanDupe:
+                if (data != null) *(byte*)data = 1;
+                return true;
+            case EnvSetPixelFormat:
+                var format = *(int*)data;
+                if (format is < 0 or > 2) return false;
+                _pixelFormat = format;
+                return true;
+            case EnvGetSystemDirectory:
+                *(IntPtr*)data = _systemDirectory;
+                return true;
+            case EnvGetSaveDirectory:
+                *(IntPtr*)data = _saveDirectory;
+                return true;
+            case EnvSetVariables:
+                for (var variable = (Variable*)data; variable->Key != IntPtr.Zero; variable++)
+                {
+                    var key = Read(variable->Key)!;
+                    var description = Read(variable->Value) ?? "";
+                    // "Description; first|second|third": the first choice is the default.
+                    var choices = description.Contains("; ") ? description[(description.IndexOf("; ", StringComparison.Ordinal) + 2)..] : description;
+                    SetVariable(key, choices.Split('|')[0]);
+                }
+                return true;
+            case EnvGetVariable:
+                var wanted = (Variable*)data;
+                var name = Read(wanted->Key);
+                if (name != null && _variables.TryGetValue(name, out var value))
+                {
+                    wanted->Value = value;
+                    return true;
+                }
+                wanted->Value = IntPtr.Zero;
+                return false;
+            case EnvGetVariableUpdate:
+                *(byte*)data = 0;
+                return true;
+            case EnvGetLogInterface:
+                *(IntPtr*)data = (IntPtr)(delegate* unmanaged[Cdecl]<int, byte*, void>)&CoreLog;
+                return true;
+            case EnvSetGeometry:
+                UpdateAspect(*(GameGeometry*)data);
+                return true;
+            case EnvSetSystemAvInfo:
+                AvInfo = *(SystemAvInfo*)data;
+                UpdateAspect(AvInfo.Geometry);
+                return true;
+            case EnvGetInputBitmasks:
+                return true;
+            case EnvGetAudioVideoEnable:
+                if (data != null) *(int*)data = 3;
+                return true;
+            case EnvGetFastForwarding:
+                if (data != null) *(byte*)data = 0;
+                return true;
+            case EnvGetLanguage:
+                if (data != null) *(uint*)data = 0; // English
+                return true;
+            case EnvSetInputDescriptors:
+            case EnvSetControllerInfo:
+            case EnvSetMemoryMaps:
+            case EnvSetSubsystemInfo:
+            case EnvSetSerializationQuirks:
+            case EnvSetPerformanceLevel:
+            case EnvSetSupportNoGame:
+            case EnvSetCoreOptionsDisplay:
+            case EnvSetContentInfoOverride:
+                return true;
+            case EnvSetMessage:
+                return true;
+            case EnvShutdown:
+                return true;
+            case EnvGetCoreOptionsVersion:
+            case EnvGetMessageInterfaceVersion:
+            case EnvGetGameInfoExt:
+            default:
+                return false;
+        }
+    }
+
+    /// Core option overrides, by key, before the core reads them.
+    public void SetVariable(string key, string value)
+    {
+        if (_variables.TryGetValue(key, out var old))
+        {
+            if (Read(old) == value) return;
+            Marshal.FreeCoTaskMem(old);
+        }
+        _variables[key] = Marshal.StringToCoTaskMemUTF8(value);
+    }
+
+    /// The core's printf-style log: only the format string is kept (the arguments are C varargs).
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void CoreLog(int level, byte* format)
+    {
+        if (level < 2 || format == null) return; // warnings and errors
+        Models.Log.Write("core: " + (Marshal.PtrToStringUTF8((IntPtr)format) ?? "").TrimEnd());
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void VideoRefresh(void* data, uint width, uint height, nuint pitch)
+    {
+        var core = _current;
+        if (core == null || data == null || width == 0 || height == 0) return; // null data: the same picture again
+        core.CopyFrame((byte*)data, (int)width, (int)height, (int)pitch);
+    }
+
+    private void CopyFrame(byte* source, int width, int height, int pitch)
+    {
+        lock (FrameLock)
+        {
+            if (Frame.Length != width * height) Frame = new uint[width * height];
+            FrameWidth = width;
+            FrameHeight = height;
+            fixed (uint* frame = Frame)
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    var target = frame + y * width;
+                    var row = source + y * pitch;
+                    switch (_pixelFormat)
+                    {
+                        case PixelFormatXrgb8888:
+                            var xrgb = (uint*)row;
+                            for (var x = 0; x < width; x++) target[x] = xrgb[x] | 0xFF000000u;
+                            break;
+                        case PixelFormatRgb565:
+                            var rgb565 = (ushort*)row;
+                            for (var x = 0; x < width; x++)
+                            {
+                                uint p = rgb565[x];
+                                uint r = (p >> 11) & 0x1F, g = (p >> 5) & 0x3F, b = p & 0x1F;
+                                target[x] = 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((g << 2 | g >> 4) << 8) | (b << 3 | b >> 2);
+                            }
+                            break;
+                        default:
+                            var rgb555 = (ushort*)row;
+                            for (var x = 0; x < width; x++)
+                            {
+                                uint p = rgb555[x];
+                                uint r = (p >> 10) & 0x1F, g = (p >> 5) & 0x1F, b = p & 0x1F;
+                                target[x] = 0xFF000000u | ((r << 3 | r >> 2) << 16) | ((g << 3 | g >> 2) << 8) | (b << 3 | b >> 2);
+                            }
+                            break;
+                    }
+                }
+            }
+            FrameSerial++;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void AudioSample(short left, short right)
+    {
+        var core = _current;
+        if (core == null) return;
+        core.EnsureAudio(2);
+        core._audio[core._audioCount++] = left;
+        core._audio[core._audioCount++] = right;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static nuint AudioSampleBatch(short* data, nuint frames)
+    {
+        var core = _current;
+        if (core == null || data == null) return frames;
+        var count = (int)frames * 2;
+        core.EnsureAudio(count);
+        new ReadOnlySpan<short>(data, count).CopyTo(core._audio.AsSpan(core._audioCount));
+        core._audioCount += count;
+        return frames;
+    }
+
+    private void EnsureAudio(int more)
+    {
+        if (_audioCount + more <= _audio.Length) return;
+        Array.Resize(ref _audio, Math.Max(_audio.Length * 2, _audioCount + more));
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void InputPoll() { }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static short InputState(uint port, uint device, uint index, uint id)
+    {
+        var core = _current;
+        if (core == null || port >= 4) return 0;
+        switch (device & 0xFF)
+        {
+            case DeviceJoypad:
+                var buttons = core.Buttons((int)port);
+                if (id == JoypadMask) return (short)(buttons & 0xFFFF);
+                return id < 16 && (buttons & (1 << (int)id)) != 0 ? (short)1 : (short)0;
+            case DeviceAnalog:
+                return index < 2 && id < 2 ? core.Axis((int)port, (int)index, (int)id) : (short)0;
+            default:
+                return 0;
+        }
+    }
+
+    public static string Describe(string dllPath)
+    {
+        var builder = new StringBuilder();
+        var core = new LibretroCore { _library = NativeLibrary.Load(dllPath) };
+        try
+        {
+            core.Bind();
+            SystemInfo info;
+            core._getSystemInfo(&info);
+            builder.Append(Read(info.LibraryName)).Append(' ').Append(Read(info.LibraryVersion)).Append(" (").Append(Read(info.ValidExtensions)).Append(')');
+        }
+        finally { core.Dispose(); }
+        return builder.ToString();
+    }
+}

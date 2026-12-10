@@ -1,0 +1,100 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cores:
+    name: core ${{ matrix.core }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [mesen, mesens]
+    steps:
+      - uses: actions/checkout@v4
+
+      # A core is rebuilt only when its pin, its patches or the build script change.
+      - name: Cache the built core
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/${{ matrix.core }}
+          key: core-${{ matrix.core }}-${{ hashFiles('cores/build-core.sh', format('cores/patches/{0}-*.patch', matrix.core)) }}
+
+      - name: Set up MSYS2 (MinGW-w64 GCC)
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            git
+            make
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+
+      - name: Build ${{ matrix.core }} from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash cores/build-core.sh ${{ matrix.core }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-${{ matrix.core }}
+          path: build/cores/${{ matrix.core }}/
+          if-no-files-found: error
+
+  app:
+    name: app (win-x64)
+    needs: cores
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Publish (self-contained, win-x64)
+        run: dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o out/KestrelLab
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: core-*
+          path: out/KestrelLab/cores
+          merge-multiple: true
+
+      - name: Add licences and notices
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE out/KestrelLab/LICENSE.txt
+          Copy-Item NOTICE out/KestrelLab/NOTICE.txt
+          Copy-Item README.md out/KestrelLab/README.md
+          Get-ChildItem out/KestrelLab/cores
+
+      - name: Self-test the cores through the libretro host
+        shell: pwsh
+        run: |
+          python tools/make_test_roms.py test-roms
+          $failed = $false
+          foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'))) {
+            $report = "selftest-$($pair[0]).txt"
+            $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "out/KestrelLab/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report -Wait -PassThru
+            Get-Content $report
+            if ($p.ExitCode -ne 0) { $failed = $true }
+          }
+          if ($failed) { exit 1 }
+
+      # The artifact download is itself the zip: KestrelLab-win-x64.zip, with KestrelLab.exe at its top.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KestrelLab-win-x64
+          path: out/KestrelLab/
+          if-no-files-found: error

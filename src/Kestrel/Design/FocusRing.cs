@@ -1,0 +1,57 @@
+namespace Kestrel.Design;
+
+/// iOS `focusRing`: the gradient ring and lift that mark the focused tile in controller mode. A brand-gradient border,
+/// a U-blue glow (radius 22, y 8, 0.65) and a 1.07 lift, on SwiftUI's spring(response: 0.28, dampingFraction: 0.72).
+public sealed class FocusRing : Grid
+{
+    private readonly Border _glow;
+    private readonly Border _ring;
+    private readonly Border _content;
+    private readonly double _scale;
+    private bool _focused;
+
+    public FocusRing(Control content, double cornerRadius, double scale = 1.07, double lineWidth = 4)
+    {
+        _scale = scale;
+        _glow = new Border
+        {
+            CornerRadius = new CornerRadius(cornerRadius),
+            Background = new SolidColorBrush(Theme.Substrate),
+            BoxShadow = Theme.Shadow(Theme.U.Opacity(0.65), 22, 8),
+            Opacity = 0,
+            Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.28) } },
+        };
+        _content = new Border { CornerRadius = new CornerRadius(cornerRadius), ClipToBounds = true, Child = content };
+        _ring = new Border
+        {
+            CornerRadius = new CornerRadius(cornerRadius),
+            BorderBrush = Theme.Brand,
+            BorderThickness = new Thickness(lineWidth),
+            Opacity = 0,
+            IsHitTestVisible = false,
+            Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.12) } },
+        };
+        Children.Add(_glow);
+        Children.Add(_content);
+        Children.Add(_ring);
+        RenderTransform = TransformOperations.Parse("scale(1)");
+        Transitions = new Transitions
+        {
+            new TransformOperationsTransition { Property = RenderTransformProperty, Duration = Theme.FocusSpringDuration, Easing = Theme.FocusSpring },
+        };
+    }
+
+    public bool Focused
+    {
+        get => _focused;
+        set
+        {
+            if (_focused == value) return;
+            _focused = value;
+            _glow.Opacity = value ? 1 : 0;
+            _ring.Opacity = value ? 1 : 0;
+            ZIndex = value ? 1 : 0;
+            RenderTransform = TransformOperations.Parse(FormattableString.Invariant($"scale({(value ? _scale : 1)})"));
+        }
+    }
+}

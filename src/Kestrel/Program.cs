@@ -1,0 +1,86 @@
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
+using Kestrel.Emulation;
+using Kestrel.Views;
+
+namespace Kestrel;
+
+public static class Program
+{
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        if (args.Length > 0 && args[0] == "--selftest") return SelfTest.Run(args.Skip(1).ToArray());
+        return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();
+}
+
+public sealed class App : Application
+{
+    public override void Initialize()
+    {
+        Styles.Add(new FluentTheme());
+        RequestedThemeVariant = ThemeVariant.Dark;
+        Name = "Kestrel Lab";
+    }
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.MainWindow = new MainWindow();
+            desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+}
+
+/// `KestrelLab.exe --selftest <core.dll> <game file> <report.txt>`: runs a core headless for CI. Loads the game,
+/// runs 300 frames, checks for pictures and sound, then saves, changes and restores a state.
+public static class SelfTest
+{
+    public static int Run(string[] args)
+    {
+        var report = new List<string>();
+        var ok = false;
+        var output = args.Length > 2 ? args[2] : "selftest.txt";
+        try
+        {
+            var dll = Path.GetFullPath(args[0]);
+            var game = Path.GetFullPath(args[1]);
+            report.Add("core: " + LibretroCore.Describe(dll));
+            var scratch = Path.Combine(Path.GetTempPath(), "kestrel-selftest");
+            Directory.CreateDirectory(scratch);
+            using var core = LibretroCore.Load(dll, scratch, scratch);
+            core.Start(game);
+            report.Add($"av: {core.AvInfo.Geometry.BaseWidth}x{core.AvInfo.Geometry.BaseHeight} @ {core.AvInfo.Timing.Fps:0.###} fps, {core.AvInfo.Timing.SampleRate:0} Hz");
+            long samples = 0;
+            var audio = new short[1 << 20];
+            for (var i = 0; i < 300; i++)
+            {
+                core.Run();
+                samples += core.TakeAudio(audio) / 2;
+            }
+            report.Add($"frames: serial {core.FrameSerial}, last {core.FrameWidth}x{core.FrameHeight}, aspect {core.AspectRatio:0.###}");
+            report.Add($"audio: {samples} sample frames in 300 video frames");
+            var state = core.Serialize();
+            report.Add($"state: {(state == null ? "none" : state.Length + " bytes")}");
+            var restored = state != null && core.Unserialize(state);
+            for (var i = 0; i < 10; i++) core.Run();
+            var again = state != null && core.Unserialize(state);
+            report.Add($"restore: {restored}, after 10 frames: {again}");
+            report.Add($"battery RAM: {core.SaveRam.Length} bytes");
+            ok = core.FrameSerial > 0 && core.FrameWidth > 0 && samples > 0 && restored && again;
+        }
+        catch (Exception error)
+        {
+            report.Add("error: " + error);
+        }
+        report.Add(ok ? "PASS" : "FAIL");
+        File.WriteAllLines(output, report);
+        return ok ? 0 : 1;
+    }
+}

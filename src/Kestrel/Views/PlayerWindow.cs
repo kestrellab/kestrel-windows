@@ -1,0 +1,409 @@
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Kestrel.Controller;
+using Kestrel.Design;
+using Kestrel.Emulation;
+using Kestrel.Models;
+
+namespace Kestrel.Views;
+
+/// A game, full screen. Escape, Guide or holding Menu (Start) opens the pause card: Resume, Restart, Exit game,
+/// Save state and Load state, laid out and worded as the iOS GamePauseCard.
+public sealed class PlayerWindow : Window
+{
+    private enum PauseItem { resume, restart, exit, save, load }
+
+    private readonly AppModel _app;
+    private readonly EmulatorSession _session;
+    private readonly Image _image = new() { Stretch = Stretch.Fill };
+    private readonly AspectPanel _screen = new();
+    private readonly Grid _pauseLayer = new() { IsVisible = false };
+    private readonly Border _toast;
+    private readonly TextBlock _toastText;
+    private DispatcherTimer? _toastTimer;
+    private WriteableBitmap? _bitmap;
+    private long _shownSerial = -1;
+    private bool _closing;
+    private bool _paused;
+    private bool _confirmRestart;
+    private PauseItem _selected = PauseItem.resume;
+    private SaveSlot? _latestSlot;
+    private readonly Dictionary<PauseItem, Border> _actionViews = new();
+
+    public PlayerWindow(AppModel app, EmulatorSession session)
+    {
+        _app = app;
+        _session = session;
+        Title = $"{session.Game.DisplayTitle} - Kestrel Lab";
+        Icon = app.Window.Icon;
+        Background = Brushes.Black;
+        WindowState = WindowState.FullScreen;
+        RenderOptions.SetBitmapInterpolationMode(_image, BitmapInterpolationMode.None);
+        _screen.Children.Add(_image);
+        _session.Volume = () => _app.Settings.GameLevel;
+        _latestSlot = SaveStateStore.Slots(session.Game.Id).FirstOrDefault();
+
+        _toastText = Theme.Body("", 14, FontWeight.SemiBold);
+        _toast = new Border
+        {
+            Child = _toastText, Padding = new Thickness(18, 10), CornerRadius = new CornerRadius(20),
+            Background = new SolidColorBrush(Theme.Substrate.Opacity(0.92)), HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 24, 0, 0), Opacity = 0, IsHitTestVisible = false,
+            Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.2) } },
+        };
+
+        var root = new Grid();
+        root.Children.Add(_screen);
+        root.Children.Add(_pauseLayer);
+        root.Children.Add(_toast);
+        Content = root;
+
+        AddHandler(KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, OnKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        Deactivated += (_, _) => _app.Pad.ClearKeyboard();
+        _session.MenuRequested += () => Dispatcher.UIThread.Post(() => { if (!_paused) Pause(); });
+        _app.Pad.OnGuide = () => { if (_paused) Resume(); else Pause(); };
+        _app.Pad.GameHasInput = true;
+        _app.Pad.Push("player", HandlePaused, capturesMenu: true);
+        if (_app.Settings.KeepAwake) KeepAwake.Set(true);
+        Cursor = new Cursor(StandardCursorType.None);
+        PointerMoved += (_, _) => Cursor = _paused ? Cursor.Default : new Cursor(StandardCursorType.None);
+
+        Opened += (_, _) => RequestAnimationFrame(OnFrame);
+        Closing += (_, _) => Shutdown();
+    }
+
+    // MARK: Picture
+
+    private unsafe void OnFrame(TimeSpan _)
+    {
+        if (_closing) return;
+        var core = _session.Core;
+        lock (core.FrameLock)
+        {
+            if (core.FrameSerial != _shownSerial && core.FrameWidth > 0)
+            {
+                _shownSerial = core.FrameSerial;
+                int width = core.FrameWidth, height = core.FrameHeight;
+                if (_bitmap == null || _bitmap.PixelSize.Width != width || _bitmap.PixelSize.Height != height)
+                {
+                    _bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+                    _image.Source = _bitmap;
+                }
+                using (var buffer = _bitmap.Lock())
+                fixed (uint* frame = core.Frame)
+                {
+                    for (var y = 0; y < height; y++)
+                        Buffer.MemoryCopy(frame + y * width, (byte*)buffer.Address + y * buffer.RowBytes, buffer.RowBytes, width * 4);
+                }
+                _screen.Aspect = core.AspectRatio;
+                _image.InvalidateVisual();
+            }
+        }
+        RequestAnimationFrame(OnFrame);
+    }
+
+    /// The current picture as a PNG, for a save state's thumbnail.
+    private byte[]? Thumbnail()
+    {
+        if (_bitmap == null) return null;
+        using var stream = new MemoryStream();
+        _bitmap.Save(stream);
+        return stream.ToArray();
+    }
+
+    // MARK: Keyboard
+
+    private static int? KeyboardButton(Key key) => key switch
+    {
+        Key.Up => ControllerManager.RetroUp,
+        Key.Down => ControllerManager.RetroDown,
+        Key.Left => ControllerManager.RetroLeft,
+        Key.Right => ControllerManager.RetroRight,
+        Key.Z => ControllerManager.RetroB,
+        Key.X => ControllerManager.RetroA,
+        Key.A => ControllerManager.RetroY,
+        Key.S => ControllerManager.RetroX,
+        Key.Q => ControllerManager.RetroL,
+        Key.W => ControllerManager.RetroR,
+        Key.Enter => ControllerManager.RetroStart,
+        Key.RightShift => ControllerManager.RetroSelect,
+        _ => null,
+    };
+
+    private void OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        e.Handled = true;
+        if (_paused)
+        {
+            _app.Pad.KeyDown(e.Key);
+            return;
+        }
+        if (e.Key == Key.Escape) { Pause(); return; }
+        if (KeyboardButton(e.Key) is int id) _app.Pad.SetKeyboardButton(id, true);
+    }
+
+    private void OnKeyUp(object? sender, KeyEventArgs e)
+    {
+        _app.Pad.KeyUp(e.Key);
+        if (KeyboardButton(e.Key) is int id) _app.Pad.SetKeyboardButton(id, false);
+    }
+
+    // MARK: Pause card
+
+    private void Pause()
+    {
+        if (_closing) return;
+        _paused = true;
+        _session.Paused = true;
+        _app.Pad.GameHasInput = false;
+        _app.Pad.ClearKeyboard();
+        _selected = PauseItem.resume;
+        _confirmRestart = false;
+        Cursor = Cursor.Default;
+        BuildPauseCard();
+        _pauseLayer.IsVisible = true;
+    }
+
+    private void Resume()
+    {
+        _paused = false;
+        _pauseLayer.IsVisible = false;
+        _app.Pad.ResetKeys();
+        _app.Pad.GameHasInput = true;
+        _session.Paused = false;
+        Cursor = new Cursor(StandardCursorType.None);
+    }
+
+    private void BuildPauseCard()
+    {
+        _actionViews.Clear();
+        var game = _session.Game;
+        var header = new DockPanel();
+        var status = new StatusCluster();
+        DockPanel.SetDock(status, Dock.Right);
+        header.Children.Add(status);
+        header.Children.Add(UI.HStack(6, MainWindow.MarkImage(22), Theme.Display("Paused", 16, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center)));
+
+        var system = Theme.Mono(game.System.Name(), 12, FontWeight.Bold);
+        system.Foreground = new SolidColorBrush(Theme.V);
+        var title = Theme.Display(game.DisplayTitle, 20);
+        title.TextWrapping = TextWrapping.Wrap;
+        var cover = new Border
+        {
+            Width = 50, Height = 64, CornerRadius = new CornerRadius(8), ClipToBounds = true,
+            Child = new GameArtwork(game, showsTitle: false),
+        };
+        var identity = UI.HStack(12, cover, UI.VStack(3, system, title).With(s => s.VerticalAlignment = VerticalAlignment.Center));
+
+        Control actions;
+        if (_confirmRestart)
+        {
+            var question = Theme.Display("Restart this game?", 17, FontWeight.SemiBold);
+            var row = new UniformGrid { Columns = 2 };
+            row.Children.Add(ActionTile(PauseItem.restart, "Restart", Icons.Restart, destructive: true).Pad(0, 0, 3, 0));
+            row.Children.Add(ActionTile(PauseItem.resume, "Cancel", Icons.Close).Pad(3, 0, 0, 0));
+            actions = UI.VStack(10, question, row);
+        }
+        else
+        {
+            var resume = ActionRow(PauseItem.resume, "Resume", Icons.Play);
+            var top = new UniformGrid { Columns = 2 };
+            top.Children.Add(ActionTile(PauseItem.restart, "Restart", Icons.Restart).Pad(0, 0, 3, 0));
+            top.Children.Add(ActionTile(PauseItem.exit, "Exit game", Icons.Close, destructive: true).Pad(3, 0, 0, 0));
+            var saves = new UniformGrid { Columns = 2 };
+            saves.Children.Add(ActionTile(PauseItem.save, "Save state", Icons.SaveState).Pad(0, 0, 3, 0));
+            var load = ActionTile(PauseItem.load, "Load state", Icons.LoadState);
+            if (_latestSlot == null) load.Opacity = 0.45;
+            saves.Children.Add(load.Pad(3, 0, 0, 0));
+            var heading = Theme.Body("Game controls", 13, FontWeight.SemiBold, 0.6);
+            actions = UI.VStack(6, resume, heading, top, saves);
+        }
+
+        var content = UI.VStack(12, header, new Border { Height = 1, Background = Theme.Tint(0.09) }, identity, actions);
+        var card = new Border
+        {
+            Child = content,
+            Padding = new Thickness(16),
+            Width = 480,
+            CornerRadius = new CornerRadius(24),
+            Background = Theme.Linear(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 1, RelativeUnit.Relative),
+                (Blend(Theme.Violet, 0.18), 0), (Theme.Substrate, 0.5), (Blend(Theme.U, 0.09), 1)),
+            BorderBrush = Theme.Tint(0.16),
+            BorderThickness = new Thickness(1),
+            BoxShadow = Theme.Shadow(Colors.Black.Opacity(0.45), 15, 5),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        _pauseLayer.Children.Clear();
+        _pauseLayer.Children.Add(new Border { Background = Theme.Black(0.45) });
+        _pauseLayer.Children.Add(card);
+        UpdateSelection();
+    }
+
+    /// A colour at `opacity` over graphite, as the card's layered fills composite.
+    private static Color Blend(Color color, double opacity)
+    {
+        var g = Theme.Graphite;
+        byte Mix(byte c, byte b) => (byte)Math.Round(c * opacity + b * (1 - opacity));
+        return Color.FromRgb(Mix(color.R, g.R), Mix(color.G, g.G), Mix(color.B, g.B));
+    }
+
+    private Border ActionRow(PauseItem action, string title, string glyph)
+    {
+        var label = UI.HStack(9, Theme.Icon(glyph, 14), Theme.Display(title, 15, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        label.VerticalAlignment = VerticalAlignment.Center;
+        var border = new Border { Child = label, MinHeight = 44, CornerRadius = new CornerRadius(11), Background = Theme.PrimaryAction, Tag = "primary" };
+        border.Tap(() => Run(action));
+        _actionViews[action] = border;
+        return border;
+    }
+
+    private Border ActionTile(PauseItem action, string title, string glyph, bool destructive = false)
+    {
+        var icon = Theme.Icon(glyph, 16, new SolidColorBrush(destructive ? Theme.Rose : Theme.V));
+        var text = Theme.Body(title, 11.5, FontWeight.SemiBold).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; });
+        var stack = UI.VStack(4, icon, text);
+        stack.VerticalAlignment = VerticalAlignment.Center;
+        var border = new Border
+        {
+            Child = stack, MinHeight = 54, CornerRadius = new CornerRadius(11), Padding = new Thickness(4, 6),
+            Tag = destructive ? "destructive" : "plain",
+        };
+        border.Tap(() => Run(action));
+        _actionViews[action] = border;
+        return border;
+    }
+
+    private void UpdateSelection()
+    {
+        foreach (var (action, view) in _actionViews)
+        {
+            var focused = action == _selected;
+            var kind = view.Tag as string;
+            if (kind != "primary")
+                view.Background = kind == "destructive" ? new SolidColorBrush(Theme.Rose.Opacity(focused ? 0.22 : 0.12)) : Theme.Tint(focused ? 0.12 : 0.045);
+            view.BorderBrush = focused ? new SolidColorBrush(Theme.V) : Theme.Tint(kind == "primary" ? 0.22 : 0.075);
+            view.BorderThickness = new Thickness(focused ? 2 : 1);
+        }
+    }
+
+    private void HandlePaused(PadCommand command)
+    {
+        if (!_paused) return;
+        // The card's places: Resume on top, then Restart | Exit game, then Save state | Load state.
+        (int row, int column) Place(PauseItem a) => a switch
+        {
+            PauseItem.resume => _confirmRestart ? (0, 1) : (0, 0),
+            PauseItem.restart => _confirmRestart ? (0, 0) : (1, 0),
+            PauseItem.exit => (1, 1),
+            PauseItem.save => (2, 0),
+            _ => (2, 1),
+        };
+        var places = _actionViews.Keys.ToList();
+        var (r, c) = Place(_selected);
+        PauseItem? Find(int row, int column) => places.Where(a => Place(a).row == row)
+            .OrderBy(a => Math.Abs(Place(a).column - column)).Cast<PauseItem?>().FirstOrDefault();
+        switch (command)
+        {
+            case PadCommand.up: if (Find(r - 1, c) is PauseItem up) _selected = up; break;
+            case PadCommand.down: if (Find(r + 1, c) is PauseItem down) _selected = down; break;
+            case PadCommand.left: if (Find(r, c - 1) is PauseItem left && Place(left).column < c) _selected = left; break;
+            case PadCommand.right: if (Find(r, c + 1) is PauseItem right && Place(right).column > c) _selected = right; break;
+            case PadCommand.confirm: Run(_selected); return;
+            case PadCommand.back or PadCommand.menu:
+                if (_confirmRestart) { _confirmRestart = false; BuildPauseCard(); }
+                else Resume();
+                return;
+        }
+        UpdateSelection();
+    }
+
+    private async void Run(PauseItem action)
+    {
+        switch (action)
+        {
+            case PauseItem.resume:
+                if (_confirmRestart) { _confirmRestart = false; _selected = PauseItem.restart; BuildPauseCard(); }
+                else Resume();
+                break;
+            case PauseItem.restart:
+                if (!_confirmRestart) { _confirmRestart = true; _selected = PauseItem.resume; BuildPauseCard(); return; }
+                await _session.RestartAsync();
+                Resume();
+                break;
+            case PauseItem.exit:
+                Close();
+                break;
+            case PauseItem.save:
+                var state = await _session.SaveStateAsync();
+                var slot = state == null ? null : SaveStateStore.Write(state, Thumbnail(), _session.Game.Id);
+                if (slot != null) _latestSlot = slot;
+                ShowToast(slot != null ? "Saved" : "Couldn't save");
+                Resume();
+                break;
+            case PauseItem.load:
+                if (_latestSlot == null) return;
+                var data = SaveStateStore.Read(_latestSlot);
+                var loaded = data != null && await _session.LoadStateAsync(data);
+                ShowToast(loaded ? "Loaded" : "Couldn't load");
+                Resume();
+                break;
+        }
+    }
+
+    private void ShowToast(string message)
+    {
+        _toastText.Text = message;
+        _toast.Opacity = 1;
+        _toastTimer?.Stop();
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) };
+        _toastTimer.Tick += (_, _) => { _toast.Opacity = 0; _toastTimer?.Stop(); };
+        _toastTimer.Start();
+    }
+
+    private void Shutdown()
+    {
+        if (_closing) return;
+        _closing = true;
+        _app.Pad.GameHasInput = false;
+        _app.Pad.OnGuide = null;
+        _app.Pad.Pop("player");
+        _app.Pad.ClearKeyboard();
+        _app.Pad.ResetKeys();
+        KeepAwake.Set(false);
+        _session.Dispose();
+    }
+
+    /// Fits its child to the game's aspect ratio, centred, as large as the window allows.
+    private sealed class AspectPanel : Panel
+    {
+        private double _aspect = 4.0 / 3.0;
+
+        public double Aspect
+        {
+            get => _aspect;
+            set
+            {
+                if (Math.Abs(_aspect - value) < 0.0001 || value <= 0) return;
+                _aspect = value;
+                InvalidateArrange();
+            }
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var width = finalSize.Width;
+            var height = width / _aspect;
+            if (height > finalSize.Height)
+            {
+                height = finalSize.Height;
+                width = height * _aspect;
+            }
+            var rect = new Rect((finalSize.Width - width) / 2, (finalSize.Height - height) / 2, width, height);
+            foreach (var child in Children) child.Arrange(rect);
+            return finalSize;
+        }
+    }
+}

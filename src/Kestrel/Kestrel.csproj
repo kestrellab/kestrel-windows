@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>KestrelLab</AssemblyName>
+    <RootNamespace>Kestrel</RootNamespace>
+    <ApplicationIcon>Assets\kestrel.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>Kestrel Lab</Product>
+    <Company>Kestrel Lab</Company>
+    <Copyright>GPL-3.0-or-later. Based on Texel.</Copyright>
+    <Version>0.1.0</Version>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- The libretro host and SDL calls use function pointers; trimming stays off so Avalonia's reflection keeps working. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+    <!-- SDL2.dll (zlib licence) for controllers and sound. Our own P/Invoke declarations are in Controller/Sdl.cs. -->
+    <PackageReference Include="Ultz.Native.SDL" Version="2.32.10" />
+  </ItemGroup>
+
+</Project>

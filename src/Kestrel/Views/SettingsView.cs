@@ -1,0 +1,293 @@
+using System.Diagnostics;
+using System.Reflection;
+using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
+using Kestrel.Controller;
+using Kestrel.Design;
+using Kestrel.Models;
+using Kestrel.Sync;
+
+namespace Kestrel.Views;
+
+/// Settings, laid out as the iOS Form: grouped sections with a header and a footer, in the iOS wording where the
+/// setting is the same and Windows wording where it isn't (library folders instead of imported copies).
+public sealed class SettingsView : IPage
+{
+    private readonly AppModel _app;
+    private readonly Border _root;
+    private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly List<(FocusRing ring, Action action)> _focusables = new();
+    private int _focus;
+    private string? _detail;
+
+    public Control View => _root;
+
+    public SettingsView(AppModel app)
+    {
+        _app = app;
+        _root = new Border
+        {
+            CornerRadius = new CornerRadius(28),
+            ClipToBounds = true,
+            Width = 720,
+            Margin = new Thickness(32),
+            Background = new SolidColorBrush(Theme.Substrate),
+            BorderBrush = Theme.Tint(0.16),
+            BorderThickness = new Thickness(1),
+            BoxShadow = Theme.Shadow(Colors.Black.Opacity(0.5), 30, 14),
+        };
+        Build();
+    }
+
+    private void Build()
+    {
+        _focusables.Clear();
+        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+        var title = Theme.Display(_detail ?? "Settings", 17, FontWeight.SemiBold);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        title.VerticalAlignment = VerticalAlignment.Center;
+        var done = Theme.Body(_detail == null ? "Done" : "Back", 15, FontWeight.SemiBold).With(t => { t.Foreground = new SolidColorBrush(Theme.V); t.TextWrapping = TextWrapping.NoWrap; });
+        var doneButton = new Border { Child = done, Padding = new Thickness(16, 14), HorizontalAlignment = _detail == null ? HorizontalAlignment.Right : HorizontalAlignment.Left }
+            .Tap(() => { if (_detail == null) _app.Window.CloseSheet(); else { _detail = null; Build(); } });
+        var bar = new Grid { Height = 52 };
+        bar.Children.Add(title);
+        bar.Children.Add(doneButton);
+        grid.Children.Add(bar);
+
+        var form = new StackPanel { Spacing = 22, Margin = new Thickness(20, 8, 20, 28) };
+        if (_detail == "Open-source licenses") BuildLicenses(form);
+        else if (_detail == "Cloud Sync") BuildCloudSync(form);
+        else BuildMain(form);
+        _scroll.Content = form;
+        Grid.SetRow(_scroll, 1);
+        grid.Children.Add(_scroll);
+        _root.Child = grid;
+        _focus = Math.Clamp(_focus, 0, Math.Max(0, _focusables.Count - 1));
+        UpdateFocus(scroll: false);
+    }
+
+    // MARK: Main page
+
+    private void BuildMain(StackPanel form)
+    {
+        var settings = _app.Settings;
+
+        var layout = new ComboBox { ItemsSource = new[] { "Automatic", "Grid", "Touch" }, SelectedIndex = (int)settings.Layout, MinWidth = 140 };
+        layout.SelectionChanged += (_, _) =>
+        {
+            if (layout.SelectedIndex >= 0 && layout.SelectedIndex != (int)settings.Layout) _app.SetLayout((AppSettings.LayoutMode)layout.SelectedIndex);
+        };
+        var hideNames = new ToggleSwitch { IsChecked = settings.HideGameNames, OnContent = null, OffContent = null };
+        hideNames.IsCheckedChanged += (_, _) =>
+        {
+            settings.HideGameNames = hideNames.IsChecked == true;
+            settings.Save();
+            _app.Window.ShowHome();
+        };
+        form.Children.Add(Section(null,
+            "Automatic switches to the grid when a controller connects and back to touch when it disconnects. Hiding names shows covers only.",
+            Row("Home layout", layout, () => _app.CycleLayout()),
+            Row("Hide game names in the grid", hideNames, () => hideNames.IsChecked = !(hideNames.IsChecked == true))));
+
+        var folderRows = new List<Control>();
+        foreach (var folder in settings.LibraryFolders.ToList())
+        {
+            var remove = Theme.Body("Remove", 13, FontWeight.SemiBold).With(t => { t.Foreground = new SolidColorBrush(Theme.Rose); t.TextWrapping = TextWrapping.NoWrap; });
+            folderRows.Add(Row(folder, remove, () =>
+            {
+                settings.LibraryFolders.Remove(folder);
+                settings.Save();
+                _app.Library.Games.RemoveAll(game => game.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase));
+                _app.Library.NotifyChanged();
+                Build();
+            }, Icons.Folder));
+        }
+        folderRows.Add(Row("Add games", null, () => _ = AddGamesThenRebuild(), Icons.Tray));
+        folderRows.Add(Row("Look for new games", null, () => _ = _app.RescanAsync(), Icons.Sync));
+        form.Children.Add(Section("Library",
+            "Kestrel Lab plays games from folders you choose and leaves the files where they are. It looks for new games in these folders each time it opens.",
+            folderRows.ToArray()));
+
+        form.Children.Add(Section(null, null,
+            Row("Cloud Sync", Chevron(settings.SyncFolder == null ? "Off" : "Folder"), () => { _detail = "Cloud Sync"; _focus = 0; Build(); }, Icons.Cloud)));
+
+        form.Children.Add(Section(null, "Keys, BIOS and firmware from your own consoles. Most games don't need them.",
+            Row("System files", Chevron("Open folder"), () => OpenFolder(AppPaths.SystemFiles), Icons.Key)));
+
+        form.Children.Add(Section("Controller", null,
+            Labeled("Move", "D-pad or left stick"), Labeled("Open", "A"), Labeled("Back", "B"), Labeled("Favorite", "Y"),
+            Labeled("Switch tab", "L1 / R1"), Labeled("Quick menu", "Menu"), Labeled("Pause a game", "Hold Menu, or Guide")));
+
+        form.Children.Add(Section("Keyboard", "Player 1 can also play on the keyboard.",
+            Labeled("Move", "Arrow keys"), Labeled("Open", "Return or Space"), Labeled("Back", "Escape"),
+            Labeled("Switch tab", "[ and ]"), Labeled("Quick menu", "M"),
+            Labeled("In a game", "Arrows, Z = B, X = A, A = Y, S = X, Q / W = L / R, Return = Start, Right Shift = Select"),
+            Labeled("Pause a game", "Escape")));
+
+        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
+        form.Children.Add(Section("About",
+            "Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges.",
+            Labeled("Version", version),
+            Row("Open-source licenses", Chevron(""), () => { _detail = "Open-source licenses"; _focus = 0; Build(); }, Icons.Document),
+            Row("Source code", Chevron("GitHub"), () => Open("https://github.com/kestrellab/kestrel-windows"), Icons.Code)));
+    }
+
+    private async System.Threading.Tasks.Task AddGamesThenRebuild()
+    {
+        await _app.AddGamesAsync();
+        Build();
+    }
+
+    // MARK: Cloud Sync (read-only in this version)
+
+    private void BuildCloudSync(StackPanel form)
+    {
+        var settings = _app.Settings;
+        form.Children.Add(Section(null,
+            "Choose the folder your iPhone syncs to: iCloud Drive, OneDrive, Dropbox or Google Drive, as their Windows apps mirror it. Kestrel Lab reads the same Kestrel Lab Sync folder there. This version lists what is in it; syncing saves both ways comes next.",
+            Row(settings.SyncFolder ?? "Choose sync folder", Chevron(settings.SyncFolder == null ? "" : "Change"), () => _ = ChooseSyncFolder(), Icons.Folder)));
+        if (settings.SyncFolder == null) return;
+
+        SyncLibrary library;
+        try { library = SyncLibrary.Read(settings.SyncFolder); }
+        catch (Exception error)
+        {
+            form.Children.Add(Section(null, null, Labeled("Couldn't read the sync folder", error.Message)));
+            return;
+        }
+        var devices = library.Catalogs.Select(c => Labeled(c.DeviceName ?? "A device", $"{c.Catalog.Games.Count} games · {c.Catalog.Saves.Sum(s => s.Value.Count)} saves")).ToArray();
+        form.Children.Add(Section("Devices", library.Problems.Count == 0 ? null : string.Join(" ", library.Problems),
+            devices.Length == 0 ? new[] { Labeled("No devices have synced to this folder yet", "") } : devices));
+
+        var local = _app.Library.Games.Where(g => g.Sha256 != null).Select(g => SyncLibrary.SingleFileKey(g.System.RawValue(), g.Sha256!)).ToHashSet();
+        var rows = library.Games.OrderBy(g => g.Value.Title).Take(200).Select(pair =>
+        {
+            var game = pair.Value;
+            var saves = library.SavesFor(pair.Key);
+            var here = local.Contains(pair.Key) ? "On this PC" : "Not on this PC";
+            var system = GameSystems.FromRawValue(game.System)?.Tag() ?? game.System;
+            return Labeled(game.Title, $"{system} · {here} · {saves.Count} saved slots");
+        }).ToArray();
+        form.Children.Add(Section("Games in the cloud library", "Matched by the game file's contents, as on iPhone.",
+            rows.Length == 0 ? new[] { Labeled("No games yet", "") } : rows));
+    }
+
+    private async System.Threading.Tasks.Task ChooseSyncFolder()
+    {
+        var folders = await _app.Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose sync folder" });
+        var path = folders.FirstOrDefault()?.TryGetLocalPath();
+        if (path == null) return;
+        _app.Settings.SyncFolder = path;
+        _app.Settings.Save();
+        Build();
+    }
+
+    // MARK: Licenses
+
+    private void BuildLicenses(StackPanel form)
+    {
+        var notice = Path.Combine(AppContext.BaseDirectory, "NOTICE.txt");
+        var text = File.Exists(notice) ? File.ReadAllText(notice) : "NOTICE.txt is missing from this copy of Kestrel Lab.";
+        var body = Theme.Body(text, 12, opacity: 0.85);
+        body.FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace");
+        form.Children.Add(Theme.GlassCard(body.Pad(16, 14, 16, 14), 14));
+    }
+
+    // MARK: Building blocks
+
+    private static Control Section(string? header, string? footer, params Control[] rows)
+    {
+        var card = new StackPanel();
+        for (var i = 0; i < rows.Length; i++)
+        {
+            if (i > 0) card.Children.Add(new Border { Height = 1, Background = Theme.Tint(0.08), Margin = new Thickness(16, 0, 0, 0) });
+            card.Children.Add(rows[i]);
+        }
+        var stack = new StackPanel { Spacing = 6 };
+        if (header != null) stack.Children.Add(Theme.Body(header.ToUpperInvariant(), 12, FontWeight.SemiBold, 0.55).Pad(16, 0, 16, 0));
+        stack.Children.Add(new Border { Child = card, CornerRadius = new CornerRadius(14), Background = Theme.Tint(0.06), ClipToBounds = true });
+        if (footer != null) stack.Children.Add(Theme.Body(footer, 12, opacity: 0.55).Pad(16, 0, 16, 0));
+        return stack;
+    }
+
+    private Control Row(string title, Control? accessory, Action action, string? glyph = null)
+    {
+        var dock = new DockPanel { MinHeight = 44, Margin = new Thickness(16, 0) };
+        if (accessory != null)
+        {
+            accessory.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(accessory, Dock.Right);
+            dock.Children.Add(accessory);
+        }
+        var label = Theme.Body(title, 15);
+        label.TextWrapping = TextWrapping.NoWrap;
+        label.TextTrimming = TextTrimming.CharacterEllipsis;
+        label.VerticalAlignment = VerticalAlignment.Center;
+        // The iOS settings tint each row's icon teal (.tealIcon).
+        dock.Children.Add(glyph == null ? label : UI.HStack(12, Theme.Icon(glyph, 16, new SolidColorBrush(Theme.V)), label));
+        var ring = new FocusRing(dock, 14, 1.0, 2);
+        var index = _focusables.Count;
+        _focusables.Add((ring, action));
+        ring.Tapped += (_, e) =>
+        {
+            // Let switches and pickers take their own clicks.
+            if (e.Source is Visual source && accessory != null && (source == accessory || accessory.IsVisualAncestorOf(source)) && accessory is not TextBlock && accessory is not StackPanel) return;
+            _focus = index;
+            action();
+        };
+        ring.Cursor = new Cursor(StandardCursorType.Hand);
+        return ring;
+    }
+
+    private static Control Labeled(string title, string value)
+    {
+        var dock = new DockPanel { MinHeight = 44, Margin = new Thickness(16, 8) };
+        var right = Theme.Body(value, 14, opacity: 0.55);
+        right.TextAlignment = TextAlignment.Right;
+        right.MaxWidth = 380;
+        right.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(right, Dock.Right);
+        dock.Children.Add(right);
+        var label = Theme.Body(title, 15);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.Margin = new Thickness(0, 0, 12, 0);
+        dock.Children.Add(label);
+        return dock;
+    }
+
+    private static Control Chevron(string value) => UI.HStack(8,
+        Theme.Body(value, 14, opacity: 0.55).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.VerticalAlignment = VerticalAlignment.Center; }),
+        Theme.Body("›", 18, opacity: 0.4).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+
+    private static void OpenFolder(string folder) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+
+    private static void Open(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+
+    // MARK: Controller
+
+    private void UpdateFocus(bool scroll = true)
+    {
+        for (var i = 0; i < _focusables.Count; i++) _focusables[i].ring.Focused = i == _focus && _app.Pad.IsConnected;
+        if (scroll && _focus < _focusables.Count) UI.ScrollToCenter(_scroll, _focusables[_focus].ring);
+    }
+
+    public void Activate() => _app.Pad.Push("settings", Handle);
+
+    public void Deactivate() => _app.Pad.Pop("settings");
+
+    public void Refresh() => Build();
+
+    private void Handle(PadCommand command)
+    {
+        switch (command)
+        {
+            case PadCommand.up: _focus = Math.Max(0, _focus - 1); UpdateFocus(); break;
+            case PadCommand.down: _focus = Math.Min(_focusables.Count - 1, _focus + 1); UpdateFocus(); break;
+            case PadCommand.confirm: if (_focus < _focusables.Count) _focusables[_focus].action(); break;
+            case PadCommand.back:
+                if (_detail != null) { _detail = null; _focus = 0; Build(); }
+                else _app.Window.CloseSheet();
+                break;
+        }
+    }
+}
