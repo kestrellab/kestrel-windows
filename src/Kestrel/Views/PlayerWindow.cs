@@ -472,44 +472,9 @@ public sealed class PlayerWindow : Window
     /// KESTREL_TEST_SCRIPT, for testing the player without a person or keyboard focus: steps separated by ";":
     /// "wait 2.5", "key Escape" (pressed and released, as the keyboard would), "shot name" (the window as PNG in
     /// KESTREL_TEST_OUT), "close". The window opens at 1280x800 instead of full screen.
-    private static readonly string? TestScript = Environment.GetEnvironmentVariable("KESTREL_TEST_SCRIPT");
+    private static string? TestScript => TestScripts.Script;
 
-    private async void RunTestScript(string script)
-    {
-        var output = Environment.GetEnvironmentVariable("KESTREL_TEST_OUT") ?? ".";
-        foreach (var raw in script.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var parts = raw.Split(' ', 2, StringSplitOptions.TrimEntries);
-            var argument = parts.Length > 1 ? parts[1] : "";
-            try
-            {
-                switch (parts[0])
-                {
-                    case "wait":
-                        await Task.Delay(TimeSpan.FromSeconds(double.Parse(argument, System.Globalization.CultureInfo.InvariantCulture)));
-                        break;
-                    case "key" when Enum.TryParse<Key>(argument, out var key):
-                        OnKeyDown(this, new KeyEventArgs { Key = key, RoutedEvent = KeyDownEvent });
-                        await Task.Delay(120);
-                        OnKeyUp(this, new KeyEventArgs { Key = key, RoutedEvent = KeyUpEvent });
-                        await Task.Delay(250);
-                        break;
-                    case "shot":
-                        var size = new PixelSize((int)Bounds.Width, (int)Bounds.Height);
-                        using (var target = new RenderTargetBitmap(size))
-                        {
-                            target.Render(this);
-                            target.Save(Path.Combine(output, argument + ".png"));
-                        }
-                        break;
-                    case "close":
-                        Close();
-                        return;
-                }
-            }
-            catch (Exception error) { Log.Write($"test step {raw}: {error.Message}"); }
-        }
-    }
+    private void RunTestScript(string script) => TestScripts.Run(this, script, OnKeyDown, OnKeyUp);
 
     // MARK: Cheats
 

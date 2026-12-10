@@ -98,6 +98,13 @@ public sealed class MainWindow : Window
                     ?? new Game { Title = Game.CleanTitle(file), System = system, Path = file });
             await Model.RescanAsync();
             Model.TidyDriveScanOnce();
+            // The test script drives the main window unless a game was started (the player runs it then).
+            if (TestScripts.Script is string script && Program.PlayOnStart == null)
+                TestScripts.Run(this, script, OnKeyDown, (_, e) => Model.Pad.KeyUp(e.Key), title =>
+                {
+                    if (Model.Library.Games.FirstOrDefault(g => g.DisplayTitle.Contains(title, StringComparison.OrdinalIgnoreCase)) is Game game)
+                        ShowDetail(game);
+                });
         };
         Closing += (_, _) => Model.Library.Save();
     }
@@ -188,6 +195,7 @@ public sealed class MainWindow : Window
 
     public void ShowToast(string message)
     {
+        if (TestScripts.Script != null) Log.Write("toast: " + message);
         _toastText.Text = message;
         _toast.Opacity = 1;
         _toastTimer?.Stop();
