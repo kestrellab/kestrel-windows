@@ -12,7 +12,13 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc, settings }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc, settings, cheats }
+    /// The cheats panel (iOS GameCheatsView): three actions, then the game's cheats.
+    private List<GameCheat>? _cheats;
+    private int _cheatIndex;
+    private const int CheatActions = 3;
+    private bool _cheatBusy;
+    private TextBox? _cheatName, _cheatCode;
     private enum SettingRow { aspect, smooth, resolution, widescreen, dsSwap }
     private readonly GamePreferences _prefs;
     /// The game's own settings, open in the card (iOS GamePreferencesView).
@@ -201,6 +207,8 @@ public sealed class PlayerWindow : Window
         if (_paused)
         {
             if (_picking != null && e.Key == Key.Delete) { DeletePicked(); return; }
+            if (FocusManager?.GetFocusedElement() is TextBox) { e.Handled = e.Key == Key.Escape && CloseCheatEntry(); return; }
+            if (_cheats != null && e.Key == Key.Delete && _cheatIndex >= CheatActions) { RemoveCheat(_cheatIndex - CheatActions); return; }
             _app.Pad.KeyDown(e.Key);
             return;
         }
@@ -233,6 +241,7 @@ public sealed class PlayerWindow : Window
         _confirmRestart = false;
         _picking = null;
         _settingRows = null;
+        _cheats = null;
         Cursor = Cursor.Default;
         _session.FastForwardHeld = _session.RewindHeld = false;
         BuildPauseCard();
@@ -280,7 +289,11 @@ public sealed class PlayerWindow : Window
         var identity = UI.HStack(12, cover, UI.VStack(3, system, title).With(s => s.VerticalAlignment = VerticalAlignment.Center));
 
         Control actions;
-        if (_settingRows != null)
+        if (_cheats != null)
+        {
+            actions = CheatsPanel();
+        }
+        else if (_settingRows != null)
         {
             var rows = new List<Control>();
             for (var i = 0; i < _settingRows.Count; i++)
@@ -368,7 +381,13 @@ public sealed class PlayerWindow : Window
                 b.Background = KTheme.Tint(0.045);
                 b.Tag = "plain";
             }) : null;
-            var settingsRow = ActionRow(PauseItem.settings, "Game settings", Icons.Sliders).With(b => { b.Background = KTheme.Tint(0.045); b.Tag = "plain"; });
+            var settingsRow = new UniformGrid { Columns = GameCheats.Supports(game.System) ? 2 : 1 };
+            settingsRow.Children.Add(ActionTile(PauseItem.settings, "Game settings", Icons.Sliders).Pad(0, 0, GameCheats.Supports(game.System) ? 3 : 0, 0));
+            if (GameCheats.Supports(game.System))
+            {
+                var on = GameCheats.For(game.Id).Count(cheat => cheat.Enabled);
+                settingsRow.Children.Add(ActionTile(PauseItem.cheats, on > 0 ? $"Cheats · {on} on" : "Cheats", Icons.Code).Pad(3, 0, 0, 0));
+            }
             var hint = KTheme.Body(_session.CanRewind
                 ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind. F12 saves a screenshot."
                 : "Hold Tab to fast-forward. F12 saves a screenshot.", 11.5, opacity: 0.5);
@@ -443,6 +462,150 @@ public sealed class PlayerWindow : Window
             view.BorderBrush = focused ? new SolidColorBrush(KTheme.V) : KTheme.Tint(kind == "primary" ? 0.22 : 0.075);
             view.BorderThickness = new Thickness(focused ? 2 : 1);
         }
+    }
+
+    // MARK: Cheats
+
+    private Control CheatsPanel()
+    {
+        var heading = KTheme.Display("Cheats", 17, FontWeight.SemiBold);
+        if (_cheatName != null && _cheatCode != null)
+        {
+            var addButton = new Button { Content = "Add cheat", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
+            addButton.Click += (_, _) => AddTypedCheat();
+            var cancel = new Button { Content = "Cancel", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
+            cancel.Click += (_, _) => CloseCheatEntry();
+            var buttons = new UniformGrid { Columns = 2 };
+            buttons.Children.Add(addButton.Pad(0, 0, 3, 0));
+            buttons.Children.Add(cancel.Pad(3, 0, 0, 0));
+            var note = KTheme.Body("One code per line, as Game Genie, Action Replay, GameShark or Code Breaker codes are written.", 11.5, opacity: 0.5);
+            note.TextWrapping = TextWrapping.Wrap;
+            Dispatcher.UIThread.Post(() => _cheatName?.Focus());
+            return UI.VStack(8, heading, _cheatName, _cheatCode, note, buttons);
+        }
+        var rows = new List<Control> { heading };
+        string[] actionTitles = { _cheatBusy ? "Looking for cheats…" : "Find cheats for this game", "Add from a .cht file", "Type a code" };
+        for (var i = 0; i < CheatActions + _cheats!.Count; i++)
+        {
+            var index = i;
+            var focused = i == _cheatIndex;
+            Control content;
+            if (i < CheatActions)
+            {
+                var glyph = i == 0 ? Icons.Search : i == 1 ? Icons.Folder : Icons.Pencil;
+                content = UI.HStack(9, KTheme.Icon(glyph, 13), KTheme.Body(actionTitles[i], 13.5, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+            }
+            else
+            {
+                var cheat = _cheats[i - CheatActions];
+                var state = KTheme.Body(cheat.Enabled ? "On" : "Off", 13, FontWeight.SemiBold).With(t =>
+                    t.Foreground = cheat.Enabled ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.5));
+                DockPanel.SetDock(state, Dock.Right);
+                var name = KTheme.Body(cheat.DisplayName, 13.5).With(t => { t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(0, 0, 10, 0); });
+                var line = new DockPanel();
+                line.Children.Add(state);
+                line.Children.Add(name);
+                content = line;
+            }
+            var border = new Border
+            {
+                Child = content, Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(10),
+                Background = KTheme.Tint(focused ? 0.12 : 0.045), BorderThickness = new Thickness(focused ? 2 : 1),
+                BorderBrush = focused ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.075),
+            };
+            border.Tap(() => { _cheatIndex = index; CheatRow(index); });
+            rows.Add(border);
+        }
+        var list = new ScrollViewer { MaxHeight = 360, Content = UI.VStack(5, rows.Skip(1).ToArray()) };
+        var help = KTheme.Body(_cheats.Count == 0
+            ? "Cheats come from the libretro database on GitHub (only the game's name is sent), a .cht file, or codes you type."
+            : "Enter or A turns a cheat on or off · Delete removes it · Esc or B goes back. Some cheats need a restart.", 11.5, opacity: 0.5);
+        help.TextWrapping = TextWrapping.Wrap;
+        return UI.VStack(8, heading, list, help);
+    }
+
+    private async void CheatRow(int index)
+    {
+        if (_cheats == null || _cheatBusy) return;
+        var game = _session.Game;
+        switch (index)
+        {
+            case 0:
+                _cheatBusy = true;
+                BuildPauseCard();
+                try
+                {
+                    var catalog = await GameCheats.CatalogAsync(game.System);
+                    var file = GameCheats.Matches(catalog, Path.GetFileName(game.Path), game.Title).FirstOrDefault();
+                    if (file == null) { ShowToast("No cheats found for this game"); break; }
+                    var found = await GameCheats.DownloadAsync(game.System, file);
+                    var added = GameCheats.Merge(_cheats, found);
+                    ShowToast(added == 0 ? "No new cheats" : $"Added {added} cheats from {Path.GetFileNameWithoutExtension(file)}");
+                    SaveCheats();
+                }
+                catch (Exception error) { ShowToast("Couldn't reach the cheat catalog"); Log.Write("cheats: " + error.Message); }
+                finally { _cheatBusy = false; }
+                break;
+            case 1:
+                var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+                {
+                    Title = "Choose a cheat file",
+                    FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("Cheat files") { Patterns = new[] { "*.cht" } } },
+                });
+                if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
+                var parsed = GameCheats.Parse(await File.ReadAllTextAsync(path));
+                var merged = GameCheats.Merge(_cheats, parsed);
+                ShowToast(merged == 0 ? "No cheats this game's core can use in that file" : $"Added {merged} cheats");
+                SaveCheats();
+                break;
+            case 2:
+                _cheatName = new TextBox { Watermark = "Name (optional)" };
+                _cheatCode = new TextBox { Watermark = "Code", AcceptsReturn = true, MinHeight = 70, FontFamily = new FontFamily("Consolas") };
+                break;
+            default:
+                var cheat = _cheats[index - CheatActions];
+                cheat.Enabled = !cheat.Enabled;
+                SaveCheats();
+                break;
+        }
+        BuildPauseCard();
+    }
+
+    private void AddTypedCheat()
+    {
+        if (_cheats == null || _cheatCode == null) return;
+        if (GameCheats.Normalize(_cheatCode.Text ?? "") is not string code) { ShowToast("That isn't a code this game's core can use"); return; }
+        var name = string.IsNullOrWhiteSpace(_cheatName?.Text) ? $"Cheat {_cheats.Count + 1}" : _cheatName!.Text!.Trim();
+        _cheats.Add(new GameCheat { Name = name, Code = code, Enabled = true });
+        _cheatIndex = CheatActions + _cheats.Count - 1;
+        SaveCheats();
+        CloseCheatEntry();
+    }
+
+    private bool CloseCheatEntry()
+    {
+        if (_cheatName == null) return false;
+        _cheatName = _cheatCode = null;
+        Focus();
+        BuildPauseCard();
+        return true;
+    }
+
+    private void RemoveCheat(int index)
+    {
+        if (_cheats == null || index < 0 || index >= _cheats.Count) return;
+        _cheats.RemoveAt(index);
+        _cheatIndex = Math.Min(_cheatIndex, CheatActions + _cheats.Count - 1);
+        SaveCheats();
+        BuildPauseCard();
+    }
+
+    private void SaveCheats()
+    {
+        if (_cheats == null) return;
+        var game = _session.Game;
+        GameCheats.Save(game.Id, _cheats);
+        _ = _session.ApplyCheatsAsync(GameCheats.CoreCodes(game.System, _cheats));
     }
 
     // MARK: Game settings
@@ -563,6 +726,21 @@ public sealed class PlayerWindow : Window
     private void HandlePaused(PadCommand command)
     {
         if (!_paused) return;
+        if (_cheats != null)
+        {
+            if (_cheatName != null) { if (command is PadCommand.back or PadCommand.menu) { _cheatName = _cheatCode = null; BuildPauseCard(); } return; }
+            var count = CheatActions + _cheats.Count;
+            switch (command)
+            {
+                case PadCommand.up: if (_cheatIndex > 0) _cheatIndex--; break;
+                case PadCommand.down: if (_cheatIndex < count - 1) _cheatIndex++; break;
+                case PadCommand.confirm: CheatRow(_cheatIndex); return;
+                case PadCommand.back or PadCommand.menu: _cheats = null; _selected = PauseItem.cheats; BuildPauseCard(); return;
+                default: return;
+            }
+            BuildPauseCard();
+            return;
+        }
         if (_settingRows != null)
         {
             switch (command)
@@ -604,7 +782,8 @@ public sealed class PlayerWindow : Window
             PauseItem.speed => (3, 0),
             PauseItem.rewind => (3, 1),
             PauseItem.disc => (4, 0),
-            _ => (5, 0),
+            PauseItem.settings => (5, 0),
+            _ => (5, 1),
         };
         var places = _actionViews.Keys.ToList();
         var (r, c) = Place(_selected);
@@ -647,6 +826,11 @@ public sealed class PlayerWindow : Window
                 if (slot != null) _latestSlot = slot;
                 ShowToast(slot != null ? "Saved" : "Couldn't save");
                 Resume();
+                break;
+            case PauseItem.cheats:
+                _cheats = GameCheats.For(_session.Game.Id);
+                _cheatIndex = 0;
+                BuildPauseCard();
                 break;
             case PauseItem.settings:
                 OpenSettings();

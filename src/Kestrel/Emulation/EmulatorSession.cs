@@ -131,6 +131,7 @@ public sealed class EmulatorSession : IDisposable
                 core.Buttons = session.ButtonsFor;
                 core.Axis = pad.Axis;
                 core.Start(game.Path);
+                if (GameCheats.Supports(game.System)) core.SetCheats(GameCheats.CoreCodes(game.System, GameCheats.For(game.Id)));
                 session.LoadBattery();
                 if (pad.AudioAvailable) session._audioDevice = Sdl.OpenOutput(OutputRate, 1024);
                 ready.SetResult(session);
@@ -419,6 +420,8 @@ public sealed class EmulatorSession : IDisposable
         Core.TakeAudio(Span<short>.Empty);
         return true;
     });
+
+    public Task<bool> ApplyCheatsAsync(List<string> codes) => Invoke(() => { Core.SetCheats(codes); return true; });
 
     /// Applies a game's changed settings to the running core.
     public Task<bool> ApplyOptionsAsync(Dictionary<string, string> options) => Invoke(() =>
