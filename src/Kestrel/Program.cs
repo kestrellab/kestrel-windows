@@ -22,6 +22,19 @@ public static class Program
                 $"{Path.GetFileName(file)}: {Kestrel.Models.RomIdentifier.Classify(file)?.ToString() ?? "none"} / drive scan: {Kestrel.Models.RomIdentifier.Classify(file, strict: true)?.ToString() ?? "none"}"));
             return 0;
         }
+        if (args.Length > 1 && args[0] == "--probe")
+        {
+            // `KestrelLab.exe --probe <report.txt> <core dlls...>`: loads each core and says what it is (the package check).
+            var lines = new List<string>();
+            var failed = false;
+            foreach (var dll in args.Skip(2))
+            {
+                try { lines.Add($"{Path.GetFileName(dll)}: {Kestrel.Emulation.LibretroCore.Load(Path.GetFullPath(dll), Path.GetTempPath(), Path.GetTempPath()).Describe()}"); }
+                catch (Exception error) { lines.Add($"{Path.GetFileName(dll)}: FAILED {error.Message}"); failed = true; }
+            }
+            File.WriteAllLines(args[1], lines);
+            return failed ? 1 : 0;
+        }
         if (args.Length > 1 && args[0] == "--play") PlayOnStart = Path.GetFullPath(args[1]);
         if (args.Length > 1 && args[0] == "--open") OpenOnStart = args[1];
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

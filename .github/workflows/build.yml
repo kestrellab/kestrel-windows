@@ -206,6 +206,23 @@ jobs:
           }
           if ($failed) { exit 1 }
 
+      - name: Every core loads, with Kestrel Lab's patch exports
+        shell: pwsh
+        run: |
+          $dlls = Get-ChildItem out/KestrelLab/cores -Filter *_libretro.dll | ForEach-Object FullName
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList (@('--probe', 'probe.txt') + $dlls) -Wait -PassThru
+          $lines = Get-Content probe.txt
+          $lines
+          if ($p.ExitCode -ne 0) { exit 1 }
+          $expected = @{ 'dolphin_libretro.dll' = 'dolphin cheats'; 'ppsspp_libretro.dll' = 'psp cheats';
+            'flycast_libretro.dll' = 'dreamcast cheats'; 'azahar_libretro.dll' = '3ds title id' }
+          $failed = $false
+          foreach ($dll in $expected.Keys) {
+            $line = $lines | Where-Object { $_.StartsWith("${dll}:") }
+            if ($line -and -not $line.Contains($expected[$dll])) { "missing patch export in $dll ($($expected[$dll]))"; $failed = $true }
+          }
+          if ($failed) { exit 1 }
+
       - name: Launch the app and check it stays up
         shell: pwsh
         run: |

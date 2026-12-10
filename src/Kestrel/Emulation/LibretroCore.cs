@@ -285,6 +285,21 @@ public sealed unsafe class LibretroCore : IDisposable
         return pointer;
     }
 
+    /// For the package check: the core's name, version and extensions, and which of Kestrel Lab's patch exports it has,
+    /// without starting it.
+    public string Describe()
+    {
+        if (_apiVersion() != 1) return "libretro API version " + _apiVersion();
+        SystemInfo info;
+        _getSystemInfo(&info);
+        var patches = new List<string>();
+        if (_dolphinCheats != null) patches.Add("dolphin cheats");
+        if (_pspCheats != null) patches.Add("psp cheats");
+        if (_dreamcastCheats != null) patches.Add("dreamcast cheats");
+        if (_n3dsTitleId != null) patches.Add("3ds title id");
+        return $"{Read(info.LibraryName)} {Read(info.LibraryVersion)} [{Read(info.ValidExtensions)}]" + (patches.Count > 0 ? " + " + string.Join(", ", patches) : "");
+    }
+
     private static string? Read(IntPtr text) => text == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(text);
 
     /// retro_init, then the game. Throws with a message for the player when the core refuses the game.
