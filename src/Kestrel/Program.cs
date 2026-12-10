@@ -32,7 +32,8 @@ public static class Program
 
     /// `KestrelLab.exe --play <game file>`: opens the game in the player as soon as the window is up.
     public static string? PlayOnStart { get; private set; }
-    /// `KestrelLab.exe --open <page>`: opens a Settings page at start ("Controls", "Controls:nes", "Add games").
+    /// `KestrelLab.exe --open <page>`: opens a Settings page at start ("Controls", "Controls:nes", "Add games"), or
+    /// walks through several in turn ("Settings>Add games>Settings>Controls").
     public static string? OpenOnStart { get; private set; }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace();

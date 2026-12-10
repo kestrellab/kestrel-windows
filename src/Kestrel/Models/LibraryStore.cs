@@ -214,7 +214,7 @@ public sealed class LibraryStore
     /// other folders games don't live in. Extensions other programs also use are skipped (RomIdentifier.Ambiguous).
     /// Runs off the UI thread and returns the new games without touching the library; the caller adds them.
     /// `progress` gets the folder being read and the games found so far, every few hundred files.
-    public static List<Game> ScanDrive(string root, IEnumerable<string> known, Action<string, int>? progress, CancellationToken cancel) =>
+    public static List<Game> ScanDrive(string root, IEnumerable<string> known, Action<string, int, long>? progress, CancellationToken cancel) =>
         Walk(root, strict: true, known, progress, cancel);
 
     /// Adds files the player picked one by one. Returns how many were added and the names Kestrel Lab couldn't place.
@@ -246,12 +246,14 @@ public sealed class LibraryStore
         "node_modules", ".git", ".svn", "__pycache__", "Microsoft", "Temp", "steamapps", "XboxGames", "Epic Games",
     };
 
-    private static List<Game> Walk(string root, bool strict, IEnumerable<string> knownPaths, Action<string, int>? progress, CancellationToken cancel)
+    /// `progress` gets the folder being read, the games found and the bytes of files looked at so far.
+    private static List<Game> Walk(string root, bool strict, IEnumerable<string> knownPaths, Action<string, int, long>? progress, CancellationToken cancel)
     {
         var found = new List<Game>();
         if (!Directory.Exists(root)) return found;
         var known = new HashSet<string>(knownPaths, StringComparer.OrdinalIgnoreCase);
         var seen = 0;
+        long bytes = 0;
         // Links and junctions are not followed, so a folder is never read twice or in a loop.
         var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint };
         var folders = new Stack<string>();
@@ -266,13 +268,17 @@ public sealed class LibraryStore
                     if (strict && (SkippedFolders.Contains(Path.GetFileName(child)) || child.StartsWith(AppPaths.Root, StringComparison.OrdinalIgnoreCase))) continue;
                     folders.Push(child);
                 }
-                foreach (var file in Directory.EnumerateFiles(folder, "*", options))
+                progress?.Invoke(folder, found.Count, bytes);
+                // FileInfo from the enumeration carries its size, so no extra disk read per file.
+                foreach (var info in new DirectoryInfo(folder).EnumerateFiles("*", options))
                 {
-                    if (++seen % 500 == 0) progress?.Invoke(folder, found.Count);
+                    if (cancel.IsCancellationRequested) break;
+                    bytes += info.Length;
+                    if (++seen % 200 == 0) progress?.Invoke(folder, found.Count, bytes);
+                    var file = info.FullName;
                     if (known.Contains(file)) continue;
-                    if (RomIdentifier.Classify(file, strict) is not GameSystem system) continue;
-                    var info = new FileInfo(file);
                     if (strict && info.Length < 1024) continue;
+                    if (RomIdentifier.Classify(file, strict) is not GameSystem system) continue;
                     found.Add(new Game { Title = Game.CleanTitle(file), System = system, Path = file, SizeBytes = info.Length });
                     known.Add(file);
                 }
@@ -280,7 +286,7 @@ public sealed class LibraryStore
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
-        progress?.Invoke(root, found.Count);
+        progress?.Invoke(root, found.Count, bytes);
         return found;
     }
 

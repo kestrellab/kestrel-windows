@@ -68,6 +68,8 @@ public sealed class SettingsView : IPage
         else if (DetailSystem is GameSystem system) BuildConsoleControls(form, system);
         else BuildMain(form);
         _scroll.Content = form;
+        // The scroll view moves from the old page's grid to the new one; a control can only have one parent.
+        (_scroll.Parent as Panel)?.Children.Remove(_scroll);
         Grid.SetRow(_scroll, 1);
         grid.Children.Add(_scroll);
         _root.Child = grid;
@@ -112,7 +114,7 @@ public sealed class SettingsView : IPage
             }, Icons.Folder));
         }
         folderRows.Add(Row("Add games", Chevron(""), () => { _detail = AddGamesPage; _focus = 0; Build(); }, Icons.Tray));
-        folderRows.Add(Row("Look for new games", null, () => _ = _app.RescanAsync(), Icons.Sync));
+        folderRows.Add(Row("Look for new games", null, () => _ = _app.RescanAsync(report: true), Icons.Sync));
         form.Children.Add(Section("Library",
             "Kestrel Lab plays games where they are and never copies them. It looks for new games in these folders each time it opens.",
             folderRows.ToArray()));
@@ -190,6 +192,8 @@ public sealed class SettingsView : IPage
 
     private void BuildAddGames(StackPanel form)
     {
+        _scanText = null;
+        _builtForScan = _app.ScanningDrive;
         form.Children.Add(Section(null,
             "Games are played from where they are and never copied, so they take no extra space. Folders are checked for new games each time Kestrel Lab opens.",
             Row("Game files", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFilesAsync()), Icons.Document),
@@ -201,8 +205,10 @@ public sealed class SettingsView : IPage
             var root = drive.RootDirectory.FullName;
             var scanning = string.Equals(_app.ScanningDrive, root, StringComparison.OrdinalIgnoreCase);
             var label = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? DriveKind(drive) : drive.VolumeLabel;
-            var detail = scanning ? $"Looking… {_app.ScanFound} found" : SizeText(drive);
-            rows.Add(Row($"{label} ({root.TrimEnd('\\')})", Chevron(detail), () =>
+            var detail = scanning ? ScanText() : SizeText(drive);
+            var chevron = Chevron(detail);
+            if (scanning) _scanText = (chevron as StackPanel)?.Children.OfType<TextBlock>().FirstOrDefault();
+            rows.Add(Row($"{label} ({root.TrimEnd('\\')})", chevron, () =>
             {
                 if (_app.ScanningDrive == null) _ = _app.ScanDriveAsync(root);
             }, Icons.Drive));
@@ -246,6 +252,14 @@ public sealed class SettingsView : IPage
         StopCapture();
         if (_detail == null || _detail == _openedOn) _app.Window.CloseSheet();
         else { _detail = DetailSystem != null ? ControlsPage : null; _focus = 0; Build(); }
+    }
+
+    /// Goes to a page the way a row does ("Settings" is the main page). For --open's page walks.
+    public void Navigate(string page)
+    {
+        _detail = page == "Settings" ? null : page;
+        _focus = 0;
+        Build();
     }
 
     // MARK: Controls
@@ -341,9 +355,22 @@ public sealed class SettingsView : IPage
         _app.Window.KeyCapture = null;
     }
 
+    /// The scanning drive's progress text, updated in place: rebuilding the page while the player clicks (Stop
+    /// looking) would swap the row under the pointer and lose the click.
+    private TextBlock? _scanText;
+    private string? _builtForScan;
+
+    private string ScanText() => $"Looking… {_app.ScanProgress * 100:0}% · {_app.ScanFound} found";
+
     private void OnScanChanged()
     {
-        if (_detail == AddGamesPage) Build();
+        if (_detail != AddGamesPage) return;
+        if (_builtForScan == _app.ScanningDrive && _scanText != null && _app.ScanningDrive != null)
+        {
+            _scanText.Text = ScanText();
+            return;
+        }
+        Build();
     }
 
     // MARK: Cloud Sync (read-only in this version)

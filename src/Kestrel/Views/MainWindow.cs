@@ -80,7 +80,14 @@ public sealed class MainWindow : Window
         Opened += async (_, _) =>
         {
             ShowHome();
-            if (Program.OpenOnStart is string page) ShowSheet(new SettingsView(Model, page));
+            if (Program.OpenOnStart is string pages)
+            {
+                // "A>B>C" walks through the pages in turn, as clicking rows does, and stays on the last.
+                var steps = pages.Split('>');
+                var settings = new SettingsView(Model, steps.Length == 1 ? steps[0] : null);
+                ShowSheet(settings);
+                foreach (var step in steps.Skip(steps.Length == 1 ? 1 : 0)) settings.Navigate(step);
+            }
             if (Program.PlayOnStart is string file && RomIdentifier.Classify(file) is GameSystem system)
                 await Model.PlayAsync(new Game { Title = Game.CleanTitle(file), System = system, Path = file });
             await Model.RescanAsync();

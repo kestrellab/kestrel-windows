@@ -187,7 +187,8 @@ jobs:
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          foreach ($page in @('Controls', 'Controls:snes', 'Add games')) {
+          # The last one walks between pages as clicks do (a page change used to crash).
+          foreach ($page in @('Controls', 'Controls:snes', 'Add games', 'Settings>Add games>Settings>Controls>Controls:nes>Controls>Settings')) {
             $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--open', "`"$page`"" -PassThru
             Start-Sleep -Seconds 7
             $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds

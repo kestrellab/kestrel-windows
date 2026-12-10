@@ -108,6 +108,9 @@ public sealed class AppModel
     public string? ScanningDrive { get; private set; }
     /// Games found so far on the drive being scanned.
     public int ScanFound { get; private set; }
+    /// How far the drive scan is, 0 to 1: bytes of files looked at over the drive's used space (an estimate, since
+    /// Windows and program folders are skipped; it reaches 1 when the scan ends).
+    public double ScanProgress { get; private set; }
     /// Raised on the UI thread when a scan starts, makes progress or ends.
     public event Action? ScanChanged;
 
@@ -118,17 +121,27 @@ public sealed class AppModel
         var cancel = _driveScan = new CancellationTokenSource();
         ScanningDrive = root;
         ScanFound = 0;
+        ScanProgress = 0;
         ScanChanged?.Invoke();
+        long used = 1;
+        try
+        {
+            var drive = new DriveInfo(root);
+            used = Math.Max(1, drive.TotalSize - drive.TotalFreeSpace);
+        }
+        catch (Exception) { }
         Window.ShowToast($"Looking for games on {root.TrimEnd('\\')}");
         var known = Library.Games.Select(game => game.Path).ToList();
         var lastReport = DateTime.UtcNow;
-        var found = await Task.Run(() => LibraryStore.ScanDrive(root, known, (_, count) =>
+        var found = await Task.Run(() => LibraryStore.ScanDrive(root, known, (_, count, bytes) =>
         {
-            if ((DateTime.UtcNow - lastReport).TotalSeconds < 0.5) return;
+            if ((DateTime.UtcNow - lastReport).TotalSeconds < 0.25) return;
             lastReport = DateTime.UtcNow;
+            var progress = Math.Min(0.99, bytes / (double)used);
             Dispatcher.UIThread.Post(() =>
             {
                 ScanFound = count;
+                ScanProgress = Math.Max(ScanProgress, progress);
                 ScanChanged?.Invoke();
             });
         }, cancel.Token));
@@ -148,11 +161,18 @@ public sealed class AppModel
     public void StopDriveScan() => _driveScan?.Cancel();
 
     /// Rescans every library folder (at launch and from Settings).
-    public async Task RescanAsync()
+    /// `report`: say what was found (from Settings); at launch it looks quietly.
+    public async Task RescanAsync(bool report = false)
     {
         var folders = Settings.LibraryFolders.ToList();
+        if (report)
+        {
+            if (folders.Count == 0) { Window.ShowToast("No game folders yet. Add one in Add games."); return; }
+            Window.ShowToast(folders.Count == 1 ? "Looking in your game folder…" : $"Looking in your {folders.Count} game folders…");
+        }
         var added = await Task.Run(() => folders.Sum(folder => Library.Scan(folder)));
         if (added > 0) Library.NotifyChanged();
+        if (report) Window.ShowToast(added == 0 ? "No new games in your folders" : added == 1 ? "Added 1 new game" : $"Added {added} new games");
         _ = Library.HashMissingAsync();
     }
 
