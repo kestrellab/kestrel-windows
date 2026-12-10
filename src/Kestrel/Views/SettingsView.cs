@@ -121,6 +121,11 @@ public sealed class SettingsView : IPage
         form.Children.Add(Section(null, "Keys, BIOS and firmware from your own consoles. Most games don't need them.",
             Row("System files", Chevron("Open folder"), () => OpenFolder(AppPaths.SystemFiles), Icons.Key)));
 
+        form.Children.Add(Section(null,
+            "Where Kestrel Lab keeps your saves, save states, settings and system files. Changing it moves them there. Your games stay where they are.",
+            Row("Data folder", Chevron(ShortPath(AppPaths.Root)), () => _ = ChooseDataFolder(), Icons.Drive),
+            Row("Show data folder", Chevron(""), () => OpenFolder(AppPaths.Root), Icons.Folder)));
+
         form.Children.Add(Section("Controller", null,
             Labeled("Move", "D-pad or left stick"), Labeled("Open", "A"), Labeled("Back", "B"), Labeled("Favorite", "Y"),
             Labeled("Switch tab", "L1 / R1"), Labeled("Quick menu", "Menu"), Labeled("Pause a game", "Hold Menu, or Guide")));
@@ -137,6 +142,43 @@ public sealed class SettingsView : IPage
             Labeled("Version", version),
             Row("Open-source licenses", Chevron(""), () => { _detail = "Open-source licenses"; _focus = 0; Build(); }, Icons.Document),
             Row("Source code", Chevron("GitHub"), () => Open("https://github.com/kestrellab/kestrel-windows"), Icons.Code)));
+    }
+
+    private async System.Threading.Tasks.Task ChooseDataFolder()
+    {
+        var folders = await _app.Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose where Kestrel Lab keeps its data" });
+        var picked = folders.FirstOrDefault()?.TryGetLocalPath();
+        if (picked == null) return;
+        _app.Settings.Save();
+        _app.Library.Save();
+        var target = AppPaths.DataFolderFor(picked);
+        string message;
+        var adopted = false;
+        try { message = await System.Threading.Tasks.Task.Run(() => AppPaths.MoveTo(target, out adopted)); }
+        catch (Exception error)
+        {
+            Log.Write("data folder: " + error);
+            message = "Couldn't move your data: " + error.Message;
+        }
+        if (adopted)
+        {
+            // Start again on the data found there.
+            if (Environment.ProcessPath is string exe) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false });
+            (Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+            return;
+        }
+        // Write this session's library and settings to the folder now in use.
+        _app.Settings.Save();
+        _app.Library.Save();
+        _app.Window.ShowToast(message);
+        Build();
+    }
+
+    /// "E:\Games\Kestrel Lab" stays whole; a long path keeps its drive and last two folders.
+    private static string ShortPath(string path)
+    {
+        var parts = path.TrimEnd('\\').Split('\\');
+        return parts.Length <= 4 ? path : $"{parts[0]}\\…\\{parts[^2]}\\{parts[^1]}";
     }
 
     // MARK: Add games

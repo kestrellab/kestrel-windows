@@ -20,10 +20,12 @@
     <PublishTrimmed>false</PublishTrimmed>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
-    <!-- The install folder holds KestrelLab.exe alone at its top: the runtime, Avalonia, Skia and SDL are bundled
-         inside it (native libraries unpack to a cache on first launch), cores sit in cores\ and notices in about\. -->
+    <!-- The install folder holds KestrelLab.exe alone at its top: the .NET runtime and the app are bundled inside it.
+         The native libraries (Skia, HarfBuzz, ANGLE, SDL) are not unpacked anywhere: CI moves them into runtime\ and
+         Program.Main adds that folder to the DLL search path, so nothing is written to the system drive's temp folder.
+         Cores sit in cores\ and notices in about\. -->
     <PublishSingleFile>true</PublishSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
 

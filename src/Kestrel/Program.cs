@@ -11,6 +11,9 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // Skia, HarfBuzz, ANGLE and SDL live in runtime\ beside the exe (see Kestrel.csproj).
+        var runtime = Path.Combine(AppContext.BaseDirectory, "runtime");
+        if (Directory.Exists(runtime)) SetDllDirectory(runtime);
         if (args.Length > 0 && args[0] == "--selftest") return SelfTest.Run(args.Skip(1).ToArray());
         if (args.Length > 1 && args[0] == "--identify")
         {
@@ -22,6 +25,9 @@ public static class Program
         if (args.Length > 1 && args[0] == "--play") PlayOnStart = Path.GetFullPath(args[1]);
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
+
+    [System.Runtime.InteropServices.DllImport("kernel32", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetDllDirectory(string path);
 
     /// `KestrelLab.exe --play <game file>`: opens the game in the player as soon as the window is up.
     public static string? PlayOnStart { get; private set; }

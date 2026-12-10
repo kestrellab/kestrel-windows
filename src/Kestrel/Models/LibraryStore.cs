@@ -6,10 +6,89 @@ using System.Threading.Tasks;
 
 namespace Kestrel.Models;
 
-/// Where Kestrel Lab keeps its own files: %APPDATA%\Kestrel Lab (the iOS app's Application Support).
+/// Where Kestrel Lab keeps its own files (saves, states, settings, the library list, system files, logs), in this
+/// order: the folder the player chose in Settings (remembered in HKCU\Software\Kestrel Lab, DataFolder, so nothing
+/// needs writing to C:), a data folder beside KestrelLab.exe (a portable copy, or an installer's "keep data with the
+/// app"), or %APPDATA%\Kestrel Lab (the iOS app's Application Support).
 public static class AppPaths
 {
-    public static string Root { get; } = Ensure(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Kestrel Lab"));
+    private const string RegistryKey = @"Software\Kestrel Lab";
+    private const string RegistryValue = "DataFolder";
+
+    public static string Default => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Kestrel Lab");
+    public static string Portable => Path.Combine(AppContext.BaseDirectory, "data");
+
+    public static string Root { get; private set; } = Ensure(Resolve());
+
+    /// Set while switching to another install's data: nothing more is written until the app restarts.
+    public static bool Switching { get; private set; }
+
+    private static string Resolve()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RegistryKey);
+            if (key?.GetValue(RegistryValue) is string chosen && Directory.Exists(chosen)) return chosen;
+        }
+        catch (Exception) { }
+        return Directory.Exists(Portable) ? Portable : Default;
+    }
+
+    /// The folder a chosen location becomes: a "Kestrel Lab" folder inside it, unless it is one already or already
+    /// holds Kestrel Lab's files.
+    public static string DataFolderFor(string picked)
+    {
+        picked = Path.GetFullPath(picked);
+        if (Path.GetFileName(picked.TrimEnd('\\')).Equals("Kestrel Lab", StringComparison.OrdinalIgnoreCase)) return picked;
+        if (File.Exists(Path.Combine(picked, "library.json")) || picked.Equals(Portable, StringComparison.OrdinalIgnoreCase)) return picked;
+        return Path.Combine(picked, "Kestrel Lab");
+    }
+
+    /// Moves Kestrel Lab's files to `target` and uses it from now on. When `target` already holds Kestrel Lab's files
+    /// (a copy from before, or another install's), those are used and the current ones stay where they are.
+    /// Returns a sentence for the player. The caller saves the library and settings first.
+    public static string MoveTo(string target, out bool adopted)
+    {
+        adopted = false;
+        target = Path.GetFullPath(target).TrimEnd('\\');
+        var current = Root.TrimEnd('\\');
+        if (target.Equals(current, StringComparison.OrdinalIgnoreCase)) return "Your data is already there";
+        if (target.StartsWith(current + "\\", StringComparison.OrdinalIgnoreCase) || current.StartsWith(target + "\\", StringComparison.OrdinalIgnoreCase))
+            return "Pick a folder outside the current data folder";
+        if (File.Exists(Path.Combine(target, "library.json")))
+        {
+            // This session's library and settings must not be written over the ones found there: the app restarts.
+            Switching = true;
+            adopted = true;
+            Use(target);
+            return $"Now using the Kestrel Lab data already in {target}";
+        }
+        Directory.CreateDirectory(target);
+        var files = Directory.GetFiles(current, "*", SearchOption.AllDirectories);
+        foreach (var file in files)
+        {
+            var copy = Path.Combine(target, Path.GetRelativePath(current, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy, overwrite: true);
+            if (new FileInfo(copy).Length != new FileInfo(file).Length) throw new IOException($"{copy} didn't copy whole");
+        }
+        Use(target);
+        // Every file is in its new place; only now does the old folder go.
+        try { Directory.Delete(current, recursive: true); }
+        catch (Exception error) { Log.Write($"data folder: couldn't remove {current}: {error.Message}"); }
+        return files.Length == 0 ? $"Kestrel Lab now keeps its data in {target}" : $"Moved your saves, states and settings to {target}";
+    }
+
+    private static void Use(string target)
+    {
+        Root = Ensure(target);
+        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RegistryKey);
+        // The default and the portable folder are found without a setting.
+        if (target.Equals(Default, StringComparison.OrdinalIgnoreCase) || (target.Equals(Portable.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
+            key.DeleteValue(RegistryValue, throwOnMissingValue: false);
+        else
+            key.SetValue(RegistryValue, target);
+    }
     public static string LibraryFile => Path.Combine(Root, "library.json");
     public static string SettingsFile => Path.Combine(Root, "settings.json");
     /// Battery saves: Saves\<game id>.sav, as on iOS.
@@ -240,6 +319,7 @@ public static class AtomicFile
 {
     public static void Write(string path, byte[] bytes)
     {
+        if (AppPaths.Switching) return;
         var staging = path + ".tmp";
         File.WriteAllBytes(staging, bytes);
         File.Move(staging, path, overwrite: true);

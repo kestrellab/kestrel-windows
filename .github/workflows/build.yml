@@ -98,6 +98,9 @@ jobs:
           Copy-Item LICENSE out/KestrelLab/about/LICENSE.txt
           Copy-Item NOTICE out/KestrelLab/about/NOTICE.txt
           Copy-Item README.md out/KestrelLab/about/README.md
+          # The native libraries the publish leaves beside the exe go to runtime\ (Program.Main loads them from there).
+          New-Item -ItemType Directory -Force out/KestrelLab/runtime | Out-Null
+          Get-ChildItem out/KestrelLab -File -Filter *.dll | Move-Item -Destination out/KestrelLab/runtime
           # KestrelLab.exe alone at the top; everything else in a folder.
           $loose = Get-ChildItem out/KestrelLab -File | Where-Object Name -ne 'KestrelLab.exe'
           if ($loose) { "Unexpected files beside KestrelLab.exe:"; $loose.Name; exit 1 }
@@ -152,6 +155,9 @@ jobs:
             exit 1
           }
           "Running after 12 s: $($p.MainWindowTitle)"
+          # The exe unpacks nothing to the system drive (native libraries are in runtime\).
+          $unpacked = Join-Path $env:TEMP '.net/KestrelLab'
+          if (Test-Path $unpacked) { "KestrelLab unpacked files into $unpacked"; Get-ChildItem $unpacked -Recurse | Select-Object -First 10 FullName; Stop-Process -Id $p.Id; exit 1 }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
