@@ -48,7 +48,8 @@ public sealed unsafe class GlContext : IDisposable
     private const uint Framebuffer = 0x8D40, ReadFramebuffer = 0x8CA8, Renderbuffer = 0x8D41, Texture2D = 0x0DE1, Rgba8 = 0x8058,
         Rgba = 0x1908, Bgra = 0x80E1, UnsignedByte = 0x1401, ColorAttachment0 = 0x8CE0, DepthStencilAttachment = 0x821A,
         DepthAttachment = 0x8D00, Depth24Stencil8 = 0x88F0, DepthComponent24 = 0x81A6, TextureMinFilter = 0x2801, Nearest = 0x2600,
-        PackAlignment = 0x0D05, PackRowLength = 0x0D02;
+        PackAlignment = 0x0D05, PackRowLength = 0x0D02, PixelPackBuffer = 0x88EB, PixelPackBufferBinding = 0x88ED,
+        StreamRead = 0x88E1, MapRead = 0x0001, SyncGpuCommandsComplete = 0x9117, SyncFlushCommands = 0x1, WaitFailed = 0x911D;
 
     private delegate* unmanaged<int, uint*, void> _genFramebuffers, _genRenderbuffers, _genTextures, _deleteFramebuffers,
         _deleteRenderbuffers, _deleteTextures;
@@ -60,7 +61,17 @@ public sealed unsafe class GlContext : IDisposable
     private delegate* unmanaged<uint, uint, uint, uint, void> _framebufferRenderbuffer;
     private delegate* unmanaged<int, int, int, int, uint, uint, void*, void> _readPixels;
     private delegate* unmanaged<uint, int, void> _pixelStorei;
-    private delegate* unmanaged<void> _finish;
+    private delegate* unmanaged<void> _finish, _flush;
+    // Asynchronous read-back (pixel buffer objects and fences, OpenGL 3.2): optional, null on old drivers.
+    private delegate* unmanaged<int, uint*, void> _genBuffers, _deleteBuffers;
+    private delegate* unmanaged<uint, uint, void> _bindBuffer;
+    private delegate* unmanaged<uint, nint, void*, uint, void> _bufferData;
+    private delegate* unmanaged<uint, nint, nint, uint, void*> _mapBufferRange;
+    private delegate* unmanaged<uint, byte> _unmapBuffer;
+    private delegate* unmanaged<uint, uint, IntPtr> _fenceSync;
+    private delegate* unmanaged<IntPtr, uint, ulong, uint> _clientWaitSync;
+    private delegate* unmanaged<IntPtr, void> _deleteSync;
+    private delegate* unmanaged<uint, int*, void> _getIntegerv;
 
     private static IntPtr _opengl32 = IntPtr.Zero;
     private static readonly WndProcDelegate KeepWndProc = (h, m, w, l) => DefWindowProcW(h, m, w, l);
@@ -157,6 +168,111 @@ public sealed unsafe class GlContext : IDisposable
         _readPixels = (delegate* unmanaged<int, int, int, int, uint, uint, void*, void>)Need("glReadPixels");
         _pixelStorei = (delegate* unmanaged<uint, int, void>)Need("glPixelStorei");
         _finish = (delegate* unmanaged<void>)Need("glFinish");
+        _flush = (delegate* unmanaged<void>)Need("glFlush");
+        _getIntegerv = (delegate* unmanaged<uint, int*, void>)Need("glGetIntegerv");
+        IntPtr[] async =
+        {
+            ProcAddress("glGenBuffers"), ProcAddress("glDeleteBuffers"), ProcAddress("glBindBuffer"), ProcAddress("glBufferData"),
+            ProcAddress("glMapBufferRange"), ProcAddress("glUnmapBuffer"), ProcAddress("glFenceSync"), ProcAddress("glClientWaitSync"),
+            ProcAddress("glDeleteSync"),
+        };
+        if (Array.IndexOf(async, IntPtr.Zero) >= 0 || System.Environment.GetEnvironmentVariable("KESTREL_GL_SYNC_READ") == "1") return;
+        _genBuffers = (delegate* unmanaged<int, uint*, void>)async[0];
+        _deleteBuffers = (delegate* unmanaged<int, uint*, void>)async[1];
+        _bindBuffer = (delegate* unmanaged<uint, uint, void>)async[2];
+        _bufferData = (delegate* unmanaged<uint, nint, void*, uint, void>)async[3];
+        _mapBufferRange = (delegate* unmanaged<uint, nint, nint, uint, void*>)async[4];
+        _unmapBuffer = (delegate* unmanaged<uint, byte>)async[5];
+        _fenceSync = (delegate* unmanaged<uint, uint, IntPtr>)async[6];
+        _clientWaitSync = (delegate* unmanaged<IntPtr, uint, ulong, uint>)async[7];
+        _deleteSync = (delegate* unmanaged<IntPtr, void>)async[8];
+    }
+
+    // MARK: Asynchronous read-back
+    //
+    // glReadPixels straight into memory makes the CPU wait until the graphics card has finished the frame, then copy it:
+    // 3.5-7 ms a frame for Dolphin. Instead the frame is read into a pixel buffer on the card (which returns at once), and
+    // collected just before the core's next frame, by when the card has long finished: the emulator never waits.
+
+    private uint _pbo;
+    private int _pboBytes;
+    private IntPtr _fence;
+    private int _pendingWidth, _pendingHeight;
+
+    /// Whether this driver can read frames back without waiting.
+    public bool CanReadAsync => _fenceSync != null;
+    /// A frame has been started with BeginRead and not yet collected with FinishRead.
+    public bool HasPendingFrame => _fence != IntPtr.Zero;
+    public int PendingWidth => _pendingWidth;
+    public int PendingHeight => _pendingHeight;
+
+    /// Starts copying the core's last frame into the pixel buffer. Collect it with FinishRead.
+    public void BeginRead(int width, int height)
+    {
+        width = Math.Min(width, _width);
+        height = Math.Min(height, _height);
+        var bytes = width * height * 4;
+        int previous;
+        _getIntegerv(PixelPackBufferBinding, &previous);
+        if (_pbo == 0) { uint id; _genBuffers(1, &id); _pbo = id; }
+        _bindBuffer(PixelPackBuffer, _pbo);
+        if (bytes > _pboBytes)
+        {
+            _bufferData(PixelPackBuffer, bytes, null, StreamRead);
+            _pboBytes = bytes;
+        }
+        _bindFramebuffer(ReadFramebuffer, _fbo);
+        _pixelStorei(PackAlignment, 4);
+        _pixelStorei(PackRowLength, 0);
+        _readPixels(0, 0, width, height, Bgra, UnsignedByte, null);
+        _bindFramebuffer(ReadFramebuffer, 0);
+        _bindBuffer(PixelPackBuffer, (uint)previous);
+        _fence = _fenceSync(SyncGpuCommandsComplete, 0);
+        _flush();
+        _pendingWidth = width;
+        _pendingHeight = height;
+    }
+
+    /// Collects the frame BeginRead started into `target` (PendingWidth x PendingHeight, top-down 0xAARRGGBB).
+    public bool FinishRead(uint[] target)
+    {
+        if (_fence == IntPtr.Zero) return false;
+        var waited = _clientWaitSync(_fence, SyncFlushCommands, 1_000_000_000UL);
+        _deleteSync(_fence);
+        _fence = IntPtr.Zero;
+        if (waited == WaitFailed) return false;
+        int width = _pendingWidth, height = _pendingHeight, previous;
+        if (target.Length < width * height) return false;
+        _getIntegerv(PixelPackBufferBinding, &previous);
+        _bindBuffer(PixelPackBuffer, _pbo);
+        var source = (uint*)_mapBufferRange(PixelPackBuffer, 0, width * height * 4, MapRead);
+        if (source != null)
+        {
+            fixed (uint* pixels = target)
+                for (var y = 0; y < height; y++)
+                {
+                    // GL rows run bottom to top; cores that draw top-down (bottom_left_origin false) are already flipped.
+                    var from = source + (BottomLeftOrigin ? height - 1 - y : y) * width;
+                    OpaqueCopy(from, pixels + y * width, width);
+                }
+            _unmapBuffer(PixelPackBuffer);
+        }
+        _bindBuffer(PixelPackBuffer, (uint)previous);
+        return source != null;
+    }
+
+    /// Copies a row and sets every pixel's alpha (GL cores often leave it 0).
+    private static void OpaqueCopy(uint* from, uint* to, int count)
+    {
+        var i = 0;
+        if (System.Numerics.Vector.IsHardwareAccelerated)
+        {
+            var alpha = new System.Numerics.Vector<uint>(0xFF000000u);
+            var step = System.Numerics.Vector<uint>.Count;
+            for (; i + step <= count; i += step)
+                *(System.Numerics.Vector<uint>*)(to + i) = *(System.Numerics.Vector<uint>*)(from + i) | alpha;
+        }
+        for (; i < count; i++) to[i] = from[i] | 0xFF000000u;
     }
 
     /// The framebuffer the core draws into, at least `width` x `height` (the core's largest picture).
@@ -225,6 +341,8 @@ public sealed unsafe class GlContext : IDisposable
         if (_fbo != 0) { id = _fbo; _deleteFramebuffers(1, &id); _fbo = 0; }
         if (_color != 0) { id = _color; _deleteTextures(1, &id); _color = 0; }
         if (_depth != 0) { id = _depth; _deleteRenderbuffers(1, &id); _depth = 0; }
+        if (_fence != IntPtr.Zero) { _deleteSync(_fence); _fence = IntPtr.Zero; }
+        if (_pbo != 0) { id = _pbo; _deleteBuffers(1, &id); _pbo = 0; _pboBytes = 0; }
     }
 
     public void Dispose()

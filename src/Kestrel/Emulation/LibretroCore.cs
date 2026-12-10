@@ -429,6 +429,7 @@ public sealed unsafe class LibretroCore : IDisposable
     public void Run()
     {
         _current = this;
+        CollectGpuFrame();
         _run();
     }
 
@@ -655,6 +656,15 @@ public sealed unsafe class LibretroCore : IDisposable
     private void ReadGpuFrame(int width, int height)
     {
         if (_gl == null) return;
+        if (_gl.CanReadAsync)
+        {
+            // Started now, collected at the start of the next frame (CollectGpuFrame), when the card has finished it.
+            CollectGpuFrame(); // a core that shows two pictures in one frame
+            var begun = System.Diagnostics.Stopwatch.GetTimestamp();
+            _gl.BeginRead(width, height);
+            PictureCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - begun;
+            return;
+        }
         lock (FrameLock)
         {
             if (Frame.Length != width * height) Frame = new uint[width * height];
@@ -665,6 +675,26 @@ public sealed unsafe class LibretroCore : IDisposable
             PictureCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
             FrameSerial++;
         }
+    }
+
+    /// Puts the GPU frame ReadGpuFrame started into Frame.
+    private void CollectGpuFrame()
+    {
+        if (_gl == null || !_gl.HasPendingFrame) return;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        lock (FrameLock)
+        {
+            int width = _gl.PendingWidth, height = _gl.PendingHeight;
+            var target = Frame.Length == width * height ? Frame : new uint[width * height];
+            if (_gl.FinishRead(target))
+            {
+                Frame = target;
+                FrameWidth = width;
+                FrameHeight = height;
+                FrameSerial++;
+            }
+        }
+        PictureCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
     }
 
     private void CopyFrame(byte* source, int width, int height, int pitch)
