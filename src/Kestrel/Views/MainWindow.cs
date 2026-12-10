@@ -80,6 +80,7 @@ public sealed class MainWindow : Window
         Opened += async (_, _) =>
         {
             ShowHome();
+            if (Program.OpenOnStart is string page) ShowSheet(new SettingsView(Model, page));
             if (Program.PlayOnStart is string file && RomIdentifier.Classify(file) is GameSystem system)
                 await Model.PlayAsync(new Game { Title = Game.CleanTitle(file), System = system, Path = file });
             await Model.RescanAsync();
@@ -87,8 +88,12 @@ public sealed class MainWindow : Window
         Closing += (_, _) => Model.Library.Save();
     }
 
+    /// While set, the next key goes here instead of the menus (Settings > Controls, choosing a key).
+    public Func<Key, bool>? KeyCapture;
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (KeyCapture is { } capture && capture(e.Key)) { e.Handled = true; return; }
         // Typing in a text field (search, rename) keeps its keys, except Escape.
         if (FocusManager?.GetFocusedElement() is TextBox && e.Key != Key.Escape) return;
         if (Model.Pad.KeyDown(e.Key)) e.Handled = true;

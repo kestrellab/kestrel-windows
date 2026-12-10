@@ -48,7 +48,7 @@ public sealed class SettingsView : IPage
     {
         _focusables.Clear();
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        var title = KTheme.Display(_detail ?? "Settings", 17, FontWeight.SemiBold);
+        var title = KTheme.Display(DetailSystem is GameSystem shown ? shown.Name() : _detail ?? "Settings", 17, FontWeight.SemiBold);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.VerticalAlignment = VerticalAlignment.Center;
         var atTop = _detail == null || _detail == _openedOn;
@@ -64,6 +64,8 @@ public sealed class SettingsView : IPage
         if (_detail == "Open-source licenses") BuildLicenses(form);
         else if (_detail == "Cloud Sync") BuildCloudSync(form);
         else if (_detail == AddGamesPage) BuildAddGames(form);
+        else if (_detail == ControlsPage) BuildControls(form);
+        else if (DetailSystem is GameSystem system) BuildConsoleControls(form, system);
         else BuildMain(form);
         _scroll.Content = form;
         Grid.SetRow(_scroll, 1);
@@ -114,6 +116,9 @@ public sealed class SettingsView : IPage
         form.Children.Add(Section("Library",
             "Kestrel Lab plays games where they are and never copies them. It looks for new games in these folders each time it opens.",
             folderRows.ToArray()));
+
+        form.Children.Add(Section(null, "What each controller button and keyboard key does, for each console.",
+            Row("Controls", Chevron(""), () => { _detail = ControlsPage; _focus = 0; Build(); }, Icons.Controller)));
 
         form.Children.Add(Section(null, null,
             Row("Cloud Sync", Chevron(settings.SyncFolder != null ? "Folder" : settings.EffectiveSyncFolder != null ? "iCloud Drive" : "Off"), () => { _detail = "Cloud Sync"; _focus = 0; Build(); }, Icons.Cloud)));
@@ -238,8 +243,102 @@ public sealed class SettingsView : IPage
 
     private void GoBack()
     {
+        StopCapture();
         if (_detail == null || _detail == _openedOn) _app.Window.CloseSheet();
-        else { _detail = null; _focus = 0; Build(); }
+        else { _detail = DetailSystem != null ? ControlsPage : null; _focus = 0; Build(); }
+    }
+
+    // MARK: Controls
+
+    private const string ControlsPage = "Controls";
+    private const string ConsolePrefix = "Controls:";
+    /// The button whose key is being chosen, while waiting for a key.
+    private int? _capturing;
+
+    private GameSystem? DetailSystem => _detail != null && _detail.StartsWith(ConsolePrefix, StringComparison.Ordinal)
+        ? GameSystems.FromRawValue(_detail[ConsolePrefix.Length..]) : null;
+
+    private void BuildControls(StackPanel form)
+    {
+        // The consoles this build plays first, then the rest that have a button list, in tab order.
+        var systems = GameSystems.TabOrder.Where(system => system.PadButtons().Length > 0)
+            .OrderBy(system => Emulation.CoreCatalog.CanPlay(system) ? 0 : 1).ToList();
+        var playable = systems.Where(Emulation.CoreCatalog.CanPlay).ToList();
+        var later = systems.Except(playable).ToList();
+        Control ConsoleRow(GameSystem system) => Row(system.Name(), Chevron(_app.Controls.IsChanged(system) ? "Changed" : "Standard"),
+            () => { _detail = ConsolePrefix + system.RawValue(); _focus = 0; Build(); }, Icons.Controller);
+        form.Children.Add(Section("Consoles in this build",
+            "The d-pad and sticks keep their jobs. Start is Start; hold it to open the pause menu. Escape pauses.",
+            playable.Select(ConsoleRow).ToArray()));
+        if (later.Count > 0)
+            form.Children.Add(Section("Coming with their cores", null, later.Select(ConsoleRow).ToArray()));
+    }
+
+    private void BuildConsoleControls(StackPanel form, GameSystem system)
+    {
+        var controls = _app.Controls;
+        var keys = controls.Keys(system);
+        var keyRows = new List<Control>();
+        foreach (var (id, name) in ControlMappings.Directions.Concat(system.PadButtons()))
+        {
+            var assigned = keys.Where(pair => pair.Value == id).Select(pair => ControlMappings.KeyName(pair.Key)).ToList();
+            var text = _capturing == id ? "Press a key…" : assigned.Count == 0 ? "None" : string.Join(", ", assigned);
+            keyRows.Add(Row(name, Chevron(text), () => StartCapture(system, id), null));
+        }
+        form.Children.Add(Section("Keyboard",
+            "Pick a button, then press its key. Escape cancels; Delete clears the key. A key does one job, so giving it to a button takes it from another.",
+            keyRows.ToArray()));
+
+        var options = new List<(int? id, string name)> { (null, "Nothing") };
+        options.AddRange(system.PadButtons().Select(button => ((int?)button.id, button.name)));
+        var padRows = new List<Control>();
+        foreach (var source in ControlMappings.Sources)
+        {
+            var current = controls.Target(system, source);
+            var picker = new ComboBox { ItemsSource = options.Select(option => option.name).ToList(), MinWidth = 150 };
+            picker.SelectedIndex = Math.Max(0, options.FindIndex(option => option.id == current));
+            picker.SelectionChanged += (_, _) =>
+            {
+                if (picker.SelectedIndex < 0 || options[picker.SelectedIndex].id == controls.Target(system, source)) return;
+                controls.SetTarget(system, source, options[picker.SelectedIndex].id);
+                controls.Save();
+            };
+            // With a controller, A steps through the choices.
+            padRows.Add(Row(source.Title(), picker, () => picker.SelectedIndex = (picker.SelectedIndex + 1) % options.Count, null));
+        }
+        form.Children.Add(Section("Controller",
+            $"Controller button → {system.Name()} button. Buttons go by position: the bottom face button is the {system.ButtonName(PadSource.south.StandardTarget(system))} button as standard.",
+            padRows.ToArray()));
+
+        form.Children.Add(Section(null, null, Row("Back to standard", null, () =>
+        {
+            controls.Reset(system);
+            controls.Save();
+            Build();
+            _app.Window.ShowToast($"{system.Name()} controls are back to standard");
+        }, Icons.Restart)));
+    }
+
+    private void StartCapture(GameSystem system, int button)
+    {
+        _capturing = button;
+        _app.Window.KeyCapture = key =>
+        {
+            if (key == Key.Escape) { StopCapture(); Build(); return true; }
+            if (ControlMappings.IsReservedKey(key)) return true;
+            _app.Controls.SetKey(system, button, key is Key.Delete or Key.Back ? null : key);
+            _app.Controls.Save();
+            StopCapture();
+            Build();
+            return true;
+        };
+        Build();
+    }
+
+    private void StopCapture()
+    {
+        _capturing = null;
+        _app.Window.KeyCapture = null;
     }
 
     private void OnScanChanged()
@@ -402,6 +501,7 @@ public sealed class SettingsView : IPage
 
     public void Deactivate()
     {
+        StopCapture();
         _app.Pad.Pop("settings");
         _app.ScanChanged -= OnScanChanged;
     }

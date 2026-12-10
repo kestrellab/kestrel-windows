@@ -13,6 +13,8 @@ public sealed class AppModel
     public LibraryStore Library { get; } = LibraryStore.Load();
     public AppSettings Settings { get; } = AppSettings.Load();
     public ControllerManager Pad { get; } = new();
+    /// What each controller button and keyboard key does, per console.
+    public ControlProfiles Controls { get; } = ControlProfiles.Load();
     public MenuAudio Audio { get; }
     public MainWindow Window { get; }
 
@@ -165,7 +167,7 @@ public sealed class AppModel
         }
         Window.CloseSheet();
         EmulatorSession session;
-        try { session = await EmulatorSession.StartAsync(game, Pad); }
+        try { session = await EmulatorSession.StartAsync(game, Pad, Controls.PadTable(game.System)); }
         catch (Exception error)
         {
             Window.ShowToast(error.Message);

@@ -65,6 +65,9 @@ public sealed class EmulatorSession : IDisposable
         set => _paused = value;
     }
 
+    /// Controller button (positional bit) to the bits it presses on this console, from the player's profile.
+    private int[] _padTable = new int[16];
+
     private EmulatorSession(Game game, LibretroCore core, ControllerManager pad)
     {
         Game = game;
@@ -73,7 +76,7 @@ public sealed class EmulatorSession : IDisposable
     }
 
     /// Loads the core and the game on the session's own thread. Throws with a message for the player.
-    public static Task<EmulatorSession> StartAsync(Game game, ControllerManager pad)
+    public static Task<EmulatorSession> StartAsync(Game game, ControllerManager pad, int[] padTable)
     {
         var dll = CoreCatalog.CorePath(game.System) ?? throw new InvalidOperationException($"{game.System.Name()} games can't be played in this build yet.");
         if (!File.Exists(game.Path)) throw new FileNotFoundException("The game's file isn't where it was added from.", game.Path);
@@ -85,7 +88,7 @@ public sealed class EmulatorSession : IDisposable
             try
             {
                 var core = LibretroCore.Load(dll, AppPaths.SystemFiles, AppPaths.Saves);
-                session = new EmulatorSession(game, core, pad) { _runner = thread };
+                session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable };
                 core.Buttons = session.ButtonsFor;
                 core.Axis = pad.Axis;
                 core.Start(game.Path);
@@ -239,7 +242,7 @@ public sealed class EmulatorSession : IDisposable
     /// (as on iOS), so Start reaches the game when the tap ends. The keyboard's Start (Return) goes straight through.
     private int ButtonsFor(int port)
     {
-        var pad = _pad.PadButtons(port);
+        var pad = Remap(_pad.PadButtons(port));
         if (port != 0) return pad;
         const int start = 1 << ControllerManager.RetroStart;
         var now = _clock.Elapsed.TotalSeconds;
@@ -260,6 +263,18 @@ public sealed class EmulatorSession : IDisposable
         }
         if (_frame < _startPulseUntil) pad |= start;
         return pad | _pad.KeyboardButtons;
+    }
+
+    /// The d-pad, sticks and Start keep their jobs; every other button presses what the player's profile says.
+    private int Remap(int raw)
+    {
+        const int kept = 1 << ControllerManager.RetroUp | 1 << ControllerManager.RetroDown | 1 << ControllerManager.RetroLeft
+            | 1 << ControllerManager.RetroRight | 1 << ControllerManager.RetroStart;
+        var result = raw & kept;
+        var rest = raw & ~kept;
+        for (var bit = 0; rest != 0; bit++, rest >>= 1)
+            if ((rest & 1) != 0) result |= _padTable[bit];
+        return result;
     }
 
     // MARK: Saves

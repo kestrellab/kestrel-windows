@@ -122,22 +122,14 @@ public sealed class PlayerWindow : Window
 
     // MARK: Keyboard
 
-    private static int? KeyboardButton(Key key) => key switch
+    /// The keys for this console, from Settings > Controls (standard: arrows, Z X A S, Q W, Return, right Shift).
+    private Dictionary<Key, int>? _keys;
+
+    private int? KeyboardButton(Key key)
     {
-        Key.Up => ControllerManager.RetroUp,
-        Key.Down => ControllerManager.RetroDown,
-        Key.Left => ControllerManager.RetroLeft,
-        Key.Right => ControllerManager.RetroRight,
-        Key.Z => ControllerManager.RetroB,
-        Key.X => ControllerManager.RetroA,
-        Key.A => ControllerManager.RetroY,
-        Key.S => ControllerManager.RetroX,
-        Key.Q => ControllerManager.RetroL,
-        Key.W => ControllerManager.RetroR,
-        Key.Enter => ControllerManager.RetroStart,
-        Key.RightShift => ControllerManager.RetroSelect,
-        _ => null,
-    };
+        _keys ??= _app.Controls.Keys(_session.Game.System);
+        return _keys.TryGetValue(key, out var id) ? id : null;
+    }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {

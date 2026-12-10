@@ -182,12 +182,30 @@ jobs:
           if (Test-Path $log) { Get-Content $log -Tail 20 }
           if (-not $p.HasExited) { Stop-Process -Id $p.Id }
 
+      # Screens opened straight from the command line, for checking layouts.
+      - name: Screenshot settings pages
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          foreach ($page in @('Controls', 'Controls:snes', 'Add games')) {
+            $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--open', "`"$page`"" -PassThru
+            Start-Sleep -Seconds 7
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $shot.Save("$PWD/page-$($page -replace '[^A-Za-z]', '-').png")
+            if ($p.HasExited) { "$page: the app quit"; exit 1 }
+            Stop-Process -Id $p.Id
+            Start-Sleep -Seconds 1
+          }
+
       - uses: actions/upload-artifact@v4
         with:
           name: screenshot
           path: |
             home-screen.png
             player-screen.png
+            page-*.png
             frame-*.bmp
           retention-days: 7
 
