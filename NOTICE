@@ -25,13 +25,43 @@ Mesen-S (libretro)   Super NES                        GPL-3.0          github.co
 mGBA (libretro)      Game Boy, Game Boy Color, GBA    MPL-2.0          github.com/mgba-emu/mgba
                                                                        at 0.10.5 (26b7884bc25a5933960f3cdcd98bac1ae14d42e2)
                                                                        with cores/patches/mgba-0001-*.patch
+ClownMDEmu           Mega Drive, Mega CD              AGPL-3.0         github.com/Clownacy/clownmdemu-libretro
+                                                                       at 004044c2cee2b3e3c7452145a40f7b5ea648d8c4
+                                                                       with cores/patches/clownmdemu-0001-*.patch
+PCSX-ReARMed         PlayStation                      GPL-2.0          github.com/libretro/pcsx_rearmed
+                                                                       at 7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e
+                                                                       with cores/patches/pcsx_rearmed-0001-*.patch
+melonDS (libretro)   Nintendo DS                      GPL-3.0          github.com/libretro/melonDS
+                                                                       at 4081e8358e66f1ea11879560be6b813dfeaab75a
+                                                                       with cores/patches/melonds-0001-*.patch
+mupen64plus-next     Nintendo 64                      GPL-2.0          github.com/libretro/mupen64plus-libretro-nx
+                                                                       at 15bada85906593376e8fd697f1b0b3af3a20f512
+                                                                       with cores/patches/mupen64plus_next-*.patch
+Flycast              Dreamcast                        GPL-2.0          github.com/flyinghead/flycast
+                                                                       at 105342d53fc181493cd372c8f1ebf5c49621ed1a
+                                                                       with cores/patches/flycast-*.patch
+PPSSPP               PSP                              GPL-2.0+         github.com/hrydgard/ppsspp
+                                                                       at 77106069bf68fd80d4a7a5a519ae9d06b5677c4b
+                                                                       with cores/patches/ppsspp-0002-*.patch
+Dolphin (libretro)   GameCube, Wii                    GPL-2.0+         github.com/libretro/dolphin
+                                                                       at 0863ee3700978e826b0d95b72d4742e537a7325b
+                                                                       with cores/patches/dolphin-*.patch
+Play!                PlayStation 2                    BSD-2-Clause     github.com/jpd002/Play-
+                                                                       at 1f27232772e484bfb79364b751b84f41f4c87481
+Azahar               Nintendo 3DS                     GPL-2.0+         github.com/azahar-emu/azahar
+                                                                       at 6f293a24daa292bd02b4ffee1a2adb5435e1ae00
+                                                                       with cores/patches/azahar-*.patch
 SDL 2                Controllers and sound            zlib             libsdl.org (via the Ultz.Native.SDL package)
 Avalonia UI          The app's interface              MIT              github.com/AvaloniaUI/Avalonia
 .NET runtime         The app's runtime                MIT              github.com/dotnet/runtime
 SkiaSharp / Skia     Drawing (through Avalonia)       MIT / BSD-3      github.com/mono/SkiaSharp
 HarfBuzzSharp        Text shaping (through Avalonia)  MIT              github.com/mono/SkiaSharp
 
-Each core's own license file and source link are in the cores folder beside it (*.LICENSE.txt, *.SOURCE.txt).
+Each core's own license file and source link are in the cores folder beside it (*.LICENSE.txt, *.SOURCE.txt). A
+core is a separate library the app loads; only the cores a build ships are in its cores folder.
+
+Online lookups, which send only a game's name and can be turned off: box art from the libretro-thumbnails
+collection and cheats from the libretro-database collection, both on GitHub.
 
 "Nintendo", "Super NES", "PlayStation" and other console names are trademarks of their owners and are used only
 to say which games a core plays.

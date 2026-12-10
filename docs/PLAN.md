@@ -36,29 +36,31 @@ In order of value and effort. Each gets its row in `cores/build-core.sh`, a self
 | Systems | Core (as on iPhone) | Notes |
 | --- | --- | --- |
 | Game Boy, Game Boy Color, Game Boy Advance | mGBA | Done: 0.10.5 with the iPhone patch, self-tested in CI |
-| Genesis / Mega Drive, Sega CD | ClownMDEmu | CMake build; needs the disc sniffing below for Sega CD |
-| Master System, Game Gear, SG-1000 | Gearsystem | |
-| PC Engine / TurboGrafx | Beetle PCE Fast | CD games need the player's System Card |
-| PlayStation | PCSX-ReARMed (on iPhone, no dynarec) | On Windows the dynarec can be on. BIOS optional (player's own) |
-| Nintendo 64 | mupen64plus-next | Needs the OpenGL hardware-render path (below); dynarec on |
-| Nintendo DS | melonDS | OpenGL renderer and JIT on Windows |
-| PSP | PPSSPP | Hardware render; its own assets folder ships with the core |
-| GameCube, Wii | Dolphin (libretro) | Hardware render, JIT; Windows gets the speed iPhone can't |
-| PlayStation 2 | LRPS2 / ARMSX2 lineage (iPhone: ARMSX2) | Player's own BIOS only; hardware render |
-| Arcade | MAME (the iPhone's pin) and FBNeo | Sets from the player's own collection; BIOS sets are theirs |
-| Saturn, Dreamcast, 3DS, others | Beetle Saturn, Flycast, Azahar | After the hardware-render path is solid |
+| Genesis / Mega Drive, Sega CD | ClownMDEmu | Done: self-tested (blue-screen test program); Sega CD by .cue/.chd sniffing |
+| PlayStation | PCSX-ReARMed | Done: Lightrec dynarec on (iPhone: off); HLE BIOS or the player's own; self-tested |
+| Nintendo DS | melonDS | Done: software renderer, JIT; the mouse is the stylus; self-tested |
+| Nintendo 64 | mupen64plus-next | Done: dynarec, GLideN64 through the OpenGL host; tested on an NVIDIA GPU (CI has no GPU) |
+| Dreamcast | Flycast | Built (x86-64 recompiler, OpenGL); needs the player's games to test |
+| PSP | PPSSPP | MSVC build in CI, being brought up (x86-64 JIT; FFmpeg off for now) |
+| GameCube, Wii | Dolphin (libretro) | MSVC build in CI, being brought up (JIT, Vulkan and OpenGL) |
+| PlayStation 2 | Play! | Builds (MSVC, x86-64 code generator); player's own BIOS |
+| 3DS | Azahar | MSVC build in CI, being brought up (Dynarmic JIT, OpenGL) |
+| Master System, Game Gear, SG-1000 | Gearsystem | Next |
+| PC Engine / TurboGrafx | Beetle PCE Fast | Next; CD games need the player's System Card |
+| Arcade | MAME (the iPhone's pin) and FBNeo | Later; sets from the player's own collection |
 
 Host work this needs:
 
-- **Hardware rendering** (`RETRO_ENVIRONMENT_SET_HW_RENDER`): an OpenGL context (Avalonia's OpenGlControlBase, or a
-  native child window with WGL) and, for Dolphin/PPSSPP/LRPS2 later, Vulkan (`retro_hw_render_interface_vulkan`).
-- **Disc and archive import**: the iPhone importer's sniffing for shared extensions (.bin, .iso, .cue, .chd, .m3u,
-  .pbp, .cso, .rvz, .zip, .7z): CUE/CHD track reading, Sega and PlayStation headers, MAME set lists, archive
-  extraction.
-- Core options per core (the iPhone LibretroHost overrides), `SET_CORE_OPTIONS_V2`, disk control (multi-disc),
-  rumble, analog sticks per core, memory maps (for achievements).
-- Box art: the iPhone app's artwork sources need its API keys; on Windows the player's own image files first
-  (a `Covers` folder matched by name), then the same online lookup once its keys can be configured.
+- **Hardware rendering**: done for OpenGL (a hidden WGL context on the game's thread, read back each frame).
+  Vulkan (`retro_hw_render_interface_vulkan`) for Dolphin, PPSSPP and Azahar's Vulkan renderers: later.
+- **Disc import**: done for .cue, .chd, .m3u and .bin (track sniffing, Sega CD vs PlayStation, GD-ROM). Archives
+  (.zip, .7z), .pbp, .cso and .rvz identification: next.
+- Done since the first version: per-game settings (aspect, smooth pixels, internal resolution, widescreen, DS screen
+  swap), disk control (Change disc), rewind and fast-forward, cheats (libretro codes; the catalog by name), box art
+  (the libretro-thumbnails collection by name, or the player's own pictures), a save picker, F12 screenshots,
+  reading the iPhone's LZ4-compressed states.
+- Still to do: `SET_CORE_OPTIONS_V2` (so a core's own option list can be shown), rumble, cheats for GameCube/Wii,
+  PSP, 3DS and Dreamcast (their own formats on iPhone), LZFSE states, memory maps (for achievements).
 
 ## Milestone 3: two-way Cloud Sync
 
