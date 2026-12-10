@@ -61,6 +61,7 @@ internal static unsafe class Sdl
     [DllImport(Lib)] public static extern int SDL_NumJoysticks();
     [DllImport(Lib)] public static extern int SDL_IsGameController(int index);
     [DllImport(Lib)] public static extern IntPtr SDL_GameControllerOpen(int index);
+    [DllImport(Lib)] public static extern int SDL_GameControllerRumble(IntPtr pad, ushort low, ushort high, uint milliseconds);
     [DllImport(Lib)] public static extern void SDL_GameControllerClose(IntPtr controller);
     [DllImport(Lib)] public static extern int SDL_GameControllerGetAttached(IntPtr controller);
     [DllImport(Lib)] public static extern IntPtr SDL_GameControllerName(IntPtr controller);

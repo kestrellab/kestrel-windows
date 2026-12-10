@@ -24,6 +24,17 @@ public sealed unsafe class LibretroCore : IDisposable
     public const uint MemorySaveRam = 0;
 
     private const uint EnvSetHwRender = 14, EnvGetPreferredHwRender = 56;
+    private const uint EnvGetRumbleInterface = 23;
+    /// Rumble requests from the core: port, strong motor, strength (0-65535).
+    public static Action<int, bool, ushort>? Rumble;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte SetRumbleState(uint port, int effect, ushort strength)
+    {
+        Rumble?.Invoke((int)port, effect == 0, strength);
+        return 1;
+    }
+
     private const uint EnvSetDiskControl = 13, EnvGetDiskControlVersion = 57, EnvSetDiskControlExt = 58;
 
     // MARK: Disc changing (retro_disk_control_callback, and the _ext one with the same first seven entries)
@@ -484,6 +495,9 @@ public sealed unsafe class LibretroCore : IDisposable
                 return true;
             case EnvGetAudioVideoEnable:
                 if (data != null) *(int*)data = 3;
+                return true;
+            case EnvGetRumbleInterface:
+                *(IntPtr*)data = (IntPtr)(delegate* unmanaged[Cdecl]<uint, int, ushort, byte>)&SetRumbleState;
                 return true;
             case EnvSetDiskControl:
             case EnvSetDiskControlExt:

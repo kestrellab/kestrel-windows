@@ -100,7 +100,11 @@ public sealed class EmulatorSession : IDisposable
     public bool Paused
     {
         get => _paused;
-        set => _paused = value;
+        set
+        {
+            _paused = value;
+            if (value) _pad.StopRumble(); // a paused game doesn't keep shaking
+        }
     }
 
     /// Controller button (positional bit) to the bits it presses on this console, from the player's profile.
@@ -129,6 +133,7 @@ public sealed class EmulatorSession : IDisposable
                 core.GameOptions = GamePreferences.For(game.Id).CoreOptions(game.System);
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable };
                 core.Buttons = session.ButtonsFor;
+                LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = pad.Axis;
                 core.Start(game.Path);
                 if (GameCheats.Supports(game.System)) core.SetCheats(GameCheats.CoreCodes(game.System, GameCheats.For(game.Id)));
@@ -285,6 +290,8 @@ public sealed class EmulatorSession : IDisposable
     /// Shuts down on this thread, where the core has always run: after the loop ends, and after a fault too.
     private void Finish()
     {
+        LibretroCore.Rumble = null;
+        _pad.StopRumble();
         while (_jobs.TryDequeue(out var job))
         {
             try { job(); } catch (Exception error) { Log.Write("job: " + error.Message); }

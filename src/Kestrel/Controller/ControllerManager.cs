@@ -17,6 +17,20 @@ public sealed class ControllerManager
 
     private readonly List<(string id, bool capturesMenu, Action<PadCommand> run)> _handlers = new();
     private readonly List<IntPtr> _pads = new();
+    /// Rumble a game asked for (libretro: strong and weak motor, 0-65535) per port, sent by the polling thread.
+    private readonly int[] _rumbleStrong = new int[MaxPlayers], _rumbleWeak = new int[MaxPlayers];
+    private readonly int[] _rumbleSent = new int[MaxPlayers];
+
+    public void SetRumble(int port, bool strong, ushort strength)
+    {
+        if (port is < 0 or >= MaxPlayers) return;
+        if (strong) Volatile.Write(ref _rumbleStrong[port], strength); else Volatile.Write(ref _rumbleWeak[port], strength);
+    }
+
+    public void StopRumble()
+    {
+        for (var port = 0; port < MaxPlayers; port++) { Volatile.Write(ref _rumbleStrong[port], 0); Volatile.Write(ref _rumbleWeak[port], 0); }
+    }
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _ready = new();
     private readonly int[] _gameButtons = new int[MaxPlayers];
@@ -208,6 +222,15 @@ public sealed class ControllerManager
             {
                 var pad = port < _pads.Count ? _pads[port] : IntPtr.Zero;
                 Volatile.Write(ref _gameButtons[port], pad == IntPtr.Zero ? 0 : ReadButtons(pad, port));
+                // Rumble: sent when it changes, and renewed while it lasts (SDL stops it after the duration given).
+                var strong = Volatile.Read(ref _rumbleStrong[port]);
+                var weak = Volatile.Read(ref _rumbleWeak[port]);
+                var wanted = strong << 16 | weak;
+                if (pad != IntPtr.Zero && (wanted != _rumbleSent[port] || wanted != 0))
+                {
+                    Sdl.SDL_GameControllerRumble(pad, (ushort)strong, (ushort)weak, wanted == 0 ? 0u : 250u);
+                    _rumbleSent[port] = wanted;
+                }
             }
 
             // Menu commands come from the first controller only.
