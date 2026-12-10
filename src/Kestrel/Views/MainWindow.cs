@@ -77,8 +77,12 @@ public sealed class MainWindow : Window
         {
             _home?.Refresh();
         };
+        var started = false;
         Opened += async (_, _) =>
         {
+            // Opened comes again each time the window is shown after a game; the start-up steps run once.
+            if (started) return;
+            started = true;
             ShowHome();
             if (Program.OpenOnStart is string pages)
             {
@@ -89,7 +93,9 @@ public sealed class MainWindow : Window
                 foreach (var step in steps.Skip(steps.Length == 1 ? 1 : 0)) settings.Navigate(step);
             }
             if (Program.PlayOnStart is string file && RomIdentifier.Classify(file) is GameSystem system)
-                await Model.PlayAsync(new Game { Title = Game.CleanTitle(file), System = system, Path = file });
+                // A game already in the library is played as itself, with its covers, saves, settings and cheats.
+                await Model.PlayAsync(Model.Library.Games.FirstOrDefault(g => string.Equals(Path.GetFullPath(g.Path), file, StringComparison.OrdinalIgnoreCase))
+                    ?? new Game { Title = Game.CleanTitle(file), System = system, Path = file });
             await Model.RescanAsync();
             Model.TidyDriveScanOnce();
         };
