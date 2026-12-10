@@ -232,6 +232,13 @@ public static class RomIdentifier
         catch (UnauthorizedAccessException) { return null; }
     }
 
+    /// Reads `count` bytes at `offset` of a file by path; fewer (or none) when the file is shorter.
+    private static byte[] Read(string path, long offset, int count)
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        return Read(file, offset, count) ?? Array.Empty<byte>();
+    }
+
     private static byte[]? Read(FileStream file, long offset, int count)
     {
         if (offset + count > file.Length) return null;
