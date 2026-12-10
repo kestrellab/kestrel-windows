@@ -61,6 +61,39 @@ public sealed class SyncLibrary
     public Dictionary<string, SyncedGame> Games { get; } = new();
     public List<string> Problems { get; } = new();
 
+    /// Where iCloud for Windows usually keeps iCloud Drive. The iPhone app's automatic sync uses its iCloud container,
+    /// shown in iCloud Drive as "Kestrel", with the library in "Kestrel Lab Sync" inside it. Unverified on Windows:
+    /// containers can also appear under their identifier (iCloud~com~...), so both are looked for.
+    public static IEnumerable<string> ICloudDriveFolders()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        foreach (var name in new[] { "iCloudDrive", "iCloud Drive" })
+        {
+            var path = Path.Combine(home, name);
+            if (Directory.Exists(path)) yield return path;
+        }
+    }
+
+    /// The iPhone app's iCloud sync folder on this PC, if iCloud for Windows has it: the first candidate that
+    /// already holds a "Kestrel Lab Sync" folder, else the "Kestrel" folder if it exists.
+    public static string? FindICloudLibrary()
+    {
+        var candidates = new List<string>();
+        foreach (var drive in ICloudDriveFolders())
+        {
+            candidates.Add(Path.Combine(drive, "Kestrel"));
+            try
+            {
+                candidates.AddRange(Directory.EnumerateDirectories(drive, "iCloud~*")
+                    .Where(d => Path.GetFileName(d).Contains("kestrel", StringComparison.OrdinalIgnoreCase)));
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return candidates.FirstOrDefault(c => Directory.Exists(Path.Combine(c, FolderName)))
+            ?? candidates.FirstOrDefault(Directory.Exists);
+    }
+
     /// The sync root: the folder itself when the player picked "Kestrel Lab Sync", otherwise that folder inside it.
     public static string Root(string picked) =>
         Path.GetFileName(picked.TrimEnd('\\', '/')) == FolderName ? picked : Path.Combine(picked, FolderName);

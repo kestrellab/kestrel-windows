@@ -15,6 +15,15 @@ iPhone app writes it. The source of truth is the iPhone app's code:
 Windows status: **read-only**. `src/Kestrel/Sync/SyncLibrary.cs` lists devices, games and save slots. It never
 writes to the folder. Two-way sync is milestone 3 (PLAN.md).
 
+## Where the folder is
+
+- **iCloud (the iPhone app's default, automatic sync)**: the app's iCloud container, made public in iCloud Drive
+  under the name **Kestrel**, with the library in `Kestrel Lab Sync` inside it. With iCloud for Windows that should
+  be `%USERPROFILE%\iCloudDrive\Kestrel\Kestrel Lab Sync` (**unverified**). Windows looks there by itself, and
+  also in `%USERPROFILE%\iCloud Drive` and in any `iCloud~...kestrel...` container folder, in case iCloud for
+  Windows shows the container under its identifier (`SyncLibrary.FindICloudLibrary`).
+- **A folder the player picks** (OneDrive, Dropbox, Google Drive): the library is `Kestrel Lab Sync` inside it.
+
 ## The folder
 
 The player picks a folder. The library lives in a subfolder named **`Kestrel Lab Sync`** inside it (or the picked

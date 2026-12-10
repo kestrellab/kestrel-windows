@@ -39,7 +39,11 @@ public sealed class AppSettings
     public double GameLevel { get; set; } = 1;
     public bool KeepAwake { get; set; } = true;
     public List<string> LibraryFolders { get; set; } = new();
+    /// A folder the player chose (OneDrive, Dropbox, Google Drive...). Null means iCloud Drive, found automatically.
     public string? SyncFolder { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? EffectiveSyncFolder => SyncFolder ?? Sync.SyncLibrary.FindICloudLibrary();
 
     public static string LayoutLabel(LayoutMode mode) => mode switch
     {

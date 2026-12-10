@@ -20,7 +20,9 @@ pages, pause card and quick menu, the same colours and the same button timings.
   Load state. Open the pause card with Escape, the Guide button, or by holding Menu (Start).
 - **NES** (Mesen) and **Super NES** (Mesen-S): picture, sound, controllers (XInput, DualShock and DualSense,
   Switch Pro, and others through SDL), battery saves and save states.
-- **Cloud Sync, read-only**: point it at the folder your iPhone syncs to and it lists the games and saves there.
+- **Cloud Sync, read-only**: it finds the iPhone app's iCloud folder in iCloud Drive by itself (with iCloud for
+  Windows), or you point it at the folder your iPhone syncs to with OneDrive, Dropbox or Google Drive, and it lists
+  the games and saves there.
 
 See [docs/PLAN.md](docs/PLAN.md) for what comes next and [docs/sync-format.md](docs/sync-format.md) for the sync
 folder's format.

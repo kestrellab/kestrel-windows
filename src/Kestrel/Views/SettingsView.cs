@@ -109,7 +109,7 @@ public sealed class SettingsView : IPage
             folderRows.ToArray()));
 
         form.Children.Add(Section(null, null,
-            Row("Cloud Sync", Chevron(settings.SyncFolder == null ? "Off" : "Folder"), () => { _detail = "Cloud Sync"; _focus = 0; Build(); }, Icons.Cloud)));
+            Row("Cloud Sync", Chevron(settings.SyncFolder != null ? "Folder" : settings.EffectiveSyncFolder != null ? "iCloud Drive" : "Off"), () => { _detail = "Cloud Sync"; _focus = 0; Build(); }, Icons.Cloud)));
 
         form.Children.Add(Section(null, "Keys, BIOS and firmware from your own consoles. Most games don't need them.",
             Row("System files", Chevron("Open folder"), () => OpenFolder(AppPaths.SystemFiles), Icons.Key)));
@@ -143,13 +143,27 @@ public sealed class SettingsView : IPage
     private void BuildCloudSync(StackPanel form)
     {
         var settings = _app.Settings;
+        var icloud = SyncLibrary.FindICloudLibrary();
+        var usingICloud = settings.SyncFolder == null;
+        var icloudStatus = icloud != null ? (usingICloud ? "In use" : "Use") : "Not found";
         form.Children.Add(Section(null,
-            "Choose the folder your iPhone syncs to: iCloud Drive, OneDrive, Dropbox or Google Drive, as their Windows apps mirror it. Kestrel Lab reads the same Kestrel Lab Sync folder there. This version lists what is in it; syncing saves both ways comes next.",
-            Row(settings.SyncFolder ?? "Choose sync folder", Chevron(settings.SyncFolder == null ? "" : "Change"), () => _ = ChooseSyncFolder(), Icons.Folder)));
-        if (settings.SyncFolder == null) return;
+            icloud != null
+                ? "Kestrel Lab found the iPhone app's iCloud folder in iCloud Drive (" + icloud + ")."
+                : "To sync with iCloud like the iPhone app, install iCloud for Windows and turn on iCloud Drive. Kestrel Lab then finds the Kestrel folder in iCloud Drive by itself.",
+            Row("iCloud Drive", Chevron(icloudStatus), () =>
+            {
+                settings.SyncFolder = null;
+                settings.Save();
+                Build();
+            }, Icons.Cloud)));
+        form.Children.Add(Section(null,
+            "Or choose the folder your iPhone syncs to with OneDrive, Dropbox or Google Drive, as their Windows apps mirror it. Kestrel Lab reads the Kestrel Lab Sync folder there. This version lists what is in it; syncing saves both ways comes next.",
+            Row(settings.SyncFolder ?? "Choose another folder", Chevron(settings.SyncFolder == null ? "" : "Change"), () => _ = ChooseSyncFolder(), Icons.Folder)));
+        var folder = settings.EffectiveSyncFolder;
+        if (folder == null) return;
 
         SyncLibrary library;
-        try { library = SyncLibrary.Read(settings.SyncFolder); }
+        try { library = SyncLibrary.Read(folder); }
         catch (Exception error)
         {
             form.Children.Add(Section(null, null, Labeled("Couldn't read the sync folder", error.Message)));
