@@ -56,6 +56,7 @@ public static class SelfTest
             report.Add("core: " + LibretroCore.Describe(dll));
             var scratch = Path.Combine(Path.GetTempPath(), "kestrel-selftest");
             Directory.CreateDirectory(scratch);
+            LibretroCore.Trace = report.Add;
             report.Add("loading");
             using var core = LibretroCore.Load(dll, scratch, scratch);
             report.Add("starting " + game);

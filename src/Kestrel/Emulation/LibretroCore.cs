@@ -84,6 +84,9 @@ public sealed unsafe class LibretroCore : IDisposable
     // MARK: State
 
     private static LibretroCore? _current;
+
+    /// Diagnostics for the self-test: every step and environment call, written as it happens.
+    public static Action<string>? Trace;
     private readonly List<IntPtr> _allocations = new();
     private readonly Dictionary<string, IntPtr> _variables = new();
     private IntPtr _systemDirectory, _saveDirectory, _gamePath;
@@ -168,12 +171,14 @@ public sealed unsafe class LibretroCore : IDisposable
         Version = Read(info.LibraryVersion) ?? "";
         NeedsFullPath = info.NeedFullpath != 0;
 
+        Trace?.Invoke("set_environment");
         _setEnvironment((IntPtr)(delegate* unmanaged[Cdecl]<uint, void*, byte>)&Environment);
         _setVideoRefresh((IntPtr)(delegate* unmanaged[Cdecl]<void*, uint, uint, nuint, void>)&VideoRefresh);
         _setAudioSample((IntPtr)(delegate* unmanaged[Cdecl]<short, short, void>)&AudioSample);
         _setAudioSampleBatch((IntPtr)(delegate* unmanaged[Cdecl]<short*, nuint, nuint>)&AudioSampleBatch);
         _setInputPoll((IntPtr)(delegate* unmanaged[Cdecl]<void>)&InputPoll);
         _setInputState((IntPtr)(delegate* unmanaged[Cdecl]<uint, uint, uint, uint, short>)&InputState);
+        Trace?.Invoke("init");
         _init();
         _initialized = true;
 
@@ -186,11 +191,14 @@ public sealed unsafe class LibretroCore : IDisposable
             game.Data = _gameData;
             game.Size = (nuint)bytes.Length;
         }
+        Trace?.Invoke("load_game");
         if (_loadGame(&game) == 0) throw new InvalidOperationException("The core couldn't open this game.");
         _loaded = true;
+        Trace?.Invoke("controller ports");
         _setControllerPortDevice(0, DeviceJoypad);
         _setControllerPortDevice(1, DeviceJoypad);
         SystemAvInfo av;
+        Trace?.Invoke("av info");
         _getAvInfo(&av);
         AvInfo = av;
         UpdateAspect(av.Geometry);
@@ -267,7 +275,13 @@ public sealed unsafe class LibretroCore : IDisposable
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte Environment(uint command, void* data)
     {
-        try { return _current?.HandleEnvironment(command & ~EnvExperimental, data) == true ? (byte)1 : (byte)0; }
+        try
+        {
+            Trace?.Invoke($"env {command & ~EnvExperimental}{((command & EnvExperimental) != 0 ? " (experimental)" : "")}");
+            var handled = _current?.HandleEnvironment(command & ~EnvExperimental, data) == true;
+            Trace?.Invoke($"  -> {handled}");
+            return handled ? (byte)1 : (byte)0;
+        }
         catch (Exception error) { Models.Log.Write("environment: " + error.Message); return 0; }
     }
 
@@ -370,8 +384,14 @@ public sealed unsafe class LibretroCore : IDisposable
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static void CoreLog(int level, byte* format)
     {
-        if (level < 2 || format == null) return; // warnings and errors
-        Models.Log.Write("core: " + (Marshal.PtrToStringUTF8((IntPtr)format) ?? "").TrimEnd());
+        try
+        {
+            if (format == null) return;
+            var text = (Marshal.PtrToStringUTF8((IntPtr)format) ?? "").TrimEnd();
+            Trace?.Invoke("log: " + text);
+            if (level >= 2) Models.Log.Write("core: " + text); // warnings and errors
+        }
+        catch { }
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
