@@ -71,7 +71,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/cores/${{ matrix.core }}
-          key: core-${{ matrix.core }}-${{ hashFiles('cores/build-core-msvc.ps1', format('cores/patches/{0}-*.patch', matrix.core)) }}
+          key: core-${{ matrix.core }}-${{ hashFiles('cores/build-core-msvc.ps1', 'cores/msvc/*', format('cores/patches/{0}-*.patch', matrix.core)) }}
 
       - name: Build ${{ matrix.core }} from source
         if: steps.cache.outputs.cache-hit != 'true'
