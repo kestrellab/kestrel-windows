@@ -63,6 +63,32 @@ public sealed class EmulatorSession : IDisposable
 
     public Game Game { get; }
     public LibretroCore Core { get; }
+
+    // MARK: Speed and rewind
+
+    /// 1 is normal speed; 2 and 4 are fast-forward (iOS EmulatorSession.speed).
+    public int Speed { get; set; } = 1;
+    /// Tab held: 4x while held, whatever Speed says.
+    public volatile bool FastForwardHeld;
+    /// Backspace held: the game steps back through its checkpoints.
+    public volatile bool RewindHeld;
+    /// L2 + R2 together rewind too, on consoles where the triggers are only L and R again (iOS
+    /// allowsTriggerRewind); there they don't reach the game while both are down.
+    public bool TriggerRewind => SupportsRewind && !Game.System.HasExtendedPad();
+    private const int BothTriggers = 1 << ControllerManager.RetroL2 | 1 << ControllerManager.RetroR2;
+    private bool PadRewindHeld => TriggerRewind && (_pad.PadButtons(0) & BothTriggers) == BothTriggers;
+    public bool IsRewinding { get; private set; }
+    public int EffectiveSpeed => FastForwardHeld ? 4 : Math.Max(1, Speed);
+
+    /// The consoles iOS rewinds (GameSystem.supportsRewind), plus Mega CD on a PC.
+    public bool SupportsRewind => Game.System is GameSystem.nes or GameSystem.snes or GameSystem.genesis or GameSystem.segaCD
+        or GameSystem.gb or GameSystem.gbc or GameSystem.gba or GameSystem.ps1 or GameSystem.nds;
+    public bool CanRewind => SupportsRewind && !_history.Unavailable;
+
+    private readonly RewindHistory _history = new();
+    /// Checkpoints are compressed off the game's thread, one after another.
+    private Task _historyWork = Task.CompletedTask;
+    private double _lastRewindStep;
     public Func<double> Volume = () => 1;
     /// The Start button held 0.45 s, or Guide: the player wants the pause menu. Raised on the session thread.
     public event Action? MenuRequested;
@@ -157,19 +183,40 @@ public sealed class EmulatorSession : IDisposable
                 frameStart = _clock.Elapsed.TotalSeconds;
                 continue;
             }
-            try { Core.Run(); }
+            if ((RewindHeld || PadRewindHeld) && CanRewind)
+            {
+                StepBack();
+                frameStart = _clock.Elapsed.TotalSeconds;
+                continue;
+            }
+            if (IsRewinding) IsRewinding = false;
+
+            // Fast-forward runs several frames per pass and keeps only the last one's sound, so the sound card still
+            // sets the pace and the speed is the number of frames.
+            var steps = EffectiveSpeed;
+            var count = 0;
+            if (Core.PendingAudio > input.Length) input = new short[Core.PendingAudio];
+            try
+            {
+                for (var step = 0; step < steps && !_stopping; step++)
+                {
+                    Core.Run();
+                    _frame++;
+                    if (step < steps - 1) Core.TakeAudio(input);
+                    RecordCheckpoint();
+                }
+            }
             catch (Exception error)
             {
                 Log.Write("run: " + error);
                 _stopping = true;
                 break;
             }
-            _frame++;
 
             var fps = Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
             var rate = Core.AvInfo.Timing.SampleRate > 0 ? Core.AvInfo.Timing.SampleRate : OutputRate;
             if (Core.PendingAudio > input.Length) input = new short[Core.PendingAudio];
-            var count = Core.TakeAudio(input);
+            count = Core.TakeAudio(input);
             if (_audioDevice != 0 && count > 0)
             {
                 output.Clear();
@@ -196,6 +243,40 @@ public sealed class EmulatorSession : IDisposable
                 SaveBattery();
             }
         }
+    }
+
+    private void RecordCheckpoint()
+    {
+        if (!CanRewind || _frame % RewindHistory.Interval != 0) return;
+        byte[]? state;
+        try { state = Core.Serialize(); }
+        catch (Exception) { state = null; }
+        if (state == null) return;
+        var frame = _frame;
+        _historyWork = _historyWork.ContinueWith(_ => _history.Append(state, frame), TaskScheduler.Default);
+    }
+
+    /// One step back while rewind is held: about 15 checkpoints (a quarter second each) a second.
+    private void StepBack()
+    {
+        var now = _clock.Elapsed.TotalSeconds;
+        if (!IsRewinding)
+        {
+            IsRewinding = true;
+            _historyWork.Wait();
+            _lastRewindStep = 0;
+        }
+        if (now - _lastRewindStep < 1.0 / 15) { Thread.Sleep(2); return; }
+        _lastRewindStep = now;
+        var entry = _history.TakeBefore(_frame);
+        if (entry == null) { Thread.Sleep(5); return; } // the oldest moment kept: hold there
+        if (!Core.Unserialize(entry.RestoreData())) return;
+        _frame = entry.Frame;
+        // One silent frame for the picture.
+        Core.Run();
+        _frame++;
+        Core.TakeAudio(Span<short>.Empty); // its sound is dropped
+        _resamplePosition = 0;
     }
 
     /// Shuts down on this thread, where the core has always run: after the loop ends, and after a fault too.
@@ -254,7 +335,9 @@ public sealed class EmulatorSession : IDisposable
     /// (as on iOS), so Start reaches the game when the tap ends. The keyboard's Start (Return) goes straight through.
     private int ButtonsFor(int port)
     {
-        var pad = Remap(_pad.PadButtons(port));
+        var raw = _pad.PadButtons(port);
+        if (port == 0 && TriggerRewind && (raw & BothTriggers) == BothTriggers) raw &= ~BothTriggers;
+        var pad = Remap(raw);
         if (port != 0) return pad;
         const int start = 1 << ControllerManager.RetroStart;
         var now = _clock.Elapsed.TotalSeconds;
@@ -314,9 +397,31 @@ public sealed class EmulatorSession : IDisposable
 
     public Task<byte[]?> SaveStateAsync() => Invoke(() => Core.Serialize());
 
-    public Task<bool> LoadStateAsync(byte[] state) => Invoke(() => Core.Unserialize(state));
+    /// Jumps back about `seconds` (the pause card's Rewind). False when there is nothing that far back.
+    public Task<bool> RewindAsync(double seconds) => Invoke(() =>
+    {
+        if (!CanRewind) return false;
+        _historyWork.Wait();
+        var fps = Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
+        var target = _frame - (long)(seconds * fps);
+        RewindHistory.Entry? chosen = null;
+        while (_history.TakeBefore(chosen?.Frame ?? _frame) is { } entry)
+        {
+            chosen = entry;
+            if (entry.Frame <= target) break;
+        }
+        if (chosen == null || !Core.Unserialize(chosen.RestoreData())) return false;
+        _frame = chosen.Frame;
+        Core.Run();
+        _frame++;
+        Core.TakeAudio(Span<short>.Empty);
+        return true;
+    });
 
-    public Task<bool> RestartAsync() => Invoke(() => { Core.Reset(); return true; });
+    /// A loaded state or a restart starts a new timeline: the rewind checkpoints go.
+    public Task<bool> LoadStateAsync(byte[] state) => Invoke(() => { _historyWork.Wait(); _history.Clear(); return Core.Unserialize(state); });
+
+    public Task<bool> RestartAsync() => Invoke(() => { _historyWork.Wait(); _history.Clear(); Core.Reset(); return true; });
 
     /// Stops the game: the session's thread saves the battery, closes the sound and unloads the core.
     public void Dispose()

@@ -11,7 +11,7 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind }
 
     private readonly AppModel _app;
     private readonly EmulatorSession _session;
@@ -21,6 +21,9 @@ public sealed class PlayerWindow : Window
     private readonly Border _toast;
     private readonly TextBlock _toastText;
     private DispatcherTimer? _toastTimer;
+    /// "2x" while fast-forwarding, "Rewinding" while stepping back (iOS: the speed label in the corner).
+    private readonly TextBlock _badgeText = KTheme.Body("", 13, FontWeight.SemiBold);
+    private readonly Border _badge;
     private WriteableBitmap? _bitmap;
     private long _shownSerial = -1;
     private bool _closing;
@@ -52,8 +55,16 @@ public sealed class PlayerWindow : Window
             Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.2) } },
         };
 
+        _badge = new Border
+        {
+            Child = _badgeText, Padding = new Thickness(12, 6), CornerRadius = new CornerRadius(14),
+            Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.8)), HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 20, 20, 0), IsVisible = false, IsHitTestVisible = false,
+        };
+
         var root = new Grid();
         root.Children.Add(_screen);
+        root.Children.Add(_badge);
         root.Children.Add(_pauseLayer);
         root.Children.Add(_toast);
         Content = root;
@@ -117,6 +128,9 @@ public sealed class PlayerWindow : Window
                 _image.InvalidateVisual();
             }
         }
+        var badge = _paused ? null : _session.IsRewinding ? "\u25C0\u25C0  Rewinding" : _session.EffectiveSpeed > 1 ? $"\u25B6\u25B6  {_session.EffectiveSpeed}\u00D7" : null;
+        _badge.IsVisible = badge != null;
+        if (badge != null && _badgeText.Text != badge) _badgeText.Text = badge;
         RequestAnimationFrame(OnFrame);
     }
 
@@ -161,13 +175,18 @@ public sealed class PlayerWindow : Window
             return;
         }
         if (e.Key == Key.Escape) { Pause(); return; }
-        if (KeyboardButton(e.Key) is int id) _app.Pad.SetKeyboardButton(id, true);
+        if (KeyboardButton(e.Key) is int id) { _app.Pad.SetKeyboardButton(id, true); return; }
+        // Keys the player hasn't given to a button: Tab fast-forwards, Backspace rewinds, while held.
+        if (e.Key == Key.Tab) _session.FastForwardHeld = true;
+        if (e.Key == Key.Back) _session.RewindHeld = true;
     }
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
         _app.Pad.KeyUp(e.Key);
         if (KeyboardButton(e.Key) is int id) _app.Pad.SetKeyboardButton(id, false);
+        if (e.Key == Key.Tab) _session.FastForwardHeld = false;
+        if (e.Key == Key.Back) _session.RewindHeld = false;
     }
 
     // MARK: Pause card
@@ -237,8 +256,18 @@ public sealed class PlayerWindow : Window
             var load = ActionTile(PauseItem.load, "Load state", Icons.LoadState);
             if (_latestSlot == null) load.Opacity = 0.45;
             saves.Children.Add(load.Pad(3, 0, 0, 0));
+            var time = new UniformGrid { Columns = 2 };
+            var speed = _session.Speed;
+            time.Children.Add(ActionTile(PauseItem.speed, speed == 1 ? "Fast forward" : $"Fast forward · {speed}×", Icons.FastForward).Pad(0, 0, 3, 0));
+            var rewind = ActionTile(PauseItem.rewind, "Rewind 5 s", Icons.Rewind);
+            if (!_session.CanRewind) rewind.Opacity = 0.45;
+            time.Children.Add(rewind.Pad(3, 0, 0, 0));
             var heading = KTheme.Body("Game controls", 13, FontWeight.SemiBold, 0.6);
-            actions = UI.VStack(6, resume, heading, top, saves);
+            var hint = KTheme.Body(_session.CanRewind
+                ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind."
+                : "Hold Tab to fast-forward.", 11.5, opacity: 0.5);
+            hint.TextWrapping = TextWrapping.Wrap;
+            actions = UI.VStack(6, resume, heading, top, saves, time, hint);
         }
 
         var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
@@ -320,7 +349,9 @@ public sealed class PlayerWindow : Window
             PauseItem.restart => _confirmRestart ? (0, 0) : (1, 0),
             PauseItem.exit => (1, 1),
             PauseItem.save => (2, 0),
-            _ => (2, 1),
+            PauseItem.load => (2, 1),
+            PauseItem.speed => (3, 0),
+            _ => (3, 1),
         };
         var places = _actionViews.Keys.ToList();
         var (r, c) = Place(_selected);
@@ -363,6 +394,17 @@ public sealed class PlayerWindow : Window
                 if (slot != null) _latestSlot = slot;
                 ShowToast(slot != null ? "Saved" : "Couldn't save");
                 Resume();
+                break;
+            case PauseItem.speed:
+                // 1x, 2x, 4x as on iPhone; the card stays open to pick.
+                _session.Speed = _session.Speed == 1 ? 2 : _session.Speed == 2 ? 4 : 1;
+                BuildPauseCard();
+                break;
+            case PauseItem.rewind:
+                if (!_session.CanRewind) return;
+                var back = await _session.RewindAsync(5);
+                ShowToast(back ? "Rewound" : "Nothing to rewind to yet");
+                if (back) Resume();
                 break;
             case PauseItem.load:
                 if (_latestSlot == null) return;
