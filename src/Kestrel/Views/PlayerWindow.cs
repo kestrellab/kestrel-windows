@@ -11,7 +11,9 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load, speed, rewind }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc }
+    /// (current, count) when the game has more than one disc.
+    private (int current, int count) _discs;
 
     private readonly AppModel _app;
     private readonly EmulatorSession _session;
@@ -201,8 +203,18 @@ public sealed class PlayerWindow : Window
         _selected = PauseItem.resume;
         _confirmRestart = false;
         Cursor = Cursor.Default;
+        _session.FastForwardHeld = _session.RewindHeld = false;
         BuildPauseCard();
         _pauseLayer.IsVisible = true;
+        _ = ShowDiscsAsync();
+    }
+
+    private async Task ShowDiscsAsync()
+    {
+        var discs = await _session.DiscsAsync();
+        if (discs == _discs) return;
+        _discs = discs;
+        if (_paused && !_confirmRestart) BuildPauseCard();
     }
 
     private void Resume()
@@ -263,11 +275,16 @@ public sealed class PlayerWindow : Window
             if (!_session.CanRewind) rewind.Opacity = 0.45;
             time.Children.Add(rewind.Pad(3, 0, 0, 0));
             var heading = KTheme.Body("Game controls", 13, FontWeight.SemiBold, 0.6);
+            Control? discRow = _discs.count > 1 ? ActionRow(PauseItem.disc, $"Change disc · disc {_discs.current} of {_discs.count}", Icons.Sync).With(b =>
+            {
+                b.Background = KTheme.Tint(0.045);
+                b.Tag = "plain";
+            }) : null;
             var hint = KTheme.Body(_session.CanRewind
                 ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind."
                 : "Hold Tab to fast-forward.", 11.5, opacity: 0.5);
             hint.TextWrapping = TextWrapping.Wrap;
-            actions = UI.VStack(6, resume, heading, top, saves, time, hint);
+            actions = UI.VStack(6, resume, heading, top, saves, time, discRow, hint);
         }
 
         var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
@@ -351,7 +368,8 @@ public sealed class PlayerWindow : Window
             PauseItem.save => (2, 0),
             PauseItem.load => (2, 1),
             PauseItem.speed => (3, 0),
-            _ => (3, 1),
+            PauseItem.rewind => (3, 1),
+            _ => (4, 0),
         };
         var places = _actionViews.Keys.ToList();
         var (r, c) = Place(_selected);
@@ -394,6 +412,12 @@ public sealed class PlayerWindow : Window
                 if (slot != null) _latestSlot = slot;
                 ShowToast(slot != null ? "Saved" : "Couldn't save");
                 Resume();
+                break;
+            case PauseItem.disc:
+                var disc = await _session.NextDiscAsync();
+                ShowToast(disc > 0 ? $"Disc {disc} is in" : "Couldn't change the disc");
+                _discs = await _session.DiscsAsync();
+                BuildPauseCard();
                 break;
             case PauseItem.speed:
                 // 1x, 2x, 4x as on iPhone; the card stays open to pick.

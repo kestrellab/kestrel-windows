@@ -24,6 +24,38 @@ public sealed unsafe class LibretroCore : IDisposable
     public const uint MemorySaveRam = 0;
 
     private const uint EnvSetHwRender = 14, EnvGetPreferredHwRender = 56;
+    private const uint EnvSetDiskControl = 13, EnvGetDiskControlVersion = 57, EnvSetDiskControlExt = 58;
+
+    // MARK: Disc changing (retro_disk_control_callback, and the _ext one with the same first seven entries)
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DiskControl
+    {
+        public delegate* unmanaged[Cdecl]<byte, byte> SetEjectState;
+        public delegate* unmanaged[Cdecl]<byte> GetEjectState;
+        public delegate* unmanaged[Cdecl]<uint> GetImageIndex;
+        public delegate* unmanaged[Cdecl]<uint, byte> SetImageIndex;
+        public delegate* unmanaged[Cdecl]<uint> GetNumImages;
+    }
+
+    private DiskControl _disk;
+    public bool HasDiskControl => _disk.GetNumImages != null;
+    /// How many discs the game has (an .m3u lists them), on the core's thread.
+    public int DiscCount => HasDiskControl ? (int)_disk.GetNumImages() : 0;
+    public int DiscIndex => HasDiskControl ? (int)_disk.GetImageIndex() : 0;
+
+    /// Opens the tray, puts in disc `index` (from 0) and closes it, as a player would. On the core's thread.
+    public bool InsertDisc(int index)
+    {
+        if (!HasDiskControl || index < 0 || index >= DiscCount) return false;
+        if (_disk.SetEjectState(1) == 0) return false;
+        var ok = _disk.SetImageIndex((uint)index) != 0;
+        _disk.SetEjectState(0);
+        return ok;
+    }
+
+    /// Fast-forward on: cores that can skip work while it is on (iOS reports the same).
+    public volatile bool FastForwarding;
     private const uint HwContextOpenGl = 1, HwContextOpenGlCore = 3;
     /// What a hardware-rendering core passes to video_refresh for "the frame is in the framebuffer".
     private static readonly void* HwFrameBufferValid = (void*)-1;
@@ -421,8 +453,15 @@ public sealed unsafe class LibretroCore : IDisposable
             case EnvGetAudioVideoEnable:
                 if (data != null) *(int*)data = 3;
                 return true;
+            case EnvSetDiskControl:
+            case EnvSetDiskControlExt:
+                _disk = *(DiskControl*)data;
+                return true;
+            case EnvGetDiskControlVersion:
+                if (data != null) *(uint*)data = 1;
+                return true;
             case EnvGetFastForwarding:
-                if (data != null) *(byte*)data = 0;
+                if (data != null) *(byte*)data = FastForwarding ? (byte)1 : (byte)0;
                 return true;
             case EnvGetLanguage:
                 if (data != null) *(uint*)data = 0; // English

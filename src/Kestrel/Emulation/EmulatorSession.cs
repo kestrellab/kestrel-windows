@@ -194,6 +194,7 @@ public sealed class EmulatorSession : IDisposable
             // Fast-forward runs several frames per pass and keeps only the last one's sound, so the sound card still
             // sets the pace and the speed is the number of frames.
             var steps = EffectiveSpeed;
+            Core.FastForwarding = steps > 1;
             var count = 0;
             if (Core.PendingAudio > input.Length) input = new short[Core.PendingAudio];
             try
@@ -416,6 +417,18 @@ public sealed class EmulatorSession : IDisposable
         _frame++;
         Core.TakeAudio(Span<short>.Empty);
         return true;
+    });
+
+    /// Discs: (current from 1, count); count is 0 or 1 for games on one disc.
+    public Task<(int current, int count)> DiscsAsync() => Invoke(() => (Core.DiscIndex + 1, Core.DiscCount));
+
+    /// Puts in the next disc (after the last, the first).
+    public Task<int> NextDiscAsync() => Invoke(() =>
+    {
+        var count = Core.DiscCount;
+        if (count < 2) return 0;
+        var next = (Core.DiscIndex + 1) % count;
+        return Core.InsertDisc(next) ? next + 1 : 0;
     });
 
     /// A loaded state or a restart starts a new timeline: the rewind checkpoints go.
