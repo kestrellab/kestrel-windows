@@ -316,6 +316,13 @@ def main() -> None:
         f.write('FILE "segacd-track.bin" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')
     with open(os.path.join(discs, "ps1.m3u"), "w") as f:
         f.write("ps1.cue\n")
+    # Zipped cartridges: one with a game inside, one with only a text file.
+    import zipfile
+    with zipfile.ZipFile(os.path.join(discs, "nes-game.zip"), "w") as z:
+        z.write(os.path.join(out, "selftest.nes"), "Some Game (USA).nes")
+        z.writestr("readme.txt", "not a game")
+    with zipfile.ZipFile(os.path.join(discs, "notes.zip"), "w") as z:
+        z.writestr("notes.txt", "not a game")
 
 
 if __name__ == "__main__":

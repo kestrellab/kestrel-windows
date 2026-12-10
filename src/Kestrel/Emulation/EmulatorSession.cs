@@ -135,7 +135,7 @@ public sealed class EmulatorSession : IDisposable
                 core.Buttons = session.ButtonsFor;
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = pad.Axis;
-                core.Start(game.Path);
+                core.Start(Archives.Playable(game));
                 if (GameCheats.Supports(game.System)) core.SetCheats(GameCheats.CoreCodes(game.System, GameCheats.For(game.Id)));
                 session.LoadBattery();
                 if (pad.AudioAvailable) session._audioDevice = Sdl.OpenOutput(OutputRate, 1024);

@@ -194,6 +194,7 @@ jobs:
             'ps2.iso' = 'ps2'; 'ps1-raw.iso' = 'ps1'; 'psp.iso' = 'psp'; 'gamecube.iso' = 'gamecube'; 'wii.iso' = 'wii'
             'segacd.iso' = 'segaCD'; 'installer.iso' = 'none'
             'ps1.cue' = 'ps1'; 'segacd.cue' = 'segaCD'; 'ps1.m3u' = 'ps1'; 'ps1-track.bin' = 'none'
+            'nes-game.zip' = 'nes'; 'notes.zip' = 'none'
           }
           $files = $expected.Keys | ForEach-Object { "test-roms/discs/$_" }
           Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList (@('--identify', 'identify.txt') + $files) -Wait

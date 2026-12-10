@@ -4,7 +4,7 @@ namespace Kestrel.Models;
 /// extension is shared. .iso, .rvz and .wia are read the way the iOS importer reads them (Texel/Import/RomIdentifier.swift
 /// sniffDisc and sniffWIA), plus PlayStation 1, Sega CD and Saturn discs, which name themselves too. A disc that names
 /// no console (a Windows or Linux installer, a backup) is not a game and is left out.
-/// Still to come with their cores: .bin/.cue, .chd, .m3u, .zip/.7z and .elf, which need their companion files read.
+/// A .zip holding one cartridge game counts as that game (Archives). Still to come: .7z and .elf.
 public static class RomIdentifier
 {
     private static readonly Dictionary<string, GameSystem> ByExtension = new(StringComparer.OrdinalIgnoreCase)
@@ -74,6 +74,7 @@ public static class RomIdentifier
             case "chd": return SniffChd(path);
             case "m3u": return SniffPlaylist(path, strict);
             case "bin": return SniffBin(path, strict);
+            case "zip": return Archives.GameInside(path) is { } inside && !(strict && Ambiguous.Contains(inside.ext)) ? inside.system : null;
         }
         if (!ByExtension.TryGetValue(ext, out var system)) return null;
         // A whole-drive scan believes a cartridge extension only with the console's header behind it: other programs
@@ -138,7 +139,15 @@ public static class RomIdentifier
     }
 
     /// Extensions the add-files picker offers.
-    public static IEnumerable<string> KnownExtensions => ByExtension.Keys.Concat(new[] { "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin" });
+    public static IEnumerable<string> KnownExtensions => ByExtension.Keys.Concat(new[] { "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin", "zip" });
+
+    /// The console a cartridge file inside an archive belongs to, by its name (headers are checked once unpacked).
+    public static GameSystem? CartridgeSystem(string ext) => ext switch
+    {
+        "md" => GameSystem.genesis,
+        _ => ByExtension.TryGetValue(ext, out var system) && system is not (GameSystem.ps1 or GameSystem.psp or GameSystem.gamecube
+            or GameSystem.wii or GameSystem.wiiu or GameSystem.dreamcast or GameSystem.nintendoSwitch or GameSystem.n3ds) ? system : null,
+    };
 
     // MARK: CD images (the iPhone importer's rules, plus a look at the disc itself)
 
