@@ -96,7 +96,7 @@ public sealed class SettingsView : IPage
             _app.Window.ShowHome();
         };
         form.Children.Add(Section(null,
-            "Default is the mouse and keyboard home; Controller is the big grid you move through with a pad. Automatic switches to Controller when a controller connects and back when it disconnects. Hiding names shows covers only.",
+            "Default is the mouse and keyboard home; Controller is the big grid you move through with a pad. Connecting a controller always switches to Controller, and Default comes back when it disconnects (choose Controller to keep it). Hiding names shows covers only.",
             Row("Home layout", layout, () => _app.CycleLayout()),
             Row("Hide game names in the grid", hideNames, () => hideNames.IsChecked = !(hideNames.IsChecked == true))));
 

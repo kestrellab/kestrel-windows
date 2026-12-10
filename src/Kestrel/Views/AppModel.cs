@@ -30,16 +30,28 @@ public sealed class AppModel
         Pad.OnMenu = () => Window.TogglePanel();
         Pad.ConnectionChanged += () =>
         {
-            if (Settings.Layout == AppSettings.LayoutMode.automatic) Window.ShowHome();
+            var connected = Pad.IsConnected;
+            if (connected == _wasConnected) return;
+            _wasConnected = connected;
+            // Connecting a controller always brings up the Controller layout, whichever layout was chosen; the
+            // mouse layout comes back when the last controller disconnects (unless Controller was chosen).
+            if (connected) _mouseWhileConnected = false;
+            if (Settings.Layout == AppSettings.LayoutMode.grid) return;
+            Window.ShowHome();
+            if (connected) Window.ShowToast($"{Pad.Name} connected · Controller layout");
         };
     }
 
-    /// Automatic: the grid while a controller is connected, touch (mouse) otherwise.
-    public bool UsesGrid => Settings.Layout == AppSettings.LayoutMode.grid
-        || (Settings.Layout == AppSettings.LayoutMode.automatic && Pad.IsConnected);
+    private bool _wasConnected;
+    /// The player chose Default while a controller was connected: kept until a controller connects again.
+    private bool _mouseWhileConnected;
+
+    /// The grid when Controller is chosen, or while a controller is connected; the mouse layout otherwise.
+    public bool UsesGrid => Settings.Layout == AppSettings.LayoutMode.grid || (Pad.IsConnected && !_mouseWhileConnected);
 
     public void SetLayout(AppSettings.LayoutMode mode)
     {
+        _mouseWhileConnected = mode == AppSettings.LayoutMode.touch && Pad.IsConnected;
         Settings.Layout = mode;
         Settings.Save();
         Window.ShowHome();

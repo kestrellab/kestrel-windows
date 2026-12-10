@@ -235,7 +235,8 @@ public sealed class ConsoleGridView : IPage
         var size = _root.Bounds.Size;
         // A short, wide window gets the single shelf; taller ones keep the multi-row grid.
         var shelf = size.Height < 480 && size.Width > size.Height;
-        var columns = shelf ? 1 : Math.Max(2, (int)((size.Width - 40) / 172));
+        // A column per 240 pixels: about 8 across on a 1080p-wide window, so the covers read from the couch.
+        var columns = shelf ? 1 : Math.Max(2, (int)((size.Width - 40) / 240));
         if (shelf != _shelf || columns != _columns)
         {
             _shelf = shelf;
@@ -263,7 +264,9 @@ public sealed class ConsoleGridView : IPage
         }
         else
         {
-            var grid = new UniformGrid { Columns = _columns, Margin = new Thickness(12, 10, 12, 10 + 66) };
+            // Top-aligned: the scroll viewer arranges its content at least as tall as itself, and a stretched
+            // UniformGrid would spread a few rows over the whole window.
+            var grid = new UniformGrid { Columns = _columns, Margin = new Thickness(12, 10, 12, 10 + 66), VerticalAlignment = VerticalAlignment.Top };
             foreach (var item in _items)
                 grid.Children.Add(new UI.AspectBox { Aspect = aspect, Margin = new Thickness(8), Child = Tile(item), VerticalAlignment = VerticalAlignment.Top });
             // UniformGrid fills rows: an empty tab still gets its column widths.
