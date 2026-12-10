@@ -285,6 +285,18 @@ public sealed unsafe class LibretroCore : IDisposable
     /// Core options that replace the core's defaults: Kestrel Lab's per-core choices (CoreOptions), and for tests the
     /// KESTREL_CORE_OPTIONS environment variable ("key=value;key=value").
     public static readonly Dictionary<string, string> OptionOverrides = LoadOverrides();
+    /// This game's own options (GamePreferences), over the defaults. Set before Start.
+    public Dictionary<string, string> GameOptions = new();
+    private volatile bool _optionsChanged;
+
+    /// Changes an option while the game runs; the core picks it up at its next GET_VARIABLE_UPDATE. On the core's thread.
+    public void ChangeOption(string key, string value)
+    {
+        if (!_variables.ContainsKey(key)) return; // not this core's
+        GameOptions[key] = value;
+        SetVariable(key, value);
+        _optionsChanged = true;
+    }
 
     private static Dictionary<string, string> LoadOverrides()
     {
@@ -416,7 +428,9 @@ public sealed unsafe class LibretroCore : IDisposable
                     var description = Read(variable->Value) ?? "";
                     // "Description; first|second|third": the first choice is the default.
                     var choices = description.Contains("; ") ? description[(description.IndexOf("; ", StringComparison.Ordinal) + 2)..] : description;
-                    SetVariable(key, OptionOverrides.TryGetValue(key, out var chosen) ? chosen : choices.Split('|')[0]);
+                    var value0 = GameOptions.TryGetValue(key, out var own) && choices.Split('|').Contains(own) ? own
+                        : OptionOverrides.TryGetValue(key, out var chosen) ? chosen : choices.Split('|')[0];
+                    SetVariable(key, value0);
                 }
                 return true;
             case EnvGetVariable:
@@ -430,7 +444,8 @@ public sealed unsafe class LibretroCore : IDisposable
                 wanted->Value = IntPtr.Zero;
                 return false;
             case EnvGetVariableUpdate:
-                *(byte*)data = 0;
+                *(byte*)data = _optionsChanged ? (byte)1 : (byte)0;
+                _optionsChanged = false;
                 return true;
             case EnvGetLogInterface:
                 *(IntPtr*)data = (IntPtr)(delegate* unmanaged[Cdecl]<int, byte*, void>)&CoreLog;

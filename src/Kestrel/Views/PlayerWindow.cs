@@ -12,7 +12,12 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc, settings }
+    private enum SettingRow { aspect, smooth, resolution, widescreen, dsSwap }
+    private readonly GamePreferences _prefs;
+    /// The game's own settings, open in the card (iOS GamePreferencesView).
+    private List<SettingRow>? _settingRows;
+    private int _settingIndex;
     /// (current, count) when the game has more than one disc.
     private (int current, int count) _discs;
     /// The save picker (iOS "Saves"): the newest states, three across.
@@ -48,10 +53,11 @@ public sealed class PlayerWindow : Window
         Icon = app.Window.Icon;
         Background = Brushes.Black;
         WindowState = WindowState.FullScreen;
-        RenderOptions.SetBitmapInterpolationMode(_image, BitmapInterpolationMode.None);
         _screen.Children.Add(_image);
         _session.Volume = () => _app.Settings.GameLevel;
         _latestSlot = SaveStateStore.Slots(session.Game.Id).FirstOrDefault();
+        _prefs = GamePreferences.For(session.Game.Id);
+        ApplyPictureSettings();
 
         _toastText = KTheme.Body("", 14, FontWeight.SemiBold);
         _toast = new Border
@@ -131,7 +137,7 @@ public sealed class PlayerWindow : Window
                     for (var y = 0; y < height; y++)
                         Buffer.MemoryCopy(frame + y * width, (byte*)buffer.Address + y * buffer.RowBytes, buffer.RowBytes, width * 4);
                 }
-                _screen.Aspect = core.AspectRatio;
+                _screen.Aspect = _prefs.AspectRatio ?? core.AspectRatio;
                 _image.InvalidateVisual();
             }
         }
@@ -209,6 +215,7 @@ public sealed class PlayerWindow : Window
         _selected = PauseItem.resume;
         _confirmRestart = false;
         _picking = null;
+        _settingRows = null;
         Cursor = Cursor.Default;
         _session.FastForwardHeld = _session.RewindHeld = false;
         BuildPauseCard();
@@ -256,7 +263,34 @@ public sealed class PlayerWindow : Window
         var identity = UI.HStack(12, cover, UI.VStack(3, system, title).With(s => s.VerticalAlignment = VerticalAlignment.Center));
 
         Control actions;
-        if (_picking != null)
+        if (_settingRows != null)
+        {
+            var rows = new List<Control>();
+            for (var i = 0; i < _settingRows.Count; i++)
+            {
+                var row = _settingRows[i];
+                var index = i;
+                var focused = i == _settingIndex;
+                var value = KTheme.Body(SettingValue(row), 13.5, FontWeight.SemiBold).With(t => t.Foreground = new SolidColorBrush(KTheme.V));
+                DockPanel.SetDock(value, Dock.Right);
+                var line = new DockPanel();
+                line.Children.Add(value);
+                line.Children.Add(KTheme.Body((focused ? "\u2039 " : "") + SettingTitle(row), 13.5, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+                var border = new Border
+                {
+                    Child = line, Padding = new Thickness(12, 10), CornerRadius = new CornerRadius(10),
+                    Background = KTheme.Tint(focused ? 0.12 : 0.045), BorderThickness = new Thickness(focused ? 2 : 1),
+                    BorderBrush = focused ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.075),
+                };
+                border.Tap(() => { _settingIndex = index; ChangeSetting(1); });
+                rows.Add(border);
+            }
+            var heading = KTheme.Display("Game settings", 17, FontWeight.SemiBold);
+            var help = KTheme.Body("For this game only. Left and right change a setting; Esc or B goes back. A new resolution may need a restart.", 11.5, opacity: 0.5);
+            help.TextWrapping = TextWrapping.Wrap;
+            actions = UI.VStack(6, new[] { (Control)heading }.Concat(rows).Append(help).ToArray());
+        }
+        else if (_picking != null)
         {
             var grid = new UniformGrid { Columns = PickColumns };
             for (var i = 0; i < _picking.Count; i++)
@@ -317,11 +351,12 @@ public sealed class PlayerWindow : Window
                 b.Background = KTheme.Tint(0.045);
                 b.Tag = "plain";
             }) : null;
+            var settingsRow = ActionRow(PauseItem.settings, "Game settings", Icons.Sliders).With(b => { b.Background = KTheme.Tint(0.045); b.Tag = "plain"; });
             var hint = KTheme.Body(_session.CanRewind
                 ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind."
                 : "Hold Tab to fast-forward.", 11.5, opacity: 0.5);
             hint.TextWrapping = TextWrapping.Wrap;
-            actions = UI.VStack(6, resume, heading, top, saves, time, discRow, hint);
+            actions = UI.VStack(6, resume, heading, top, saves, time, discRow, settingsRow, hint);
         }
 
         var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
@@ -393,6 +428,74 @@ public sealed class PlayerWindow : Window
         }
     }
 
+    // MARK: Game settings
+
+    private void OpenSettings()
+    {
+        var system = _session.Game.System;
+        _settingRows = new List<SettingRow> { SettingRow.aspect, SettingRow.smooth };
+        if (GamePreferences.Resolutions(system) != null) _settingRows.Add(SettingRow.resolution);
+        if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
+        if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
+        _settingIndex = 0;
+        BuildPauseCard();
+    }
+
+    private static string SettingTitle(SettingRow row) => row switch
+    {
+        SettingRow.aspect => "Aspect ratio",
+        SettingRow.smooth => "Smooth pixels",
+        SettingRow.resolution => "Internal resolution",
+        SettingRow.widescreen => "Widescreen",
+        _ => "Swap screens",
+    };
+
+    private string SettingValue(SettingRow row)
+    {
+        var system = _session.Game.System;
+        static string OnOff(bool on) => on ? "On" : "Off";
+        return row switch
+        {
+            SettingRow.aspect => GamePreferences.AspectTitle(_prefs.Aspect),
+            SettingRow.smooth => OnOff(_prefs.SmoothPixels),
+            SettingRow.resolution => GamePreferences.Resolutions(system) is { } r
+                ? GamePreferences.ResolutionTitle(system, _prefs.Resolution.Length > 0 ? _prefs.Resolution : r.standard) : "",
+            SettingRow.widescreen => OnOff(_prefs.Widescreen),
+            _ => OnOff(_prefs.DsSwapScreens),
+        };
+    }
+
+    private async void ChangeSetting(int step)
+    {
+        if (_settingRows == null) return;
+        var system = _session.Game.System;
+        switch (_settingRows[_settingIndex])
+        {
+            case SettingRow.aspect:
+                var modes = Enum.GetValues<GamePreferences.AspectMode>();
+                _prefs.Aspect = modes[(Array.IndexOf(modes, _prefs.Aspect) + step + modes.Length) % modes.Length];
+                break;
+            case SettingRow.smooth: _prefs.SmoothPixels = !_prefs.SmoothPixels; break;
+            case SettingRow.widescreen: _prefs.Widescreen = !_prefs.Widescreen; break;
+            case SettingRow.dsSwap: _prefs.DsSwapScreens = !_prefs.DsSwapScreens; break;
+            case SettingRow.resolution when GamePreferences.Resolutions(system) is { } r:
+                var at = Array.IndexOf(r.values, _prefs.Resolution.Length > 0 ? _prefs.Resolution : r.standard);
+                _prefs.Resolution = r.values[(Math.Max(0, at) + step + r.values.Length) % r.values.Length];
+                break;
+        }
+        _prefs.Save(_session.Game.Id);
+        ApplyPictureSettings();
+        BuildPauseCard();
+        await _session.ApplyOptionsAsync(_prefs.CoreOptions(system));
+    }
+
+    private void ApplyPictureSettings()
+    {
+        RenderOptions.SetBitmapInterpolationMode(_image, _prefs.SmoothPixels ? BitmapInterpolationMode.HighQuality : BitmapInterpolationMode.None);
+        if (_prefs.AspectRatio is double ratio) _screen.Aspect = ratio;
+        else if (_session.Core.AspectRatio > 0) _screen.Aspect = _session.Core.AspectRatio;
+    }
+
     private static string Ago(DateTime utc)
     {
         var age = DateTime.UtcNow - utc;
@@ -443,6 +546,20 @@ public sealed class PlayerWindow : Window
     private void HandlePaused(PadCommand command)
     {
         if (!_paused) return;
+        if (_settingRows != null)
+        {
+            switch (command)
+            {
+                case PadCommand.up: if (_settingIndex > 0) _settingIndex--; break;
+                case PadCommand.down: if (_settingIndex < _settingRows.Count - 1) _settingIndex++; break;
+                case PadCommand.left: ChangeSetting(-1); return;
+                case PadCommand.right or PadCommand.confirm: ChangeSetting(1); return;
+                case PadCommand.back or PadCommand.menu: _settingRows = null; _selected = PauseItem.settings; BuildPauseCard(); return;
+                default: return;
+            }
+            BuildPauseCard();
+            return;
+        }
         if (_picking != null)
         {
             var count = _picking.Count;
@@ -469,7 +586,8 @@ public sealed class PlayerWindow : Window
             PauseItem.load => (2, 1),
             PauseItem.speed => (3, 0),
             PauseItem.rewind => (3, 1),
-            _ => (4, 0),
+            PauseItem.disc => (4, 0),
+            _ => (5, 0),
         };
         var places = _actionViews.Keys.ToList();
         var (r, c) = Place(_selected);
@@ -512,6 +630,9 @@ public sealed class PlayerWindow : Window
                 if (slot != null) _latestSlot = slot;
                 ShowToast(slot != null ? "Saved" : "Couldn't save");
                 Resume();
+                break;
+            case PauseItem.settings:
+                OpenSettings();
                 break;
             case PauseItem.disc:
                 var disc = await _session.NextDiscAsync();

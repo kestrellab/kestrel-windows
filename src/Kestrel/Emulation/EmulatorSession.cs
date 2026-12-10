@@ -126,6 +126,7 @@ public sealed class EmulatorSession : IDisposable
             try
             {
                 var core = LibretroCore.Load(dll, AppPaths.SystemFiles, AppPaths.Saves);
+                core.GameOptions = GamePreferences.For(game.Id).CoreOptions(game.System);
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable };
                 core.Buttons = session.ButtonsFor;
                 core.Axis = pad.Axis;
@@ -416,6 +417,13 @@ public sealed class EmulatorSession : IDisposable
         Core.Run();
         _frame++;
         Core.TakeAudio(Span<short>.Empty);
+        return true;
+    });
+
+    /// Applies a game's changed settings to the running core.
+    public Task<bool> ApplyOptionsAsync(Dictionary<string, string> options) => Invoke(() =>
+    {
+        foreach (var (key, value) in options) Core.ChangeOption(key, value);
         return true;
     });
 

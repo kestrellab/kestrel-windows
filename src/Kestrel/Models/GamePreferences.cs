@@ -1,0 +1,95 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Kestrel.Models;
+
+/// One game's own settings (iOS GamePreferences), kept by library id in game-preferences.json in the data folder, so
+/// another game on the same core keeps its defaults. Only what a PC can do: no touch, TV, MetalFX or motion rows.
+public sealed class GamePreferences
+{
+    public enum AspectMode { original, standard, wide }
+
+    [JsonConverter(typeof(JsonStringEnumConverter<AspectMode>))]
+    public AspectMode Aspect { get; set; } = AspectMode.original;
+    public bool SmoothPixels { get; set; }
+    /// A value from Resolutions(system); empty is Kestrel Lab's default for the console.
+    public string Resolution { get; set; } = "";
+    /// GameCube and Wii: Dolphin's widescreen hack.
+    public bool Widescreen { get; set; }
+    /// DS: the touch screen on top.
+    public bool DsSwapScreens { get; set; }
+
+    public static string AspectTitle(AspectMode mode) => mode switch
+    {
+        AspectMode.standard => "4:3",
+        AspectMode.wide => "16:9",
+        _ => "Original",
+    };
+
+    public double? AspectRatio => Aspect switch
+    {
+        AspectMode.standard => 4.0 / 3,
+        AspectMode.wide => 16.0 / 9,
+        _ => null,
+    };
+
+    /// The core option for internal resolution and its choices. iPhone's list, then what a PC GPU adds.
+    public static (string key, string[] values, string standard)? Resolutions(GameSystem system) => system switch
+    {
+        GameSystem.dreamcast => ("reicast_internal_resolution", new[] { "640x480", "1280x960", "1920x1440", "2560x1920", "2880x2160" }, "1280x960"),
+        GameSystem.gamecube or GameSystem.wii => ("dolphin_efb_scale", new[] { "1", "2", "3", "4", "5", "6" }, "2"),
+        GameSystem.n3ds => ("citra_resolution_factor", new[] { "1", "2", "3", "4", "5" }, "2"),
+        GameSystem.n64 => ("mupen64plus-43screensize", new[] { "320x240", "640x480", "960x720", "1280x960", "1600x1200", "1920x1440" }, "640x480"),
+        GameSystem.psp => ("ppsspp_internal_resolution", new[] { "480x272", "960x544", "1440x816", "1920x1088", "2400x1360" }, "960x544"),
+        _ => null,
+    };
+
+    /// How a resolution reads in the menu: "2x" for scale factors, the size for the rest.
+    public static string ResolutionTitle(GameSystem system, string value) =>
+        value.Contains('x') ? value.Replace("x", " × ") : value + "×";
+
+    public bool HasOwnSettings(GameSystem system) => Resolutions(system) != null || system is GameSystem.gamecube or GameSystem.wii or GameSystem.nds;
+
+    /// The core options this game starts with, over Kestrel Lab's defaults.
+    public Dictionary<string, string> CoreOptions(GameSystem system)
+    {
+        var options = new Dictionary<string, string>();
+        if (Resolutions(system) is { } resolution && resolution.values.Contains(Resolution)) options[resolution.key] = Resolution;
+        if (system is GameSystem.gamecube or GameSystem.wii && Widescreen) options["dolphin_widescreen_hack"] = "enabled";
+        if (system == GameSystem.nds) options["melonds_screen_layout"] = DsSwapScreens ? "Bottom/Top" : "Top/Bottom";
+        return options;
+    }
+
+    // MARK: Storage
+
+    private static string FilePath => Path.Combine(AppPaths.Root, "game-preferences.json");
+    private static Dictionary<Guid, GamePreferences>? _all;
+
+    private static Dictionary<Guid, GamePreferences> All()
+    {
+        if (_all != null) return _all;
+        try
+        {
+            if (File.Exists(FilePath)) _all = JsonSerializer.Deserialize<Dictionary<Guid, GamePreferences>>(File.ReadAllText(FilePath));
+        }
+        catch (Exception error) { Log.Write("game preferences: " + error.Message); }
+        return _all ??= new();
+    }
+
+    public static GamePreferences For(Guid game)
+    {
+        lock (FilePathLock) return All().TryGetValue(game, out var found) ? found : new GamePreferences();
+    }
+
+    private static readonly object FilePathLock = new();
+
+    public void Save(Guid game)
+    {
+        lock (FilePathLock)
+        {
+            All()[game] = this;
+            try { AtomicFile.Write(FilePath, JsonSerializer.SerializeToUtf8Bytes(All(), new JsonSerializerOptions { WriteIndented = true })); }
+            catch (IOException error) { Log.Write("game preferences: " + error.Message); }
+        }
+    }
+}
