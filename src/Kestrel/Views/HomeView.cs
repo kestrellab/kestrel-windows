@@ -214,11 +214,12 @@ public sealed class HomeView : IPage
             section.Children.Add(KTheme.Body(_query.Length > 0 ? $"No games match \"{_query}\"." : "No games for this system yet.", 14, opacity: 0.6)
                 .With(t => t.Margin = new Thickness(20, 0)));
 
-        // One system: its box scans; otherwise wide art.
+        // One system: its box scans' shape; all systems: 3:4 tiles, so box art of any shape fills most of the tile.
+        // Sized for a PC screen: at least 200 pixels across (about 9 columns on a 1080p-wide window).
         var mixed = _system == null;
-        var aspect = mixed ? ArtKind.wide.AspectRatio() : ArtKind.box.AspectRatio(_system);
-        var minWidth = 150.0;
-        var maxWidth = mixed ? 320.0 : 230.0;
+        var aspect = mixed ? 3.0 / 4.0 : ArtKind.box.AspectRatio(_system);
+        var minWidth = 200.0;
+        var maxWidth = 280.0;
         var available = Math.Max(_root.Bounds.Width - 40, 300);
         var columns = Math.Max(1, (int)((available + 14) / (minWidth + 14)));
         while (columns > 1 && (available - 14 * (columns - 1)) / columns < minWidth) columns--;

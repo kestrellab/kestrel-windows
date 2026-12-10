@@ -197,6 +197,17 @@ public sealed class AppModel
 
     public async void TidyDriveScanOnce()
     {
+        // BIOS files (PlayStation SCPH*.bin) that earlier versions took for Mega Drive games; checked at every start,
+        // which reads only small .bin entries. The files themselves are left where they are.
+        var bios = await Task.Run(() => Library.Games.ToList().Where(game => game.System == GameSystem.genesis
+            && File.Exists(game.Path) && RomIdentifier.IsSystemFile(game.Path)).ToList());
+        foreach (var game in bios) Library.Games.Remove(game);
+        if (bios.Count > 0)
+        {
+            Library.NotifyChanged();
+            Library.Save();
+            Window.ShowToast(bios.Count == 1 ? "Removed a BIOS file that isn't a game" : $"Removed {bios.Count} BIOS files that aren't games");
+        }
         if (Settings.DriveScanTidied) return;
         var folders = Settings.LibraryFolders.ToList();
         // Reading headers of many files: off the UI thread, then remove on it.

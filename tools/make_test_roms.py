@@ -316,6 +316,13 @@ def main() -> None:
         f.write('FILE "segacd-track.bin" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')
     with open(os.path.join(discs, "ps1.m3u"), "w") as f:
         f.write("ps1.cue\n")
+    # A PlayStation BIOS dump's shape: 512 KiB with Sony's notice; it is not a Mega Drive game.
+    with open(os.path.join(discs, "SCPH1001.bin"), "wb") as f:
+        bios = bytearray(512 * 1024)
+        notice = b"Sony Computer Entertainment Inc."
+        bios[0x108:0x108 + len(notice)] = notice
+        bios[0x200] = 0x7f
+        f.write(bytes(bios))
     # Zipped cartridges: one with a game inside, one with only a text file.
     import zipfile
     with zipfile.ZipFile(os.path.join(discs, "nes-game.zip"), "w") as z:

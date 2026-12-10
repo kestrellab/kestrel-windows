@@ -241,6 +241,7 @@ public static class RomIdentifier
             var folder = System.IO.Path.GetDirectoryName(path) ?? "";
             foreach (var cue in Directory.EnumerateFiles(folder, "*.cue").Take(200))
                 if (Companions(cue).Any(track => System.IO.Path.GetFullPath(track).Equals(System.IO.Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))) return null;
+            if (IsSystemFile(path)) return null;
             var size = new FileInfo(path).Length;
             if (size <= 8 * 1024 * 1024)
                 return IsMegaDriveImage(path) ? GameSystem.genesis : strict ? null : GameSystem.genesis;
@@ -372,6 +373,24 @@ public static class RomIdentifier
     }
 
     /// A .md file is a Mega Drive image unless it reads as text (a Markdown document beside a game).
+    /// A console's BIOS dump kept as .bin (PlayStation SCPH files, PS2 BIOS): not a game. Told by its size (512 KiB or
+    /// 4 MiB) with no Mega Drive header, and either a BIOS-like name or Sony's copyright near the start.
+    public static bool IsSystemFile(string path)
+    {
+        try
+        {
+            if (!path.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)) return false;
+            var size = new FileInfo(path).Length;
+            if (size is not (512 * 1024 or 4 * 1024 * 1024)) return false;
+            var head = Read(path, 0, 0x10000);
+            if (head.Length > 0x104 && head[0x100] == 'S' && head[0x101] == 'E' && head[0x102] == 'G' && head[0x103] == 'A') return false;
+            var name = System.IO.Path.GetFileNameWithoutExtension(path);
+            if (System.Text.RegularExpressions.Regex.IsMatch(name, @"scph|bios|ps1_rom|psxonpsp", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return true;
+            return System.Text.Encoding.ASCII.GetString(head).Contains("Sony Computer Entertainment", StringComparison.Ordinal);
+        }
+        catch (Exception) { return false; }
+    }
+
     private static bool IsMegaDriveImage(string path)
     {
         try
