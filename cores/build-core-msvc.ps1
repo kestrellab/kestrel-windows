@@ -109,6 +109,26 @@ if ($LASTEXITCODE -ne 0) { throw 'build' }
 $dll = Get-ChildItem $work -Recurse -Filter "$name.dll" | Select-Object -First 1
 if (-not $dll) { throw "$name.dll not found" }
 Copy-Item $dll.FullName $out/
+# Support files the core reads from the system folder at run time (as the iPhone app ships them); Kestrel Lab copies
+# cores/<core>_libretro_assets into the System folder the first time the core runs.
+switch ($Core) {
+  'dolphin' {
+    $assets = New-Item -ItemType Directory -Force "$out/${name}_assets/dolphin-emu/Sys"
+    foreach ($item in 'GameSettings', 'GC', 'Wii', 'Shaders', 'Maps', 'Load', 'codehandler.bin', 'totaldb.dsy', 'wiitdb-en.txt') {
+      if (Test-Path "$src/Data/Sys/$item") { Copy-Item -Recurse "$src/Data/Sys/$item" $assets }
+    }
+  }
+  'ppsspp' {
+    $assets = New-Item -ItemType Directory -Force "$out/${name}_assets/PPSSPP"
+    foreach ($item in 'compat.ini', 'flash0', 'ppge_atlas.meta', 'ppge_atlas.zim', 'font_atlas.meta', 'font_atlas.zim',
+        'asciifont_atlas.meta', 'asciifont_atlas.zim', 'langregion.ini') {
+      if (Test-Path "$src/assets/$item") { Copy-Item -Recurse "$src/assets/$item" $assets }
+    }
+    New-Item -ItemType Directory -Force "$assets/lang" | Out-Null
+    if (Test-Path "$src/assets/lang/en_US.ini") { Copy-Item "$src/assets/lang/en_US.ini" "$assets/lang/" }
+  }
+}
+
 $licenseFile = Get-ChildItem $src -File | Where-Object Name -ieq $license | Select-Object -First 1
 if ($licenseFile) { Copy-Item $licenseFile.FullName "$out/$name.LICENSE.txt" }
 "https://github.com/$repo/tree/$rev" | Set-Content "$out/$name.SOURCE.txt"

@@ -25,5 +25,32 @@ public static class CoreOptions
         ["mupen64plus-ThreadedRenderer"] = "False",
         ["mupen64plus-43screensize"] = "640x480",
         ["mupen64plus-alt-map"] = "True",
+        // PSP. iPhone: the IR interpreter and Vulkan. PC: the x86-64 JIT, OpenGL (the host's renderer), 3x.
+        ["ppsspp_cpu_core"] = "JIT",
+        ["ppsspp_backend"] = "opengl",
+        ["ppsspp_internal_resolution"] = "1440x816",
+        ["ppsspp_fast_memory"] = "enabled",
+        ["ppsspp_frameskip"] = "Off",
+        // GameCube and Wii. iPhone: the cached interpreter on one thread, no fastmem, native resolution. PC: the JIT,
+        // fastmem, CPU and GPU on their own threads, 2x. The Wii pointer follows the mouse (libretro pointer, "2").
+        ["dolphin_cpu_core"] = "1",
+        ["dolphin_fastmem"] = "enabled",
+        ["dolphin_dsp_hle"] = "enabled",
+        ["dolphin_renderer"] = "Hardware",
+        ["dolphin_efb_scale"] = "2",
+        ["dolphin_osd_enabled"] = "disabled",
+        ["dolphin_main_cpu_thread"] = "enabled",
+        ["dolphin_ir_mode"] = "2",
+        ["dolphin_ir_pitch"] = "35",
+        // PlayStation 2 (Play!): 2x on a PC.
+        ["play_res_multi"] = "2x",
+        ["play_presentation_mode"] = "Fit Screen",
+        // 3DS. iPhone: interpreter, Vulkan on Metal, 1x. PC: the JIT (the core's default), OpenGL, 2x.
+        ["citra_graphics_api"] = "OpenGL",
+        ["citra_resolution_factor"] = "2",
+        ["citra_layout_option"] = "default",
+        ["citra_large_screen_proportion"] = "2.00",
+        ["citra_use_disk_shader_cache"] = "enabled",
+        ["citra_analog_function"] = "c_stick",
     };
 }

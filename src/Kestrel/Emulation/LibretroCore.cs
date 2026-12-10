@@ -456,8 +456,10 @@ public sealed unsafe class LibretroCore : IDisposable
                     var description = Read(variable->Value) ?? "";
                     // "Description; first|second|third": the first choice is the default.
                     var choices = description.Contains("; ") ? description[(description.IndexOf("; ", StringComparison.Ordinal) + 2)..] : description;
-                    var value0 = GameOptions.TryGetValue(key, out var own) && choices.Split('|').Contains(own) ? own
-                        : OptionOverrides.TryGetValue(key, out var chosen) ? chosen : choices.Split('|')[0];
+                    // Kestrel Lab's value or the game's own only when the core offers it, else the core's default.
+                    var offered = choices.Split('|');
+                    var value0 = GameOptions.TryGetValue(key, out var own) && offered.Contains(own) ? own
+                        : OptionOverrides.TryGetValue(key, out var chosen) && offered.Contains(chosen) ? chosen : offered[0];
                     SetVariable(key, value0);
                 }
                 return true;

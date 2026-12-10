@@ -129,6 +129,7 @@ public sealed class EmulatorSession : IDisposable
         {
             try
             {
+                CoreAssets.Install(dll, AppPaths.SystemFiles);
                 var core = LibretroCore.Load(dll, AppPaths.SystemFiles, AppPaths.Saves);
                 core.GameOptions = GamePreferences.For(game.Id).CoreOptions(game.System);
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable };
