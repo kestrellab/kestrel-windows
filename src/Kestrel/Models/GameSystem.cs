@@ -9,7 +9,7 @@ namespace Kestrel.Models;
 public enum GameSystem
 {
     atari2600, nes, sg1000, masterSystem, snes, pcEngine, genesis, segaCD, gb, lynx, jaguar, gameGear, virtualBoy, gbc, ngp,
-    wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, xbox360, ps3, n3ds, vita, wiiu, dreamcast, nintendoSwitch,
+    wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, xbox360, ps3, n3ds, vita, wiiu, dreamcast, nintendoSwitch, nintendoSwitch2,
     arcade, neoGeo, neoGeoCD,
 }
 
@@ -56,6 +56,7 @@ public static class GameSystems
         GameSystem.vita => "PlayStation Vita",
         GameSystem.wiiu => "Wii U",
         GameSystem.nintendoSwitch => "Nintendo Switch",
+        GameSystem.nintendoSwitch2 => "Nintendo Switch 2",
         GameSystem.arcade => "Arcade",
         GameSystem.neoGeo => "Neo Geo",
         GameSystem.neoGeoCD => "Neo Geo CD",
@@ -97,6 +98,7 @@ public static class GameSystems
         GameSystem.vita => "VITA",
         GameSystem.wiiu => "WII U",
         GameSystem.nintendoSwitch => "SWITCH",
+        GameSystem.nintendoSwitch2 => "SWITCH 2",
         GameSystem.arcade => "ARCADE",
         GameSystem.neoGeo => "NEO GEO",
         GameSystem.neoGeoCD => "NGCD",
@@ -110,14 +112,14 @@ public static class GameSystems
         GameSystem.gb or GameSystem.gbc or GameSystem.gba or GameSystem.ps1 or GameSystem.dreamcast or GameSystem.segaCD or GameSystem.pcEngine => 1.0,
         GameSystem.nds or GameSystem.n3ds => 1.1,
         GameSystem.lynx or GameSystem.ngp or GameSystem.wonderSwan => 0.78,
-        GameSystem.psp or GameSystem.nintendoSwitch => 0.58,
+        GameSystem.psp or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 => 0.58,
         GameSystem.neoGeoCD => 1.0,
         GameSystem.ps3 => 0.79,
         _ => 0.71,
     };
 
     public static bool SupportsSaveStates(this GameSystem system) =>
-        system != GameSystem.wiiu && system != GameSystem.vita && system != GameSystem.nintendoSwitch
+        system != GameSystem.wiiu && system != GameSystem.vita && system != GameSystem.nintendoSwitch && system != GameSystem.nintendoSwitch2
         && system != GameSystem.xbox360 && system != GameSystem.ps3;
 
     // MARK: Colours
@@ -146,7 +148,7 @@ public static class GameSystems
         }
         foreach (var system in TabOrder)
         {
-            if (system == GameSystem.jaguar) continue;
+            if (system is GameSystem.jaguar or GameSystem.nintendoSwitch2) continue;
             var index = Array.IndexOf(FirstConsoles, system);
             if (index < 0) { waiting.Add(system); continue; }
             Spread(index);
@@ -155,6 +157,8 @@ public static class GameSystems
         }
         for (var i = 0; i < waiting.Count; i++) result[waiting[i]] = previous + 0.5 * (i + 1);
         result[GameSystem.jaguar] = (result[GameSystem.lynx] + result[GameSystem.gameGear]) / 2;
+        // Switch 2 sits just past the Switch, so the consoles after it keep their colours.
+        result[GameSystem.nintendoSwitch2] = result[GameSystem.nintendoSwitch] + 0.25;
         return result;
     }
 

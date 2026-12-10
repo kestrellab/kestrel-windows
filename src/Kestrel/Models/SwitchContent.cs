@@ -2,18 +2,21 @@ using System.Text.RegularExpressions;
 
 namespace Kestrel.Models;
 
-/// Switch updates and DLC by their file names: dumps carry the title ID in brackets, "Game [0100ABCD12340000][v0].nsp".
+/// Switch and Switch 2 updates and DLC by their file names: dumps carry the title ID in brackets, "Game [0100ABCD12340000][v0].nsp" (Switch 2: 04…).
 /// A base game's ID ends in 000, its update's in 800, its DLC in anything else. Updates and DLC aren't games of their
 /// own, so the library leaves them out; updates beside a game are handed to Ryujinx with it.
 public static partial class SwitchContent
 {
-    [GeneratedRegex(@"\[(01[0-9A-Fa-f]{14})\]")]
+    [GeneratedRegex(@"\[(0[14][0-9A-Fa-f]{14})\]")]
     private static partial Regex TitleIdPattern();
     [GeneratedRegex(@"\[v(\d+)\]", RegexOptions.IgnoreCase)]
     private static partial Regex VersionPattern();
 
     public static ulong? TitleId(string path) =>
         TitleIdPattern().Match(Path.GetFileName(path)) is { Success: true } match ? Convert.ToUInt64(match.Groups[1].Value, 16) : null;
+
+    /// A Switch 2 game, update or DLC (program IDs 04…), when the file name carries the ID.
+    public static bool IsSwitch2(string path) => TitleId(path) is ulong id && id >> 56 == 0x04;
 
     /// An update or DLC file (not a game to list).
     public static bool IsAddOn(string path) => TitleId(path) is ulong id && (id & 0xFFF) != 0;

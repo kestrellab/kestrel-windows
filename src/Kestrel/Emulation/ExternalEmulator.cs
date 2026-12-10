@@ -13,6 +13,8 @@ public sealed class ExternalEmulator
     public static readonly ExternalEmulator Xenia = new(GameSystem.xbox360, "Xenia", "xenia", "xenia_canary.exe");
     public static readonly ExternalEmulator Rpcs3 = new(GameSystem.ps3, "RPCS3", "rpcs3", "rpcs3.exe");
     public static readonly ExternalEmulator Ryujinx = new(GameSystem.nintendoSwitch, "Ryujinx", "ryujinx", "Ryujinx.exe");
+    /// Experimental: Switch 2 games through Lichii's command-line build (no Qt window), GPL-3.0.
+    public static readonly ExternalEmulator Lichii = new(GameSystem.nintendoSwitch2, "Lichii", "lichii", "lichii-cmd.exe");
 
     public GameSystem System { get; }
     public string Name { get; }
@@ -32,6 +34,7 @@ public sealed class ExternalEmulator
         GameSystem.xbox360 => Xenia,
         GameSystem.ps3 => Rpcs3,
         GameSystem.nintendoSwitch => Ryujinx,
+        GameSystem.nintendoSwitch2 => Lichii,
         _ => null,
     };
 
@@ -57,7 +60,7 @@ public sealed class ExternalEmulator
         : System == GameSystem.ps3 && !Ps3FirmwareInstalled
             ? "PS3 games need the PS3 system software from your own console's update file (PS3UPDAT.PUP). Add it in Settings › System files › PlayStation 3."
             // Homebrew (.nro) runs without keys, as on the iPhone.
-            : System == GameSystem.nintendoSwitch && !File.Exists(SwitchKeysFile) && !(game?.Path.EndsWith(".nro", StringComparison.OrdinalIgnoreCase) ?? false)
+            : System is GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 && !File.Exists(SwitchKeysFile) && !(game?.Path.EndsWith(".nro", StringComparison.OrdinalIgnoreCase) ?? false)
                 ? "Switch games need the keys from your own Switch (prod.keys). Add them in Settings › System files › Nintendo Switch."
                 : null;
 
@@ -79,6 +82,20 @@ public sealed class ExternalEmulator
             info.ArgumentList.Add("-r");
             info.ArgumentList.Add(DataFolder);
             info.ArgumentList.Add("--fullscreen");
+            info.ArgumentList.Add(game.Path);
+        }
+        else if (System == GameSystem.nintendoSwitch2)
+        {
+            // Lichii keeps everything under %APPDATA%\lichii unless told otherwise; here it's Kestrel Lab's data
+            // folder. It reads the same prod.keys and title.keys the player added for the Switch. Airplane mode and
+            // the Nextendo redirect keep their safe defaults (on and off): Kestrel Lab writes no network settings.
+            info.Environment["EDEN_APPDATA_ROAMING"] = DataFolder;
+            var keys = AppPaths.Ensure(Path.Combine(DataFolder, "lichii", "keys"));
+            foreach (var file in new[] { SwitchKeysFile, SwitchTitleKeysFile })
+                if (File.Exists(file)) File.Copy(file, Path.Combine(keys, Path.GetFileName(file)), overwrite: true);
+            info.Environment["KESTREL_AUTOMAP"] = "1"; // player 1 on the first controller (Kestrel Lab's patch)
+            info.ArgumentList.Add("--fullscreen");
+            info.ArgumentList.Add("-g");
             info.ArgumentList.Add(game.Path);
         }
         else

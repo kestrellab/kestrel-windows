@@ -68,6 +68,10 @@ Ryujinx              Nintendo Switch (a separate      MIT              git.ryuji
                      program in emulators\ryujinx)                     at c2c26dee1a1af592e254baecc0bb7322b2f31ca8
                      with emulators/patches/ryujinx-*.patch; its .NET libraries (LibHac, SDL 3, OpenAL Soft,
                      FFmpeg, Silk.NET, Avalonia) come from NuGet under their own licenses, listed in its folder
+Lichii               Nintendo Switch 2, experimental  GPL-3.0+         github.com/zortos293/Lichii
+                     (a separate program in                            at 4c0e80cc9aa08c643a92ddb6eb5ec3df748049df
+                     emulators\lichii)                                 with emulators/patches/lichii-*.patch; built with
+                     SDL 3, FFmpeg, OpenSSL and Boost from the MSYS2 project (packages.msys2.org)
 SDL 2                Controllers and sound            zlib             libsdl.org (via the Ultz.Native.SDL package)
 SharpCompress        Reading .7z archives             MIT              github.com/adamhathcock/sharpcompress
 Avalonia UI          The app's interface              MIT              github.com/AvaloniaUI/Avalonia

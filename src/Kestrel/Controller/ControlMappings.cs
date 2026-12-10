@@ -46,7 +46,7 @@ public static class ControlMappings
 
     /// Systems whose core takes the full twin-stick pad (iOS GameSystem.hasExtendedPad).
     public static bool HasExtendedPad(this GameSystem system) => system is GameSystem.dreamcast or GameSystem.ps1 or GameSystem.n64
-        or GameSystem.ps2 or GameSystem.psp or GameSystem.gamecube or GameSystem.wii or GameSystem.wiiu or GameSystem.nintendoSwitch
+        or GameSystem.ps2 or GameSystem.psp or GameSystem.gamecube or GameSystem.wii or GameSystem.wiiu or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2
         or GameSystem.n3ds or GameSystem.xbox360 or GameSystem.ps3;
 
     /// What the button does with no profile (iOS PadSource.standardTarget): by position; consoles without a second
@@ -92,7 +92,7 @@ public static class ControlMappings
             GameSystem.psp or GameSystem.vita => new[] { (b, "Cross"), (a, "Circle"), (y, "Square"), (x, "Triangle"), (l, "L"), (r, "R"), (select, "Select"), (start, "Start") },
             GameSystem.gamecube => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l2, "L"), (r2, "R"), (r, "Z"), (start, "Start") },
             GameSystem.wii => new[] { (a, "A"), (b, "B"), (x, "C"), (y, "Z"), (l, "Minus"), (r, "Plus"), (start, "1"), (select, "2"), (r2, "Shake Remote"), (l2, "Shake Nunchuk"), (l3, "Hold for Nunchuk swing") },
-            GameSystem.wiiu or GameSystem.nintendoSwitch => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l, "L"), (r, "R"), (l2, "ZL"), (r2, "ZR"), (l3, "Left stick button"), (r3, "Right stick button"), (select, "Minus"), (start, "Plus") },
+            GameSystem.wiiu or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l, "L"), (r, "R"), (l2, "ZL"), (r2, "ZR"), (l3, "Left stick button"), (r3, "Right stick button"), (select, "Minus"), (start, "Plus") },
             GameSystem.masterSystem or GameSystem.gameGear or GameSystem.sg1000 => new[] { (b, "1"), (a, "2"), (start, "Start · Pause") },
             GameSystem.pcEngine => new[] { (a, "I"), (b, "II"), (select, "Select"), (start, "Run") },
             GameSystem.xbox360 => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l, "LB"), (r, "RB"), (l2, "LT"), (r2, "RT"), (l3, "Left stick button"), (r3, "Right stick button"), (select, "Back"), (start, "Start") },

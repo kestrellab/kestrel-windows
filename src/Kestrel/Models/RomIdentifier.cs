@@ -72,6 +72,8 @@ public static class RomIdentifier
         if (strict && Ambiguous.Contains(ext)) return null;
         // Switch updates and DLC go with their game rather than being listed (SwitchContent).
         if (ext == "nsp" && SwitchContent.IsAddOn(path)) return null;
+        // Switch 2 games carry a program ID starting 04 (Switch games 01); the name tells when it has the ID in it.
+        if (ext is "nsp" or "xci" && SwitchContent.IsSwitch2(path)) return GameSystem.nintendoSwitch2;
         switch (ext)
         {
             case "md": return IsMegaDriveImage(path) ? GameSystem.genesis : null;
@@ -154,7 +156,7 @@ public static class RomIdentifier
     {
         "md" => GameSystem.genesis,
         _ => ByExtension.TryGetValue(ext, out var system) && system is not (GameSystem.ps1 or GameSystem.psp or GameSystem.gamecube
-            or GameSystem.wii or GameSystem.wiiu or GameSystem.dreamcast or GameSystem.nintendoSwitch or GameSystem.n3ds) ? system : null,
+            or GameSystem.wii or GameSystem.wiiu or GameSystem.dreamcast or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.n3ds) ? system : null,
     };
 
     // MARK: CD images (the iPhone importer's rules, plus a look at the disc itself)

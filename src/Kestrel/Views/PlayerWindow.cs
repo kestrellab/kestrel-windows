@@ -369,9 +369,10 @@ public sealed class PlayerWindow : Window
                 rows.Add(border);
             }
             var heading = KTheme.Display("Game settings", 17, FontWeight.SemiBold);
-            var help = KTheme.Body("For this game only. Left and right change a setting; Esc or B goes back. A new resolution may need a restart.", 11.5, opacity: 0.5);
+            var help = KTheme.Body("For this game only. Click or use left and right to change a setting; Back, Esc or B returns. A new resolution may need a restart.", 11.5, opacity: 0.5);
             help.TextWrapping = TextWrapping.Wrap;
-            actions = UI.VStack(6, new[] { (Control)heading }.Concat(rows).Append(help).ToArray());
+            var back = BackRow(() => { _settingRows = null; _selected = PauseItem.settings; BuildPauseCard(); });
+            actions = UI.VStack(6, new[] { (Control)heading }.Concat(rows).Append(back).Append(help).ToArray());
         }
         else if (_picking != null)
         {
@@ -400,8 +401,9 @@ public sealed class PlayerWindow : Window
                 grid.Children.Add(tile);
             }
             var heading = KTheme.Display("Load a save or an automatic save", 17, FontWeight.SemiBold);
-            var help = KTheme.Body("Enter or A loads · Delete removes · Esc or B goes back", 11.5, opacity: 0.5);
-            actions = UI.VStack(8, heading, grid, help);
+            var help = KTheme.Body("Enter or A loads · Delete removes · Back, Esc or B returns", 11.5, opacity: 0.5);
+            var back = BackRow(ClosePicker);
+            actions = UI.VStack(8, heading, grid, back, help);
         }
         else if (_confirmRestart)
         {
@@ -581,9 +583,24 @@ public sealed class PlayerWindow : Window
         var list = new ScrollViewer { MaxHeight = 360, Content = UI.VStack(5, rows.Skip(1).ToArray()) };
         var help = KTheme.Body(_cheats.Count == 0
             ? "Cheats come from the libretro database on GitHub (only the game's name is sent), a .cht file, or codes you type."
-            : "Enter or A turns a cheat on or off · Delete removes it · Esc or B goes back. Some cheats need a restart.", 11.5, opacity: 0.5);
+            : "Enter or A turns a cheat on or off · Delete removes it · Back, Esc or B returns. Some cheats need a restart.", 11.5, opacity: 0.5);
         help.TextWrapping = TextWrapping.Wrap;
-        return UI.VStack(8, heading, list, help);
+        var back = BackRow(() => { _cheats = null; _selected = PauseItem.cheats; BuildPauseCard(); });
+        return UI.VStack(8, heading, list, back, help);
+    }
+
+    /// The way out of a pause-card page for a mouse: Esc or B do the same.
+    private static Control BackRow(Action back)
+    {
+        var label = KTheme.Body("\u2039  Back", 13.5, FontWeight.SemiBold);
+        var row = new Border
+        {
+            Child = label, Padding = new Thickness(12, 9), CornerRadius = new CornerRadius(10),
+            Background = KTheme.Tint(0.045), BorderThickness = new Thickness(1), BorderBrush = KTheme.Tint(0.075),
+            Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
+        };
+        row.Tap(back);
+        return row;
     }
 
     private async void CheatRow(int index)

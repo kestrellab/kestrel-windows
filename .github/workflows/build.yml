@@ -144,6 +144,56 @@ jobs:
           path: build/emulators/ryujinx/
           if-no-files-found: error
 
+  emu-lichii:
+    name: emulator lichii (Nintendo Switch 2)
+    runs-on: windows-latest
+    # Experimental: a failed Lichii build leaves Switch 2 out of the package instead of stopping it.
+    continue-on-error: true
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built emulator
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/emulators/lichii
+          key: emu-lichii-${{ hashFiles('emulators/build-lichii.sh', 'emulators/patches/lichii-*.patch') }}
+      - uses: msys2/setup-msys2@v2
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            git
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-lld
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-boost
+            mingw-w64-clang-x86_64-ffmpeg
+            mingw-w64-clang-x86_64-sdl3
+            mingw-w64-clang-x86_64-openssl
+            mingw-w64-clang-x86_64-fmt
+            mingw-w64-clang-x86_64-lz4
+            mingw-w64-clang-x86_64-zstd
+            mingw-w64-clang-x86_64-zlib
+            mingw-w64-clang-x86_64-opus
+            mingw-w64-clang-x86_64-nlohmann-json
+            mingw-w64-clang-x86_64-libusb
+            mingw-w64-clang-x86_64-vulkan-headers
+            mingw-w64-clang-x86_64-glslang
+            mingw-w64-clang-x86_64-spirv-tools
+      - name: Build Lichii from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash emulators/build-lichii.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu-lichii
+          path: build/emulators/lichii/
+          if-no-files-found: error
+
   emu-rpcs3:
     name: emulator rpcs3 (PlayStation 3)
     runs-on: windows-latest
@@ -249,7 +299,7 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, app]
+    needs: [cores, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, app]
     # A large core that doesn't build yet doesn't hold back the rest.
     if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest

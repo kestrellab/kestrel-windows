@@ -1,0 +1,44 @@
+diff --git a/src/lichii_cmd/lichii.cpp b/src/lichii_cmd/lichii.cpp
+index 10088f8..32dcad1 100644
+--- a/src/lichii_cmd/lichii.cpp
++++ b/src/lichii_cmd/lichii.cpp
+@@ -678,6 +678,39 @@ extern "C" SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv) {
+         return SDL_APP_FAILURE;
+     }
+ 
++    // Kestrel Lab: with KESTREL_AUTOMAP set, player 1 uses the first game controller, mapped as the Qt
++    // frontend's auto-map does, unless the config already maps a controller for player 1.
++    if (std::getenv("KESTREL_AUTOMAP") != nullptr) {
++        auto players = Settings::values.players.GetValue();
++        auto& player = players[0];
++        const bool mapped = std::any_of(player.buttons.begin(), player.buttons.end(), [](const std::string& b) {
++            return b.find("engine:sdl") != std::string::npos;
++        });
++        for (int attempt = 0; !mapped && attempt < 20; ++attempt) {
++            bool found = false;
++            for (const auto& device : state->input_subsystem.GetInputDevices()) {
++                if (device.Get("engine", "") != "sdl") {
++                    continue;
++                }
++                for (const auto& [index, param] : state->input_subsystem.GetButtonMappingForDevice(device)) {
++                    player.buttons[index] = param.Serialize();
++                }
++                for (const auto& [index, param] : state->input_subsystem.GetAnalogMappingForDevice(device)) {
++                    player.analogs[index] = param.Serialize();
++                }
++                player.connected = true;
++                Settings::values.players.SetValue(players);
++                LOG_INFO(Frontend, "Kestrel Lab: player 1 on {}", device.Get("display", "a controller"));
++                found = true;
++                break;
++            }
++            if (found) {
++                break;
++            }
++            std::this_thread::sleep_for(std::chrono::milliseconds(50)); // SDL lists controllers as they arrive
++        }
++    }
++
+ #ifdef _WIN32
+     Common::Windows::SetCurrentTimerResolutionToMaximum();
+     state->system.CoreTiming().SetTimerResolutionNs(Common::Windows::GetCurrentTimerResolution());
