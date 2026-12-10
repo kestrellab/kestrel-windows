@@ -53,7 +53,6 @@ jobs:
 
   app:
     name: app (win-x64)
-    needs: cores
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +63,25 @@ jobs:
 
       - name: Publish (self-contained, win-x64)
         run: dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o out/KestrelLab
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-bin
+          path: out/KestrelLab/
+          if-no-files-found: error
+          retention-days: 3
+
+  package:
+    name: package and self-test
+    needs: [cores, app]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-bin
+          path: out/KestrelLab
 
       - uses: actions/download-artifact@v4
         with:
