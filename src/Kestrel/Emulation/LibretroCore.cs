@@ -557,7 +557,7 @@ public sealed unsafe class LibretroCore : IDisposable
                 _optionsChanged = false;
                 return true;
             case EnvGetLogInterface:
-                *(IntPtr*)data = (IntPtr)(delegate* unmanaged[Cdecl]<int, byte*, void>)&CoreLog;
+                *(IntPtr*)data = (IntPtr)(delegate* unmanaged[Cdecl]<int, byte*, nint, nint, nint, nint, nint, nint, nint, nint, void>)&CoreLog;
                 return true;
             case EnvSetGeometry:
                 UpdateAspect(*(GameGeometry*)data);
@@ -626,14 +626,18 @@ public sealed unsafe class LibretroCore : IDisposable
         _variables[key] = Marshal.StringToCoTaskMemUTF8(value);
     }
 
-    /// The core's printf-style log: only the format string is kept (the arguments are C varargs).
+    /// The core's printf-style log. On x64 Windows a C varargs call passes its arguments like ordinary ones (the first
+    /// four in registers, floating point copied into the integer registers, the rest on the stack), so the arguments are
+    /// read as extra integer parameters; slots past the ones the core passed are never used, since the format names how
+    /// many there are.
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
-    private static void CoreLog(int level, byte* format)
+    private static void CoreLog(int level, byte* format, nint a0, nint a1, nint a2, nint a3, nint a4, nint a5, nint a6, nint a7)
     {
         try
         {
             if (format == null) return;
-            var text = (Marshal.PtrToStringUTF8((IntPtr)format) ?? "").TrimEnd();
+            var args = stackalloc nint[] { a0, a1, a2, a3, a4, a5, a6, a7 };
+            var text = Printf.Format(Marshal.PtrToStringUTF8((IntPtr)format) ?? "", new ReadOnlySpan<nint>(args, 8)).TrimEnd();
             Trace?.Invoke("log: " + text);
             if (level >= 2) Models.Log.Write("core: " + text); // warnings and errors
         }

@@ -268,7 +268,7 @@ public sealed unsafe class GlContext : IDisposable
     /// For checking on other drivers: KESTREL_GPU_FLIP=1 turns the shared picture over.
     private static readonly bool InvertShared = System.Environment.GetEnvironmentVariable("KESTREL_GPU_FLIP") == "1";
 
-    /// Copies the core's last frame (`width` x `height`) into a registered texture, top row first.
+    /// Copies the core's last frame (`width` x `height`) into a registered texture.
     public bool BlitToShared(IntPtr interop, IntPtr handle, uint framebuffer, int width, int height)
     {
         width = Math.Min(width, _width);
@@ -279,8 +279,8 @@ public sealed unsafe class GlContext : IDisposable
         if (scissor) _disable(ScissorTest);
         _bindFramebuffer(ReadFramebuffer, _fbo);
         _bindFramebuffer(DrawFramebuffer, framebuffer);
-        // Direct3D's first row is the top. GL rows run bottom to top unless the core draws top-down.
-        if (BottomLeftOrigin != InvertShared) _blitFramebuffer(0, 0, width, height, 0, height, width, 0, ColorBufferBit, Nearest);
+        // The compositor reads the shared texture bottom row first, as GL does; a core that draws top-down is turned over.
+        if (BottomLeftOrigin == InvertShared) _blitFramebuffer(0, 0, width, height, 0, height, width, 0, ColorBufferBit, Nearest);
         else _blitFramebuffer(0, 0, width, height, 0, 0, width, height, ColorBufferBit, Nearest);
         _bindFramebuffer(Framebuffer, 0);
         if (scissor) _enable(ScissorTest);
