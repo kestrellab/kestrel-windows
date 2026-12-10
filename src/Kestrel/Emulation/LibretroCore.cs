@@ -23,6 +23,15 @@ public sealed unsafe class LibretroCore : IDisposable
     public const uint JoypadMask = 256;
     public const uint MemorySaveRam = 0;
 
+    private const uint EnvSetHwRender = 14, EnvGetPreferredHwRender = 56;
+    private const uint HwContextOpenGl = 1, HwContextOpenGlCore = 3;
+    /// What a hardware-rendering core passes to video_refresh for "the frame is in the framebuffer".
+    private static readonly void* HwFrameBufferValid = (void*)-1;
+
+    /// OpenGL for cores that draw with the GPU; null for software cores.
+    private GlContext? _gl;
+    private delegate* unmanaged<void> _contextReset, _contextDestroy;
+
     private const int PixelFormat0Rgb1555 = 0, PixelFormatXrgb8888 = 1, PixelFormatRgb565 = 2;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -203,6 +212,67 @@ public sealed unsafe class LibretroCore : IDisposable
         _getAvInfo(&av);
         AvInfo = av;
         UpdateAspect(av.Geometry);
+        if (_gl != null)
+        {
+            // The context is ready once the game is loaded; the core sets up its GL objects in context_reset.
+            _gl.EnsureFramebuffer((int)Math.Max(av.Geometry.MaxWidth, av.Geometry.BaseWidth), (int)Math.Max(av.Geometry.MaxHeight, av.Geometry.BaseHeight));
+            Trace?.Invoke("context_reset");
+            if (_contextReset != null) _contextReset();
+        }
+    }
+
+    /// Whether the core draws with the GPU (it then needs this thread for the whole session).
+    public bool UsesGpu => _gl != null;
+
+    private bool SetHardwareRender(byte* callback)
+    {
+        var type = *(uint*)callback;
+        if (type is not (HwContextOpenGl or HwContextOpenGlCore)) return false;
+        var major = *(uint*)(callback + 36);
+        var minor = *(uint*)(callback + 40);
+        try
+        {
+            _gl?.Dispose();
+            _gl = GlContext.Create((int)major, (int)minor, type == HwContextOpenGlCore, debug: callback[56] != 0,
+                depth: callback[32] != 0, stencil: callback[33] != 0, bottomLeft: callback[34] != 0);
+        }
+        catch (Exception error)
+        {
+            Models.Log.Write("opengl: " + error.Message);
+            HardwareError = error.Message;
+            return false;
+        }
+        _contextReset = *(delegate* unmanaged<void>*)(callback + 8);
+        _contextDestroy = *(delegate* unmanaged<void>*)(callback + 48);
+        *(IntPtr*)(callback + 16) = (IntPtr)(delegate* unmanaged[Cdecl]<nuint>)&CurrentFramebuffer;
+        *(IntPtr*)(callback + 24) = (IntPtr)(delegate* unmanaged[Cdecl]<byte*, IntPtr>)&GetProcAddress;
+        Models.Log.Write($"opengl: {(type == HwContextOpenGlCore ? "core" : "compatibility")} {major}.{minor} for {Name}");
+        return true;
+    }
+
+    /// Core options that replace the core's defaults: Kestrel Lab's per-core choices (CoreOptions), and for tests the
+    /// KESTREL_CORE_OPTIONS environment variable ("key=value;key=value").
+    public static readonly Dictionary<string, string> OptionOverrides = LoadOverrides();
+
+    private static Dictionary<string, string> LoadOverrides()
+    {
+        var options = new Dictionary<string, string>(CoreOptions.Defaults);
+        foreach (var pair in (System.Environment.GetEnvironmentVariable("KESTREL_CORE_OPTIONS") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+            if (pair.IndexOf('=') is var at and > 0) options[pair[..at].Trim()] = pair[(at + 1)..].Trim();
+        return options;
+    }
+
+    /// Why the GPU couldn't be set up, for the player's error message.
+    public string? HardwareError { get; private set; }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static nuint CurrentFramebuffer() => _current?._gl?.Framebuffer0 ?? 0;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static IntPtr GetProcAddress(byte* name)
+    {
+        var text = Marshal.PtrToStringUTF8((IntPtr)name);
+        return text == null ? IntPtr.Zero : GlContext.ProcAddress(text);
     }
 
     private void UpdateAspect(GameGeometry geometry)
@@ -257,6 +327,7 @@ public sealed unsafe class LibretroCore : IDisposable
 
     public void Dispose()
     {
+        if (_gl != null && _contextDestroy != null) { try { _contextDestroy(); } catch { } }
         if (_loaded) _unloadGame();
         if (_initialized) _deinit();
         _loaded = _initialized = false;
@@ -265,6 +336,8 @@ public sealed unsafe class LibretroCore : IDisposable
         _allocations.Clear();
         foreach (var pointer in _variables.Values) Marshal.FreeCoTaskMem(pointer);
         _variables.Clear();
+        _gl?.Dispose();
+        _gl = null;
         if (_gameData != IntPtr.Zero) Marshal.FreeHGlobal(_gameData);
         _gameData = IntPtr.Zero;
         if (_library != IntPtr.Zero) NativeLibrary.Free(_library);
@@ -311,7 +384,7 @@ public sealed unsafe class LibretroCore : IDisposable
                     var description = Read(variable->Value) ?? "";
                     // "Description; first|second|third": the first choice is the default.
                     var choices = description.Contains("; ") ? description[(description.IndexOf("; ", StringComparison.Ordinal) + 2)..] : description;
-                    SetVariable(key, choices.Split('|')[0]);
+                    SetVariable(key, OptionOverrides.TryGetValue(key, out var chosen) ? chosen : choices.Split('|')[0]);
                 }
                 return true;
             case EnvGetVariable:
@@ -336,6 +409,12 @@ public sealed unsafe class LibretroCore : IDisposable
             case EnvSetSystemAvInfo:
                 AvInfo = *(SystemAvInfo*)data;
                 UpdateAspect(AvInfo.Geometry);
+                _gl?.EnsureFramebuffer((int)AvInfo.Geometry.MaxWidth, (int)AvInfo.Geometry.MaxHeight);
+                return true;
+            case EnvSetHwRender:
+                return SetHardwareRender((byte*)data);
+            case EnvGetPreferredHwRender:
+                *(uint*)data = HwContextOpenGl;
                 return true;
             case EnvGetInputBitmasks:
                 return true;
@@ -400,7 +479,25 @@ public sealed unsafe class LibretroCore : IDisposable
     {
         var core = _current;
         if (core == null || data == null || width == 0 || height == 0) return; // null data: the same picture again
+        if (data == HwFrameBufferValid)
+        {
+            core.ReadGpuFrame((int)width, (int)height);
+            return;
+        }
         core.CopyFrame((byte*)data, (int)width, (int)height, (int)pitch);
+    }
+
+    private void ReadGpuFrame(int width, int height)
+    {
+        if (_gl == null) return;
+        lock (FrameLock)
+        {
+            if (Frame.Length != width * height) Frame = new uint[width * height];
+            FrameWidth = width;
+            FrameHeight = height;
+            _gl.ReadFrame(Frame, width, height);
+            FrameSerial++;
+        }
     }
 
     private void CopyFrame(byte* source, int width, int height, int pitch)

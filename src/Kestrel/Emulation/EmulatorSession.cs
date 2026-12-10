@@ -24,6 +24,8 @@ public static class CoreCatalog
         [GameSystem.segaCD] = "clownmdemu_libretro",
         [GameSystem.ps1] = "pcsx_rearmed_libretro",
         [GameSystem.nds] = "melonds_libretro",
+        [GameSystem.n64] = "mupen64plus_next_libretro",
+        [GameSystem.dreamcast] = "flycast_libretro",
     };
 
     public static string? CoreName(GameSystem system) => Cores.GetValueOrDefault(system);

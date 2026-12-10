@@ -20,7 +20,11 @@ case "${1:-}" in
   pcsx_rearmed) repo=libretro/pcsx_rearmed; rev=7b0e8f8fadfbce3d170d195b9d9eecaabfa08c8e ;;
   # Nintendo DS. Software renderer for now (the OpenGL one comes with the hardware-render path); JIT on.
   melonds) repo=libretro/melonDS; rev=4081e8358e66f1ea11879560be6b813dfeaab75a ;;
-  *) echo "Usage: $0 {mesen|mesens|mgba|clownmdemu|pcsx_rearmed|melonds}" >&2; exit 2 ;;
+  # Nintendo 64. GLideN64 through the host's OpenGL; iPhone runs the cached interpreter, a PC the x86-64 recompiler.
+  mupen64plus_next) repo=libretro/mupen64plus-libretro-nx; rev=15bada85906593376e8fd697f1b0b3af3a20f512 ;;
+  # Dreamcast. OpenGL renderer; iPhone builds without recompilers (TARGET_NO_REC), a PC keeps them.
+  flycast) repo=flyinghead/flycast; rev=105342d53fc181493cd372c8f1ebf5c49621ed1a ;;
+  *) echo "Usage: $0 {mesen|mesens|mgba|clownmdemu|pcsx_rearmed|melonds|mupen64plus_next|flycast}" >&2; exit 2 ;;
 esac
 core=$1
 name=${core}_libretro
@@ -39,6 +43,9 @@ git -C "$src" sparse-checkout set --no-cone '/*' '!**/tests/' '!**/test/' '!**/s
 git -C "$src" -c advice.detachedHead=false checkout -q --detach "$rev"
 if [[ $core == clownmdemu ]]; then
   git -C "$src" submodule update -q --init --recursive --depth 1
+fi
+if [[ $core == flycast ]]; then
+  git -C "$src" submodule update -q --init --recursive --depth 1 -- core/deps/libchdr core/deps/asio core/deps/libjuice core/deps/tinygettext
 fi
 
 for patch in "$root"/cores/patches/"$core"-*.patch; do
@@ -80,6 +87,18 @@ case "$core" in
   melonds)
     make -C "$src" -j"$jobs" platform=win HAVE_OPENGL=0 HAVE_THREADS=1
     dll="$src/$name.dll"
+    ;;
+  mupen64plus_next)
+    make -C "$src" -j"$jobs" platform=win WITH_DYNAREC=x86_64 HAVE_PARALLEL_RSP=0 HAVE_PARALLEL_RDP=0 HAVE_THR_AL=1 LLE=0
+    dll="$src/$name.dll"
+    ;;
+  flycast)
+    work="$root/build/cmake-$core"
+    cmake -S "$src" -B "$work" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+      -DCMAKE_SHARED_LINKER_FLAGS="$LDFLAGS" -DLIBRETRO=ON -DUSE_OPENGL=ON -DUSE_GLES=OFF -DUSE_VULKAN=OFF \
+      -DUSE_DX9=OFF -DUSE_DX11=OFF -DUSE_BREAKPAD=OFF -DUSE_HOST_LIBZIP=OFF -DUSE_LUA=OFF -DUSE_OPENMP=OFF -DENABLE_CTEST=OFF
+    cmake --build "$work" --target "$name" -j "$jobs"
+    dll=$(find "$work" -maxdepth 2 -name "$name.dll" | head -1)
     ;;
   *)
     make -C "$src/Libretro" -j"$jobs" platform=win

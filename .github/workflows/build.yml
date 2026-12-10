@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [mesen, mesens, mgba, clownmdemu, pcsx_rearmed, melonds]
+        core: [mesen, mesens, mgba, clownmdemu, pcsx_rearmed, melonds, mupen64plus_next, flycast]
     steps:
       - uses: actions/checkout@v4
 
@@ -41,6 +41,7 @@ jobs:
             mingw-w64-x86_64-binutils
             mingw-w64-x86_64-cmake
             mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-nasm
 
       - name: Build ${{ matrix.core }} from source
         if: steps.cache.outputs.cache-hit != 'true'
