@@ -165,7 +165,8 @@ jobs:
           $env:PATH = "$mingw;$env:PATH"
           $env:GALLIUM_DRIVER = 'llvmpipe'
           $failed = $false
-          foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'), @('mgba_libretro', 'selftest.gb'), @('mgba_libretro', 'selftest.gba'), @('clownmdemu_libretro', 'selftest.md'), @('pcsx_rearmed_libretro', 'selftest.exe'), @('melonds_libretro', 'selftest.nds'), @('mupen64plus_next_libretro', 'selftest.z64'))) {
+          foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'), @('mgba_libretro', 'selftest.gb'), @('mgba_libretro', 'selftest.gba'), @('clownmdemu_libretro', 'selftest.md'), @('pcsx_rearmed_libretro', 'selftest.exe'), @('melonds_libretro', 'selftest.nds'), @('mupen64plus_next_libretro', 'selftest.z64'),
+              @('gearsystem_libretro', 'selftest.sms'), @('mednafen_pce_fast_libretro', 'selftest.pce'), @('stella_libretro', 'selftest.a26'))) {
             $env:KESTREL_SELFTEST_SILENT = if ($pair[1] -eq 'selftest.z64') { '1' } else { '' }
             $report = "selftest-$($pair[0])-$([IO.Path]::GetExtension($pair[1]).TrimStart('.')).txt"
             $p = Start-Process -FilePath (Resolve-Path test-app/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "test-app/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report, "frame-$($pair[1]).bmp" -Wait -PassThru
@@ -176,7 +177,7 @@ jobs:
             $gpu = $pair[1] -eq 'selftest.z64'
             if ($p.ExitCode -ne 0) { if ($gpu) { "::warning::$($pair[1]) failed on software OpenGL" } else { $failed = $true } }
             # Test programs that paint the screen blue must show blue in the middle.
-            elseif ($pair[1] -in 'selftest.nes', 'selftest.md', 'selftest.exe', 'selftest.nds', 'selftest.z64') {
+            elseif ($pair[1] -in 'selftest.nes', 'selftest.md', 'selftest.exe', 'selftest.nds', 'selftest.z64', 'selftest.sms') {
               $line = @(Get-Content $report | Where-Object { $_ -like 'middle pixel: #*' })[0] -replace 'middle pixel: #', ''
               $blue = $line.Length -eq 6 -and [Convert]::ToInt32($line.Substring(4, 2), 16) -gt 180 -and [Convert]::ToInt32($line.Substring(0, 2), 16) -lt 60
               if (-not $blue) { "wrong picture: $($pair[1]) shows #$line, expected blue"; if (-not $gpu) { $failed = $true } }

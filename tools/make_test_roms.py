@@ -272,6 +272,49 @@ def n64() -> bytes:
     return bytes(rom)
 
 
+def sms() -> bytes:
+    """Master System: fills colour RAM with blue ($30), turns the display on and loops. VRAM is zero, so every
+    background pixel is colour 0: the screen is blue."""
+    rom = bytearray(32768)
+    code = bytes([
+        0xF3,                    # DI
+        0x31, 0xF0, 0xDF,        # LD SP,$DFF0
+        0x3E, 0x00, 0xD3, 0xBF,  # LD A,0 ; OUT ($BF),A
+        0x3E, 0xC0, 0xD3, 0xBF,  # LD A,$C0 ; OUT ($BF),A   (colour RAM, address 0)
+        0x06, 0x20,              # LD B,32
+        0x3E, 0x30,              # LD A,$30 (blue)
+        0xD3, 0xBE,              # loop: OUT ($BE),A
+        0x10, 0xFC,              # DJNZ loop
+        0x3E, 0x40, 0xD3, 0xBF,  # LD A,$40 ; OUT ($BF),A
+        0x3E, 0x81, 0xD3, 0xBF,  # LD A,$81 ; OUT ($BF),A   (register 1: display on)
+        0x18, 0xFE,              # JR $
+    ])
+    rom[0:len(code)] = code
+    rom[0x7FF0:0x7FF8] = b"TMR SEGA"
+    rom[0x7FFF] = 0x4C  # export Master System, 32 KB
+    return bytes(rom)
+
+
+def pce() -> bytes:
+    """PC Engine HuCard: 8 KB, bank 0 at $E000 on reset; disables interrupts and loops."""
+    rom = bytearray(8192)
+    rom[0:6] = bytes([0x78, 0xD4, 0xD8, 0x80, 0xFE, 0x00])  # SEI, CSH, CLD, BRA *
+    rom[0x10] = 0x40  # RTI
+    for vector in range(0x1FF6, 0x1FFE, 2):
+        rom[vector:vector + 2] = bytes([0x10, 0xE0])
+    rom[0x1FFE:0x2000] = bytes([0x00, 0xE0])
+    return bytes(rom)
+
+
+def a26() -> bytes:
+    """Atari 2600: 2 KB at $F800; sets the background colour to blue and loops."""
+    rom = bytearray(2048)
+    code = bytes([0x78, 0xD8, 0xA9, 0x84, 0x85, 0x09, 0x4C, 0x02, 0xF8])  # SEI, CLD, loop: LDA #$84, STA COLUBK, JMP loop
+    rom[0:len(code)] = code
+    rom[0x7FC:0x800] = bytes([0x00, 0xF8, 0x00, 0xF8])  # RESET, IRQ
+    return bytes(rom)
+
+
 def main() -> None:
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
@@ -283,7 +326,8 @@ def main() -> None:
         f.write(gb())
     with open(os.path.join(out, "selftest.gba"), "wb") as f:
         f.write(gba())
-    for name, maker in (("selftest.md", genesis), ("selftest.exe", ps1_exe), ("selftest.nds", nds), ("selftest.z64", n64)):
+    for name, maker in (("selftest.md", genesis), ("selftest.exe", ps1_exe), ("selftest.nds", nds), ("selftest.z64", n64),
+                        ("selftest.sms", sms), ("selftest.pce", pce), ("selftest.a26", a26)):
         with open(os.path.join(out, name), "wb") as f:
             f.write(maker())
     # Disc images for the identifier check (`KestrelLab.exe --identify`): each names its console as real discs do.
