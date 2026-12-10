@@ -381,7 +381,7 @@ public sealed unsafe class LibretroCore : IDisposable
         _contextDestroy = *(delegate* unmanaged<void>*)(callback + 48);
         *(IntPtr*)(callback + 16) = (IntPtr)(delegate* unmanaged[Cdecl]<nuint>)&CurrentFramebuffer;
         *(IntPtr*)(callback + 24) = (IntPtr)(delegate* unmanaged[Cdecl]<byte*, IntPtr>)&GetProcAddress;
-        Models.Log.Write($"opengl: {(type == HwContextOpenGlCore ? "core" : "compatibility")} {major}.{minor} for {Name}");
+        Models.Log.Write($"opengl: {(type == HwContextOpenGlCore ? "core" : "compatibility")} {major}.{minor} for {Name}, {(callback[34] != 0 ? "bottom-left" : "top-left")} origin");
         return true;
     }
 
