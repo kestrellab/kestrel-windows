@@ -45,7 +45,8 @@ if [[ $core == clownmdemu ]]; then
   git -C "$src" submodule update -q --init --recursive --depth 1
 fi
 if [[ $core == flycast ]]; then
-  git -C "$src" submodule update -q --init --recursive --depth 1 -- core/deps/libchdr core/deps/asio core/deps/libjuice core/deps/tinygettext
+  git -C "$src" submodule update -q --init --recursive --depth 1 -- core/deps/libchdr core/deps/asio core/deps/libjuice core/deps/tinygettext \
+    core/deps/xbyak core/deps/rcheevos
 fi
 
 for patch in "$root"/cores/patches/"$core"-*.patch; do

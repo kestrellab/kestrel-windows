@@ -74,8 +74,17 @@ public sealed class PlayerWindow : Window
         _app.Pad.GameHasInput = true;
         _app.Pad.Push("player", HandlePaused, capturesMenu: true);
         if (_app.Settings.KeepAwake) KeepAwake.Set(true);
-        Cursor = new Cursor(StandardCursorType.None);
-        PointerMoved += (_, _) => Cursor = _paused ? Cursor.Default : new Cursor(StandardCursorType.None);
+        // Consoles with a touch screen or pointer keep the mouse visible: it is the stylus or the Wii Remote.
+        var usesPointer = _session.Game.System is GameSystem.nds or GameSystem.n3ds or GameSystem.wii or GameSystem.wiiu;
+        Cursor = usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
+        PointerMoved += (_, e) =>
+        {
+            Cursor = _paused || usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
+            UpdatePointer(e.GetPosition(_image), null);
+        };
+        PointerPressed += (_, e) => UpdatePointer(e.GetPosition(_image), e.GetCurrentPoint(this).Properties.IsLeftButtonPressed);
+        PointerReleased += (_, e) => UpdatePointer(e.GetPosition(_image), false);
+        PointerExited += (_, _) => { LibretroCore.PointerX = LibretroCore.PointerY = -0x8000; LibretroCore.PointerDown = false; };
 
         Opened += (_, _) => RequestAnimationFrame(OnFrame);
         Closing += (_, _) => Shutdown();
@@ -118,6 +127,18 @@ public sealed class PlayerWindow : Window
         using var stream = new MemoryStream();
         _bitmap.Save(stream);
         return stream.ToArray();
+    }
+
+    /// The mouse as libretro's pointer: its place on the picture, and the left button.
+    private void UpdatePointer(Point position, bool? down)
+    {
+        var size = _image.Bounds.Size;
+        if (_paused || size.Width <= 0 || size.Height <= 0) return;
+        double x = position.X / size.Width * 2 - 1, y = position.Y / size.Height * 2 - 1;
+        var inside = x is >= -1 and <= 1 && y is >= -1 and <= 1;
+        LibretroCore.PointerX = inside ? (short)Math.Round(x * 0x7FFF) : (short)-0x8000;
+        LibretroCore.PointerY = inside ? (short)Math.Round(y * 0x7FFF) : (short)-0x8000;
+        if (down is bool pressed) LibretroCore.PointerDown = pressed && inside;
     }
 
     // MARK: Keyboard

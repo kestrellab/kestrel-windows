@@ -588,10 +588,26 @@ public sealed unsafe class LibretroCore : IDisposable
                 return id < 16 && (buttons & (1 << (int)id)) != 0 ? (short)1 : (short)0;
             case DeviceAnalog:
                 return index < 2 && id < 2 ? core.Axis((int)port, (int)index, (int)id) : (short)0;
+            case DevicePointer when port == 0 && index == 0:
+                return id switch
+                {
+                    0 => PointerX,
+                    1 => PointerY,
+                    2 => PointerDown ? (short)1 : (short)0,
+                    3 => PointerDown ? (short)1 : (short)0, // touch count
+                    _ => 0,
+                };
             default:
                 return 0;
         }
     }
+
+    private const uint DevicePointer = 6;
+
+    /// The mouse over the picture, as libretro's pointer (a finger on iPhone): -0x7FFF..0x7FFF across the picture,
+    /// -0x8000 off it. Set by the player window.
+    public static volatile short PointerX = -0x8000, PointerY = -0x8000;
+    public static volatile bool PointerDown;
 
     public static string Describe(string dllPath)
     {

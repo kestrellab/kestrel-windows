@@ -243,6 +243,35 @@ def nds() -> bytes:
     return bytes(rom)
 
 
+def n64() -> bytes:
+    """Nintendo 64: the cartridge boot code (run from SP memory) fills a 320x240 16-bit framebuffer with blue and
+    starts the video interface. Expected middle pixel: blue."""
+    import struct
+    t0, t1, t2, t3 = 8, 9, 10, 11
+
+    def lui(rt, imm): return 0x3C000000 | rt << 16 | imm
+    def ori(rt, rs, imm): return 0x34000000 | rs << 21 | rt << 16 | imm
+    def sw(rt, off, base): return 0xAC000000 | base << 21 | rt << 16 | off
+    def addiu(rt, rs, imm): return 0x24000000 | rs << 21 | rt << 16 | (imm & 0xFFFF)
+
+    code = [lui(t0, 0xA010), lui(t1, 0x003F), ori(t1, t1, 0x003F), ori(t2, 0, 0x9600),
+            sw(t1, 0, t0), addiu(t2, t2, -1), 0x14000000 | t2 << 21 | (-3 & 0xFFFF), addiu(t0, t0, 4),
+            lui(t3, 0xA440)]
+    vi = [(0x00, 0x00003202), (0x04, 0x00100000), (0x08, 320), (0x0C, 2), (0x14, 0x03E52239), (0x18, 0x20D),
+          (0x1C, 0x00000C15), (0x20, 0x0C150C15), (0x24, 0x006C02EC), (0x28, 0x002501FF), (0x2C, 0x000E0204),
+          (0x30, 0x200), (0x34, 0x400)]
+    for register, value in vi:
+        code += [lui(t1, value >> 16), ori(t1, t1, value & 0xFFFF), sw(t1, register, t3)]
+    code += [0x1000FFFF, 0]  # b . ; nop
+    rom = bytearray(0x100000)
+    struct.pack_into(">IIII", rom, 0, 0x80371240, 0x0000000F, 0x80000400, 0x00001444)
+    rom[0x20:0x34] = b"KESTREL SELF TEST".ljust(20)
+    rom[0x3B:0x3F] = b"NKLE"
+    for i, word in enumerate(code):
+        struct.pack_into(">I", rom, 0x40 + i * 4, word)
+    return bytes(rom)
+
+
 def main() -> None:
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
@@ -254,7 +283,7 @@ def main() -> None:
         f.write(gb())
     with open(os.path.join(out, "selftest.gba"), "wb") as f:
         f.write(gba())
-    for name, maker in (("selftest.md", genesis), ("selftest.exe", ps1_exe), ("selftest.nds", nds)):
+    for name, maker in (("selftest.md", genesis), ("selftest.exe", ps1_exe), ("selftest.nds", nds), ("selftest.z64", n64)):
         with open(os.path.join(out, name), "wb") as f:
             f.write(maker())
     # Disc images for the identifier check (`KestrelLab.exe --identify`): each names its console as real discs do.

@@ -12,9 +12,9 @@ public static class CoreOptions
         ["reicast_per_content_vmus"] = "All VMUs",
         // PlayStation: the player's own BIOS when present, the built-in HLE BIOS otherwise.
         ["pcsx_rearmed_bios"] = "auto",
-        // DS: as on iPhone, both screens stacked; the mouse is the stylus.
+        // DS: as on iPhone, both screens stacked; the mouse is the stylus (the libretro pointer, as a finger on iPhone).
         ["melonds_console_mode"] = "DS",
-        ["melonds_touch_mode"] = "Mouse",
+        ["melonds_touch_mode"] = "Touch",
         ["melonds_screen_layout"] = "Top/Bottom",
         ["melonds_use_fw_settings"] = "disabled",
         // N64. iPhone: cached interpreter, 320x240. PC: the recompiler and 640x480. The threaded renderer needs a
