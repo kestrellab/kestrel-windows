@@ -119,6 +119,21 @@ public sealed unsafe class LibretroCore : IDisposable
     private delegate* unmanaged<GameInfo*, byte> _loadGame;
     private delegate* unmanaged<nuint> _serializeSize;
     private delegate* unmanaged<void*, nuint, byte> _serialize, _unserialize;
+    private delegate* unmanaged<void> _cheatReset;
+    private delegate* unmanaged<uint, byte, byte*, void> _cheatSet;
+
+    /// Replaces the core's cheats with these codes (retro_cheat_reset, then retro_cheat_set each). On the core's thread.
+    public void SetCheats(IReadOnlyList<string> codes)
+    {
+        if (_cheatReset == null || _cheatSet == null) return;
+        _cheatReset();
+        for (var i = 0; i < codes.Count; i++)
+        {
+            var text = Marshal.StringToCoTaskMemUTF8(codes[i]);
+            try { _cheatSet((uint)i, 1, (byte*)text); }
+            finally { Marshal.FreeCoTaskMem(text); }
+        }
+    }
     private delegate* unmanaged<uint, void*> _getMemoryData;
     private delegate* unmanaged<uint, nuint> _getMemorySize;
 
@@ -187,6 +202,8 @@ public sealed unsafe class LibretroCore : IDisposable
         _loadGame = (delegate* unmanaged<GameInfo*, byte>)Export("retro_load_game");
         _serializeSize = (delegate* unmanaged<nuint>)Export("retro_serialize_size");
         _serialize = (delegate* unmanaged<void*, nuint, byte>)Export("retro_serialize");
+        _cheatReset = (delegate* unmanaged<void>)Export("retro_cheat_reset");
+        _cheatSet = (delegate* unmanaged<uint, byte, byte*, void>)Export("retro_cheat_set");
         _unserialize = (delegate* unmanaged<void*, nuint, byte>)Export("retro_unserialize");
         _getMemoryData = (delegate* unmanaged<uint, void*>)Export("retro_get_memory_data");
         _getMemorySize = (delegate* unmanaged<uint, nuint>)Export("retro_get_memory_size");

@@ -148,6 +148,22 @@ public sealed class PlayerWindow : Window
     }
 
     /// The current picture as a PNG, for a save state's thumbnail.
+    /// The game's picture at its own size, as PNG in Pictures\Kestrel Lab (iOS GameScreenshot saves to Photos).
+    private void SaveScreenshot()
+    {
+        var png = Thumbnail();
+        if (png == null) { ShowToast("A game picture isn't available yet"); return; }
+        try
+        {
+            var folder = AppPaths.Ensure(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Kestrel Lab"));
+            var name = string.Concat(_session.Game.DisplayTitle.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+            var path = Path.Combine(folder, $"{name} {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png");
+            File.WriteAllBytes(path, png);
+            ShowToast("Screenshot saved to Pictures\\Kestrel Lab");
+        }
+        catch (Exception error) { ShowToast("Couldn't save the screenshot"); Log.Write("screenshot: " + error.Message); }
+    }
+
     private byte[]? Thumbnail()
     {
         if (_bitmap == null) return null;
@@ -189,6 +205,7 @@ public sealed class PlayerWindow : Window
             return;
         }
         if (e.Key == Key.Escape) { Pause(); return; }
+        if (e.Key == Key.F12 && KeyboardButton(e.Key) == null) { SaveScreenshot(); return; }
         if (KeyboardButton(e.Key) is int id) { _app.Pad.SetKeyboardButton(id, true); return; }
         // Keys the player hasn't given to a button: Tab fast-forwards, Backspace rewinds, while held.
         if (e.Key == Key.Tab) _session.FastForwardHeld = true;
@@ -353,8 +370,8 @@ public sealed class PlayerWindow : Window
             }) : null;
             var settingsRow = ActionRow(PauseItem.settings, "Game settings", Icons.Sliders).With(b => { b.Background = KTheme.Tint(0.045); b.Tag = "plain"; });
             var hint = KTheme.Body(_session.CanRewind
-                ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind."
-                : "Hold Tab to fast-forward.", 11.5, opacity: 0.5);
+                ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind. F12 saves a screenshot."
+                : "Hold Tab to fast-forward. F12 saves a screenshot.", 11.5, opacity: 0.5);
             hint.TextWrapping = TextWrapping.Wrap;
             actions = UI.VStack(6, resume, heading, top, saves, time, discRow, settingsRow, hint);
         }

@@ -11,7 +11,7 @@ $out = "$root/build/cores/$Core"
 New-Item -ItemType Directory -Force $out | Out-Null
 
 # Static C++ runtime: the DLL needs nothing beyond Windows itself.
-$cxxflags = $null
+$cxxflags = $null; $cflags = $null
 $common = @('-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
   '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded', '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW', '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl')
 switch ($Core) {
@@ -24,6 +24,8 @@ switch ($Core) {
     # submodule, which is source plus its build scripts; it is off until it can be built here from that source.
     $options = @('-DLIBRETRO=ON', '-DUSE_FFMPEG=OFF', '-DUSE_DISCORD=OFF', '-DUSE_MINIUPNPC=OFF', '-DUSE_SYSTEM_LIBPNG=OFF',
       '-DUSE_CCACHE=OFF', '-DHEADLESS=OFF', '-DUNITTEST=OFF')
+    # draw_text_uwp.cpp is built on every Windows build and uses Microsoft::WRL without including it.
+    $cxxflags = '/FIwrl/client.h'
     $target = 'ppsspp_libretro'; $patches = @('ppsspp-0002-*'); $license = 'LICENSE.TXT'
   }
   'dolphin' {
@@ -42,6 +44,8 @@ switch ($Core) {
     $options = @('-DLIBRETRO=ON', '-DENABLE_VULKAN=ON', '-DUSE_MGBA=ON', '-DENABLE_QT=OFF', '-DENABLE_NOGUI=OFF',
       '-DENABLE_TESTS=OFF', '-DUSE_DISCORD_PRESENCE=OFF', '-DENABLE_AUTOUPDATE=OFF', '-DENCODE_FRAMEDUMPS=OFF',
       '-DENABLE_ANALYTICS=OFF', '-DUSE_UPNP=OFF')
+    # [[clang::musttail]] is unknown to MSVC (warning C5030), and Dolphin builds with warnings as errors.
+    $cxxflags = '/wd5030'
     $target = 'dolphin_libretro'
     $patches = @('dolphin-0003-*', 'dolphin-0004-*', 'dolphin-0005-*', 'dolphin-0006-*', 'dolphin-0007-*', 'dolphin-0008-*')
     $license = 'COPYING'
@@ -52,7 +56,7 @@ switch ($Core) {
     $options = @('-DBUILD_PLAY=OFF', '-DBUILD_TESTS=OFF', '-DBUILD_LIBRETRO_CORE=ON', '-DENABLE_AMAZON_S3=OFF')
     $target = 'play_libretro'; $patches = @(); $license = 'License.txt'
     # Its Framework tests a Windows SDK macro that current SDKs no longer define.
-    $cxxflags = "/FI$root/cores/msvc/play-compat.h"
+    $cxxflags = "/FI$root/cores/msvc/play-compat.h"; $cflags = $cxxflags
   }
   'azahar' {
     $repo = 'azahar-emu/azahar'; $rev = '6f293a24daa292bd02b4ffee1a2adb5435e1ae00'; $modules = @('*')
@@ -63,7 +67,7 @@ switch ($Core) {
       '-DENABLE_SOFTWARE_RENDERER=ON', '-DENABLE_CUBEB=OFF', '-DENABLE_OPENAL=OFF', '-DENABLE_LTO=OFF',
       '-DCITRA_WARNINGS_AS_ERRORS=OFF', '-DCITRA_USE_PRECOMPILED_HEADERS=OFF')
     # A header that uses std::string without including it; newer MSVC headers no longer bring it in.
-    $cxxflags = '/FIstring'
+    $cxxflags = "/FI$root/cores/msvc/std-compat.h"
     $target = 'azahar_libretro'; $patches = @('azahar-0003-*', 'azahar-0006-*'); $license = 'license.txt'
   }
   default { throw "Unknown core $Core (ppsspp, dolphin, play, azahar)" }
@@ -92,7 +96,8 @@ foreach ($pattern in $patches) {
 }
 
 # Extra flags go through the environment, so CMake keeps its own defaults (/EHsc /GR...).
-if ($cxxflags) { $env:CXXFLAGS = $cxxflags; $env:CFLAGS = ($cxxflags -replace '/FIstring', '') }
+if ($cxxflags) { $env:CXXFLAGS = $cxxflags }
+if ($cflags) { $env:CFLAGS = $cflags }
 cmake -S $src -B $work @common @options
 if ($LASTEXITCODE -ne 0) { throw 'configure' }
 cmake --build $work --target $target --parallel
