@@ -132,6 +132,7 @@ public sealed class EmulatorSession : IDisposable
         Thread? thread = null;
         thread = new Thread(() =>
         {
+            TimerResolution.Acquire();
             try
             {
                 CoreAssets.Install(dll, AppPaths.SystemFiles);
@@ -152,6 +153,7 @@ public sealed class EmulatorSession : IDisposable
                 Log.Write($"start {game.Path}: {error}");
                 try { session?.Core.Dispose(); } catch (Exception) { }
                 ready.SetException(error);
+                TimerResolution.Release();
                 return;
             }
             // A fault in the game's thread ends the game, not the app.
@@ -163,7 +165,7 @@ public sealed class EmulatorSession : IDisposable
                 session.Fault = error.Message;
                 session.Crashed?.Invoke(error.Message);
             }
-            finally { session!.Finish(); }
+            finally { session!.Finish(); TimerResolution.Release(); }
         }) { IsBackground = true, Name = "Kestrel emulation", Priority = ThreadPriority.AboveNormal };
         thread.Start();
         return ready.Task;
