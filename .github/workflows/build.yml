@@ -129,7 +129,18 @@ jobs:
             exit 1
           }
           "Running after 12 s: $($p.MainWindowTitle)"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $shot.Save("$PWD/home-screen.png")
           Stop-Process -Id $p.Id
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshot
+          path: home-screen.png
+          retention-days: 7
 
       # The artifact download is itself the zip: KestrelLab-win-x64.zip, with KestrelLab.exe at its top.
       - uses: actions/upload-artifact@v4
