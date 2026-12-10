@@ -244,7 +244,7 @@ public sealed class SettingsView : IPage
         var picked = await _app.Window.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
         {
             Title = $"Add the {file.System.Name()} {file.Title}",
-            AllowMultiple = file.Id is "dsBIOS" or "dcBIOS",
+            AllowMultiple = file.Id is "dsBIOS" or "dcBIOS" or "ps2BIOS" or "n3dsSeeds",
         });
         var paths = picked.Select(p => p.TryGetLocalPath()).OfType<string>().ToList();
         if (paths.Count == 0) return;

@@ -24,13 +24,17 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     public static readonly SystemFile Ps2Bios = new("ps2BIOS", GameSystem.ps2, "BIOS",
         "Recommended: with a BIOS dumped from your own PS2 (a 4 MB .bin file), PS2 games run on PCSX2, which plays more of them and faster. Without one they run on Play!.");
 
-    public static readonly SystemFile[] All = { Ps2Bios, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios };
+    public static readonly SystemFile N3dsKeys = new("n3dsKeys", GameSystem.n3ds, "Keys (aes_keys.txt)",
+        "Only for encrypted games. Kestrel Lab makes a decrypted copy of each once, in its data folder, with these keys dumped from your own 3DS. Decrypted games run without it.");
+    public static readonly SystemFile N3dsSeeds = new("n3dsSeeds", GameSystem.n3ds, "Seeds (seeddb.bin or .dat)",
+        "Only for encrypted games that use a seed (some downloaded games): a seeddb.bin, or a game's own seed file named after its title ID (00040000001BEF00.dat). Seeds you add are kept together.");
+
+    public static readonly SystemFile[] All = { Ps2Bios, N3dsKeys, N3dsSeeds, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios };
 
     /// Consoles that need nothing, with the sentence that says so (shown so nobody goes looking for files).
     public static readonly (GameSystem system, string note)[] NothingNeeded =
     {
         (GameSystem.gamecube, "No files needed for GameCube or Wii games."),
-        (GameSystem.n3ds, "No files needed for decrypted games (.3ds, .cci, .cxi, .3dsx). Encrypted games can't be played on PC yet."),
         (GameSystem.psp, "No files needed: the PSP's system files come with Kestrel Lab."),
         (GameSystem.segaCD, "No BIOS needed: the Mega CD core starts games without one."),
         (GameSystem.masterSystem, "No files needed for Master System, Game Gear or SG-1000 games."),
@@ -68,6 +72,8 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 : Enumerable.Empty<string>();
             return (Id switch
             {
+                "n3dsKeys" => File.Exists(Emulation.N3dsDecryption.KeysFile) ? new[] { "aes_keys.txt" } : Enumerable.Empty<string>(),
+                "n3dsSeeds" => File.Exists(Emulation.N3dsDecryption.SeedsFile) ? new[] { SeedCount() } : Enumerable.Empty<string>(),
                 "ps2BIOS" => In(Ps2Folder, n => n.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)),
                 "dsBIOS" => In(Root, n => n is "bios7.bin" or "bios9.bin" or "firmware.bin"),
                 "ps1BIOS" => In(Root, n => Ps1Names.Contains(n.ToLowerInvariant())),
@@ -90,6 +96,21 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         var lower = name.ToLowerInvariant();
         switch (Id)
         {
+            case "n3dsKeys":
+            {
+                if (size > 1 << 20) throw new InvalidDataException($"{name} isn't an aes_keys.txt.");
+                var text = File.ReadAllText(path);
+                var missing = Emulation.N3dsDecryption.MissingKeys(text);
+                Directory.CreateDirectory(Path.GetDirectoryName(Emulation.N3dsDecryption.KeysFile)!);
+                AtomicFile.Write(Emulation.N3dsDecryption.KeysFile, System.Text.Encoding.UTF8.GetBytes(text));
+                if (missing.Length > 0) Log.Write("aes_keys.txt lacks " + string.Join(", ", missing));
+                return "aes_keys.txt";
+            }
+            case "n3dsSeeds":
+            {
+                var added = Emulation.N3dsDecryption.AddSeeds(path);
+                return added == 1 ? "1 seed" : $"{added} seeds";
+            }
             case "ps2BIOS":
                 if (size != 4 * 1024 * 1024) throw new InvalidDataException($"{name} isn't a PS2 BIOS. A PS2 BIOS dump is exactly 4 MB.");
                 return Copy(path, Ps2Folder, lower.EndsWith(".bin") ? name : name + ".bin");
@@ -139,6 +160,8 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
 
     public void Remove()
     {
+        if (Id == "n3dsKeys") { try { File.Delete(Emulation.N3dsDecryption.KeysFile); } catch (IOException) { } return; }
+        if (Id == "n3dsSeeds") { try { File.Delete(Emulation.N3dsDecryption.SeedsFile); } catch (IOException) { } return; }
         var folder = Id switch { "dcBIOS" => DreamcastFolder, "ps2BIOS" => Ps2Folder, _ => Root };
         foreach (var name in Installed)
             try { File.Delete(Path.Combine(folder, name)); File.Delete(Path.Combine(folder, name + ".standin")); } catch (IOException) { }
@@ -151,6 +174,19 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     /// A Saturn BIOS dump's usual names ("sega_101", "mpr-17933", "Sega Saturn BIOS v1.01 (JAP)").
     public static bool IsSaturnName(string lower) => lower.StartsWith("sega_10", StringComparison.Ordinal) || lower.StartsWith("mpr-1793", StringComparison.Ordinal)
         || lower.Contains("saturn") && lower.Contains("bios");
+
+    /// "12 seeds", from seeddb.bin's count.
+    private static string SeedCount()
+    {
+        try
+        {
+            using var file = File.OpenRead(Emulation.N3dsDecryption.SeedsFile);
+            var head = new byte[4];
+            var count = file.Read(head, 0, 4) == 4 ? BitConverter.ToInt32(head, 0) : 0;
+            return count == 1 ? "1 seed" : $"{count} seeds";
+        }
+        catch (IOException) { return "seeddb.bin"; }
+    }
 
     private static string Copy(string source, string folder, string name)
     {
@@ -172,6 +208,8 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             var lower = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
             var size = new FileInfo(path).Length;
             if (ext == ".img" && lower == "lynxboot") return size == 512 ? LynxBios : null;
+            if (ext == ".txt" && lower == "aes_keys" && size < 1 << 20) return N3dsKeys;
+            if (lower == "seeddb" && ext == ".bin" || Emulation.N3dsDecryption.SingleSeedTitleId(path) != null) return N3dsSeeds;
             if (ext == ".pce" && IsPceCardName(lower)) return size is 256 * 1024 or 256 * 1024 + 512 ? PceSystemCard : null;
             if (ext is ".bin" && size == 512 * 1024 && IsSaturnName(lower)) return SaturnBios;
             if (ext is not (".bin" or ".rom" or ".bios")) return null;

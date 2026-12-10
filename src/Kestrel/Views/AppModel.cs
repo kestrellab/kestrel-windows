@@ -89,7 +89,7 @@ public sealed class AppModel
     {
         var games = new FilePickerFileType("Games, BIOS and manuals")
         {
-            Patterns = RomIdentifier.KnownExtensions.Concat(Manuals.Extensions).Concat(new[] { "bin", "rom", "bios" }).Distinct().Select(ext => "*." + ext).ToList(),
+            Patterns = RomIdentifier.KnownExtensions.Concat(Manuals.Extensions).Concat(new[] { "bin", "rom", "bios", "txt", "dat" }).Distinct().Select(ext => "*." + ext).ToList(),
         };
         var files = await Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
@@ -316,6 +316,19 @@ public sealed class AppModel
             return;
         }
         Window.CloseSheet();
+        // An encrypted 3DS game is decrypted once, into the data folder, before it starts (as on iPhone).
+        if (game.System == GameSystem.n3ds && N3dsDecryption.Available)
+        {
+            string source;
+            try { source = Archives.Playable(game); }
+            catch (Exception error) { Window.ShowToast(error.Message); return; }
+            if (N3dsDecryption.NeedsDecryption(game, source))
+            {
+                var card = new N3dsDecryptionView(this, game, source);
+                Window.ShowSheet(card);
+                if (!await card.Finished) return;
+            }
+        }
         EmulatorSession session;
         try { session = await EmulatorSession.StartAsync(game, Pad, Controls.PadTable(game.System)); }
         catch (Exception error)

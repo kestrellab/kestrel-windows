@@ -55,6 +55,29 @@ jobs:
           path: build/cores/${{ matrix.core }}/
           if-no-files-found: error
 
+  # The iPhone app's 3DS decryption library (its own C code), built with MinGW and tested with made-up keys.
+  n3ds-crypto:
+    name: n3ds_crypto (3DS decryption)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            git
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+      - name: Build and test
+        shell: msys2 {0}
+        run: bash native/n3ds-crypto/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-n3ds_crypto
+          path: build/cores/n3ds_crypto/
+          if-no-files-found: error
+
   # The large C++ cores, built with Microsoft's compiler as their own Windows builds are.
   cores-msvc:
     name: core ${{ matrix.core }} (MSVC)
@@ -112,7 +135,7 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, cores-msvc, app]
+    needs: [cores, cores-msvc, n3ds-crypto, app]
     # A large core that doesn't build yet doesn't hold back the rest.
     if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest

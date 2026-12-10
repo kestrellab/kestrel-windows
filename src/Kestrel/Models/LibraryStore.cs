@@ -428,6 +428,8 @@ public sealed class LibraryStore
     public void Remove(Game game)
     {
         Games.Remove(game);
+        // A 3DS game's decrypted copy goes with it (it can be large).
+        if (game.System == GameSystem.n3ds) Emulation.N3dsDecryption.Forget(game);
         NotifyChanged();
     }
 }

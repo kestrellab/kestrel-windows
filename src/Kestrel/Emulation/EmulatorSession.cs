@@ -159,7 +159,7 @@ public sealed class EmulatorSession : IDisposable
                 core.Buttons = session.ButtonsFor;
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = pad.Axis;
-                core.Start(Archives.Playable(game));
+                core.Start(game.System == GameSystem.n3ds && N3dsDecryption.Ready(game) is string decrypted ? decrypted : Archives.Playable(game));
                 if (GameCheats.Supports(game.System)) core.InstallCheats(game.System, GameCheats.For(game.Id));
                 session.LoadBattery();
                 if (pad.AudioAvailable) session._audioDevice = Sdl.OpenOutput(OutputRate, 1024);
