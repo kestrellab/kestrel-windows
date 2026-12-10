@@ -173,14 +173,15 @@ public sealed unsafe class LibretroCore : IDisposable
 
         Trace?.Invoke("set_environment");
         _setEnvironment((IntPtr)(delegate* unmanaged[Cdecl]<uint, void*, byte>)&Environment);
+        Trace?.Invoke("init");
+        _init();
+        _initialized = true;
+        // After retro_init, as RetroArch does: Mesen and Mesen-S keep these callbacks in objects retro_init creates.
         _setVideoRefresh((IntPtr)(delegate* unmanaged[Cdecl]<void*, uint, uint, nuint, void>)&VideoRefresh);
         _setAudioSample((IntPtr)(delegate* unmanaged[Cdecl]<short, short, void>)&AudioSample);
         _setAudioSampleBatch((IntPtr)(delegate* unmanaged[Cdecl]<short*, nuint, nuint>)&AudioSampleBatch);
         _setInputPoll((IntPtr)(delegate* unmanaged[Cdecl]<void>)&InputPoll);
         _setInputState((IntPtr)(delegate* unmanaged[Cdecl]<uint, uint, uint, uint, short>)&InputState);
-        Trace?.Invoke("init");
-        _init();
-        _initialized = true;
 
         var game = new GameInfo { Path = _gamePath = Utf8(gamePath) };
         if (!NeedsFullPath)
