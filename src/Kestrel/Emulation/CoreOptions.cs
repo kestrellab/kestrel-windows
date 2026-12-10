@@ -42,6 +42,9 @@ public static class CoreOptions
         ["dolphin_main_cpu_thread"] = "enabled",
         ["dolphin_ir_mode"] = "2",
         ["dolphin_ir_pitch"] = "35",
+        // Shows each frame as soon as it's drawn. "Are You Smarter Than a 5th Grader" ran at 50 fps without it and 60
+        // with it (Ryzen 5600X, RTX 3060); Dolphin's GameSettings turn it off for the games it breaks.
+        ["dolphin_immediate_xfb"] = "enabled",
         // PlayStation 2 (Play!): 2x on a PC.
         ["play_res_multi"] = "2x",
         ["play_presentation_mode"] = "Fit Screen",
