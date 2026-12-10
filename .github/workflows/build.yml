@@ -144,17 +144,30 @@ jobs:
           if ($loose) { "Unexpected files beside KestrelLab.exe:"; $loose.Name; exit 1 }
           Get-ChildItem out/KestrelLab -Recurse | Select-Object -ExpandProperty FullName
 
+      # The runner has no GPU. Mesa's software OpenGL (llvmpipe, from MSYS2) stands in for the test only: it goes
+      # beside a copy of the app, never into the package.
+      - name: Software OpenGL for the GPU cores' tests
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-mesa
+
       - name: Self-test the cores through the libretro host
         shell: pwsh
         run: |
           python tools/make_test_roms.py test-roms
+          # A test copy of the app with Mesa's opengl32.dll beside it (found before the system one).
+          Copy-Item -Recurse out/KestrelLab test-app
+          $mingw = (Resolve-Path "$env:RUNNER_TEMP/msys64/mingw64/bin").Path
+          Copy-Item "$mingw/opengl32.dll" test-app/
+          $env:PATH = "$mingw;$env:PATH"
+          $env:GALLIUM_DRIVER = 'llvmpipe'
           $failed = $false
           foreach ($pair in @(@('mesen_libretro', 'selftest.nes'), @('mesens_libretro', 'selftest.sfc'), @('mgba_libretro', 'selftest.gb'), @('mgba_libretro', 'selftest.gba'), @('clownmdemu_libretro', 'selftest.md'), @('pcsx_rearmed_libretro', 'selftest.exe'), @('melonds_libretro', 'selftest.nds'), @('mupen64plus_next_libretro', 'selftest.z64'))) {
-            # No GPU on the runner: the N64 test draws with the core's software renderer (angrylion).
-            $env:KESTREL_CORE_OPTIONS = if ($pair[1] -eq 'selftest.z64') { 'mupen64plus-rdp-plugin=angrylion' } else { '' }
             $env:KESTREL_SELFTEST_SILENT = if ($pair[1] -eq 'selftest.z64') { '1' } else { '' }
             $report = "selftest-$($pair[0])-$([IO.Path]::GetExtension($pair[1]).TrimStart('.')).txt"
-            $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "out/KestrelLab/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report, "frame-$($pair[1]).bmp" -Wait -PassThru
+            $p = Start-Process -FilePath (Resolve-Path test-app/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "test-app/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report, "frame-$($pair[1]).bmp" -Wait -PassThru
             "== $($pair[0]) with $($pair[1]): exit code $($p.ExitCode)"
             if (Test-Path $report) { Get-Content $report }
             if ($p.ExitCode -ne 0) { $failed = $true }
