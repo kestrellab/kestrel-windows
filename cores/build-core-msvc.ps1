@@ -24,9 +24,9 @@ switch ($Core) {
     # submodule, which is source plus its build scripts; it is off until it can be built here from that source.
     $options = @('-DLIBRETRO=ON', '-DUSE_FFMPEG=OFF', '-DUSE_DISCORD=OFF', '-DUSE_MINIUPNPC=OFF', '-DUSE_SYSTEM_LIBPNG=OFF',
       '-DUSE_CCACHE=OFF', '-DHEADLESS=OFF', '-DUNITTEST=OFF')
-    # draw_text_uwp.cpp is built on every Windows build and uses Microsoft::WRL without including it.
-    # windows.h (through WRL) would define min and max as macros, which glslang's std::max can't take.
-    $cxxflags = '/DNOMINMAX /FIwrl/client.h'
+    # draw_text_uwp.cpp is built on every Windows build and uses Microsoft::WRL without including it. WRL is
+    # force-included into that file only: windows.h's macros break glslang's grammar when included everywhere.
+    $options += "-DCMAKE_PROJECT_INCLUDE=$root/cores/msvc/ppsspp-wrl.cmake"
     $target = 'ppsspp_libretro'; $patches = @('ppsspp-0002-*'); $license = 'LICENSE.TXT'
   }
   'dolphin' {
