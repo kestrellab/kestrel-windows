@@ -194,7 +194,7 @@ jobs:
             $shot = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
             [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
             $shot.Save("$PWD/page-$($page -replace '[^A-Za-z]', '-').png")
-            if ($p.HasExited) { "$page: the app quit"; exit 1 }
+            if ($p.HasExited) { "${page}: the app quit"; exit 1 }
             Stop-Process -Id $p.Id
             Start-Sleep -Seconds 1
           }
