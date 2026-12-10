@@ -792,8 +792,13 @@ public sealed class PlayerWindow : Window
             .OrderBy(a => Math.Abs(Place(a).column - column)).Cast<PauseItem?>().FirstOrDefault();
         switch (command)
         {
-            case PadCommand.up: if (Find(r - 1, c) is PauseItem up) _selected = up; break;
-            case PadCommand.down: if (Find(r + 1, c) is PauseItem down) _selected = down; break;
+            // Rows that aren't shown (no second disc) are passed over.
+            case PadCommand.up:
+                for (var row = r - 1; row >= 0; row--) if (Find(row, c) is PauseItem up) { _selected = up; break; }
+                break;
+            case PadCommand.down:
+                for (var row = r + 1; row <= 6; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
+                break;
             case PadCommand.left: if (Find(r, c - 1) is PauseItem left && Place(left).column < c) _selected = left; break;
             case PadCommand.right: if (Find(r, c + 1) is PauseItem right && Place(right).column > c) _selected = right; break;
             case PadCommand.confirm: Run(_selected); return;
