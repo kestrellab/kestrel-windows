@@ -62,6 +62,21 @@ Host work this needs:
 - Still to do: `SET_CORE_OPTIONS_V2` (so a core's own option list can be shown), rumble, cheats for GameCube/Wii,
   PSP, 3DS and Dreamcast (their own formats on iPhone), LZFSE states, memory maps (for achievements).
 
+## Requested by the owner (PC only)
+
+- **Real Wii Remotes** (2026-12-10). Pair a Wii Remote with Windows Bluetooth and play Wii games with it, pointer,
+  motion and extensions included. Dolphin's libretro core has its own real-Wii-Remote path (hidapi, built in);
+  to do: build it on, add a "Wii Remote" source per player (Settings > Controls > Wii), let the core scan for
+  remotes, and a pairing guide (the Windows Bluetooth steps, the Sensor Bar or a USB/battery one). Needs the
+  owner's remotes to test.
+- **Xbox 360 and PlayStation 3** (2026-12-10). No libretro cores exist; the emulators are Xenia (Xbox 360,
+  BSD-3-Clause, Windows) and RPCS3 (PS3, GPL-2.0). Plan: an "external emulator" kind of core: Kestrel Lab lists and
+  identifies the games (Xbox 360 .iso/.xex/STFS/GoD, PS3 folders/.iso/.pkg), keeps their box art and play time,
+  and starts the emulator full screen on the game, built from source in CI at a pinned revision like the other
+  cores. Its own menus, saves and controller settings are used instead of the pause card (no save states,
+  rewind or cheats from Kestrel Lab). PS3 needs the player's own firmware (PS3UPDAT.PUP, installed through
+  RPCS3); Xbox 360 needs none. Both need a strong GPU (Vulkan or Direct3D 12).
+
 ## Milestone 3: two-way Cloud Sync
 
 - Port SyncEngine.swift: publish this PC's `device-<UUID>.json`, upload blobs (with 32 MB parts), merge revisions by
