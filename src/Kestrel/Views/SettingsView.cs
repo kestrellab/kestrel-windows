@@ -263,6 +263,15 @@ public sealed class SettingsView : IPage
             settings.PerformanceProfile = profiles[profile.SelectedIndex].Item1;
             settings.Save();
         };
+        var aheads = new[] { (0, "Off"), (1, "1 frame"), (2, "2 frames") };
+        var runAhead = new ComboBox { ItemsSource = aheads.Select(a => a.Item2).ToArray(), MinWidth = 160,
+            SelectedIndex = Math.Clamp(settings.RunAheadFrames, 0, 2) };
+        runAhead.SelectionChanged += (_, _) =>
+        {
+            if (runAhead.SelectedIndex < 0) return;
+            settings.RunAheadFrames = aheads[runAhead.SelectedIndex].Item1;
+            settings.Save();
+        };
         var latencies = new[] { (60, "Automatic"), (40, "Low (40 ms)"), (90, "High (90 ms)"), (130, "Very high (130 ms)") };
         var latency = new ComboBox { ItemsSource = latencies.Select(l => l.Item2).ToArray(), MinWidth = 160,
             SelectedIndex = Math.Max(0, Array.FindIndex(latencies, l => l.Item1 == settings.SoundLatencyMs)) };
@@ -274,9 +283,10 @@ public sealed class SettingsView : IPage
         };
         clock.IsCheckedChanged += (_, _) => { settings.ShowClock = clock.IsChecked == true; settings.Save(); };
         if (Shows("Playing")) form.Children.Add(Section("Playing",
-            "Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings. Performance profile: for 3D consoles with a resolution choice (N64, Dreamcast, GameCube, Wii, PS2, PSP, 3DS), Quality renders one step sharper and Performance at the console's own resolution; a game's own Resolution in Game settings wins. Sound delay: raise it if sound crackles; lower it for sound that follows the buttons sooner (from the next game started).",
+            "Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings. Performance profile: for 3D consoles with a resolution choice (N64, Dreamcast, GameCube, Wii, PS2, PSP, 3DS), Quality renders one step sharper and Performance at the console's own resolution; a game's own Resolution in Game settings wins. Run-ahead shows the game a frame or two ahead, so a button press shows sooner (2D consoles, PlayStation and DS; it steps down by itself if a game is too heavy for it). Sound delay: raise it if sound crackles; lower it for sound that follows the buttons sooner (from the next game started).",
             Row("Game language", language, () => language.SelectedIndex = (language.SelectedIndex + 1) % (languages.Length + 1)),
             Row("Performance profile", profile, () => profile.SelectedIndex = (profile.SelectedIndex + 1) % profiles.Length),
+            Row("Run-ahead", runAhead, () => runAhead.SelectedIndex = (runAhead.SelectedIndex + 1) % aheads.Length),
             Row("Sound delay", latency, () => latency.SelectedIndex = (latency.SelectedIndex + 1) % latencies.Length),
             Row("Show the frame rate while playing", fps, () => fps.IsChecked = !(fps.IsChecked == true)),
             Row("Show the time while playing", clock, () => clock.IsChecked = !(clock.IsChecked == true)),

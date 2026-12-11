@@ -158,6 +158,8 @@ public sealed class AppSettings
     public int SoundLatencyMs { get; set; } = 60;
     /// Settings › Playing › Performance profile (the iPhone's performanceProfile): "quality", "balanced" or "performance".
     public string PerformanceProfile { get; set; } = "balanced";
+    /// Settings › Playing › Run-ahead (the iPhone's runAhead.frames): 0 off, 1 or 2 frames, for the consoles that can.
+    public int RunAheadFrames { get; set; }
     /// The menu music track (the iPhone's menuMusic.track): glass, deep, warm, arcade, lofi, ambient or synthwave.
     public string MenuTrack { get; set; } = "glass";
     public bool KeepAwake { get; set; } = true;

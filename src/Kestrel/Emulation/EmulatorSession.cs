@@ -215,6 +215,76 @@ public sealed class EmulatorSession : IDisposable
     /// RetroAchievements checks this game (someone is signed in and its console has achievements): set once at the start,
     /// so the loop costs nothing more when it doesn't.
     private bool _achievements;
+    private string _coreName = "";
+
+    // MARK: Run-ahead (the iPhone's RunAhead)
+
+    /// Consoles light enough to run up to three frames in the time of one, with small, quick save states (the iPhone's
+    /// GameSystem.supportsRunAhead), on the cores whose states load back to exactly the same machine.
+    private static readonly HashSet<string> RunAheadCores = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "mesen_libretro", "mesens_libretro", "clownmdemu_libretro", "mgba_libretro", "pcsx_rearmed_libretro", "melonds_libretro",
+        "gearsystem_libretro", "mednafen_pce_fast_libretro", "stella_libretro", "handy_libretro", "mednafen_ngp_libretro",
+        "mednafen_wswan_libretro", "mednafen_vb_libretro", "prosystem_libretro", "a5200_libretro", "pokemini_libretro", "bluemsx_libretro",
+    };
+
+    public static bool RunAheadConsole(GameSystem system) => system is GameSystem.nes or GameSystem.snes or GameSystem.genesis
+        or GameSystem.gb or GameSystem.gbc or GameSystem.gba or GameSystem.ps1 or GameSystem.nds or GameSystem.sg1000
+        or GameSystem.masterSystem or GameSystem.gameGear or GameSystem.pcEngine or GameSystem.atari2600 or GameSystem.lynx
+        or GameSystem.ngp or GameSystem.wonderSwan or GameSystem.virtualBoy or GameSystem.atari7800 or GameSystem.atari5200
+        or GameSystem.pokemonMini or GameSystem.msx;
+
+    /// This game can run ahead: its console and core, drawn in software.
+    public bool SupportsRunAhead => RunAheadConsole(Game.System) && RunAheadCores.Contains(_coreName) && !Core.UsesGpu;
+
+    /// Frames the player chose (0 off); Game settings changes it while the game runs.
+    public int RunAheadChoice
+    {
+        get => _runAheadChoice;
+        set { _runAheadChoice = Math.Clamp(value, 0, 2); _runAheadNow = SupportsRunAhead ? _runAheadChoice : 0; _runAheadSlow = 0; }
+    }
+    private volatile int _runAheadChoice, _runAheadNow;
+    private int _runAheadSlow;
+    private volatile string? _runAheadNotice;
+
+    /// A message once run-ahead stepped down or stopped (the player shows it once).
+    public string? TakeRunAheadNotice() => Interlocked.Exchange(ref _runAheadNotice, null);
+
+    /// One frame. With run-ahead: the real frame runs with its sound but no picture, its state is kept, the next frames
+    /// run silently with only the last one's picture shown, and the kept state comes back, so what's on screen is that
+    /// many frames ahead of the game and a button press shows sooner. Too slow for this PC (most frames over 85% of the
+    /// frame time for a second and a half): one frame fewer, then off, with a notice.
+    private void RunFrame(bool alone)
+    {
+        var ahead = alone ? _runAheadNow : 0;
+        if (ahead <= 0) { Core.Run(); return; }
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        Core.SkipVideo = true;
+        try
+        {
+            Core.Run();
+            var state = Core.Serialize();
+            if (state == null) { _runAheadNow = 0; _runAheadNotice = "Run-ahead is off: this game has no save state to run from"; return; }
+            Core.SkipAudio = true;
+            for (var i = 0; i < ahead; i++)
+            {
+                Core.SkipVideo = i < ahead - 1;
+                Core.Run();
+            }
+            Core.SkipVideo = Core.SkipAudio = false;
+            if (!Core.Unserialize(state)) { _runAheadNow = 0; _runAheadNotice = "Run-ahead is off: this game's save states don't load back"; }
+        }
+        finally { Core.SkipVideo = Core.SkipAudio = false; }
+        var fps = Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
+        var spent = (System.Diagnostics.Stopwatch.GetTimestamp() - started) / (double)System.Diagnostics.Stopwatch.Frequency;
+        _runAheadSlow = Math.Max(0, _runAheadSlow + (spent > 0.85 / fps ? 1 : -1));
+        if (_runAheadSlow > fps * 1.5)
+        {
+            _runAheadSlow = 0;
+            _runAheadNow = ahead - 1;
+            _runAheadNotice = _runAheadNow > 0 ? "Run-ahead stepped down to 1 frame: 2 was too slow on this PC" : "Run-ahead is off: it was too slow for this game on this PC";
+        }
+    }
     private byte[]? _lastBattery;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private double _resamplePosition;
@@ -337,7 +407,7 @@ public sealed class EmulatorSession : IDisposable
                 content = Computers.Cores.Contains(coreName) ? Computers.LaunchFile(coreName, content, saves) : Engines.LaunchFile(coreName, content);
                 var core = LibretroCore.Load(dll, systemFolder != null ? AppPaths.Ensure(systemFolder) : AppPaths.SystemFiles, saves);
                 core.GameOptions = options;
-                session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable };
+                session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable, _coreName = coreName };
                 core.Buttons = session.ButtonsFor;
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = pad.Axis;
@@ -440,7 +510,7 @@ public sealed class EmulatorSession : IDisposable
                 for (var step = 0; step < steps && !_stopping; step++)
                 {
                     var runStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-                    Core.Run();
+                    RunFrame(alone: steps == 1);
                     if (_achievements) Achievements.Frame();
                     _speedRunTicks += System.Diagnostics.Stopwatch.GetTimestamp() - runStarted;
                     _speedFrames++;

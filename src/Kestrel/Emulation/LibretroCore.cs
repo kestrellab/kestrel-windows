@@ -458,6 +458,9 @@ public sealed unsafe class LibretroCore : IDisposable
             : geometry.BaseHeight > 0 ? (float)geometry.BaseWidth / geometry.BaseHeight : 4f / 3f;
     }
 
+    /// Run-ahead's hidden frames (EmulatorSession.RunFrame): their picture or sound is dropped.
+    public bool SkipVideo, SkipAudio;
+
     public void Run()
     {
         _current = this;
@@ -804,6 +807,7 @@ public sealed unsafe class LibretroCore : IDisposable
     {
         var core = _current;
         if (core == null || data == null || width == 0 || height == 0) return; // null data: the same picture again
+        if (core.SkipVideo) return;
         if (data == HwFrameBufferValid)
         {
             core.ReadGpuFrame((int)width, (int)height);
@@ -938,7 +942,7 @@ public sealed unsafe class LibretroCore : IDisposable
     private static void AudioSample(short left, short right)
     {
         var core = _current;
-        if (core == null) return;
+        if (core == null || core.SkipAudio) return;
         core.EnsureAudio(2);
         core._audio[core._audioCount++] = left;
         core._audio[core._audioCount++] = right;
@@ -948,7 +952,7 @@ public sealed unsafe class LibretroCore : IDisposable
     private static nuint AudioSampleBatch(short* data, nuint frames)
     {
         var core = _current;
-        if (core == null || data == null) return frames;
+        if (core == null || data == null || core.SkipAudio) return frames;
         var count = (int)frames * 2;
         core.EnsureAudio(count);
         new ReadOnlySpan<short>(data, count).CopyTo(core._audio.AsSpan(core._audioCount));

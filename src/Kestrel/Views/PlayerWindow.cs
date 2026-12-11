@@ -22,7 +22,7 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, core, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, core, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     private Dictionary<string, string> _coreCategories = new();
@@ -86,6 +86,7 @@ public sealed class PlayerWindow : Window
         _session.Volume = () => _app.Settings.GameLevel;
         _latestSlot = SaveStateStore.Timeline(session.Game.Id).FirstOrDefault();
         _prefs = GamePreferences.For(session.Game.Id);
+        _session.RunAheadChoice = _prefs.RunAhead ?? _app.Settings.RunAheadFrames;
         ApplyPictureSettings();
 
         _fps = new Border
@@ -339,6 +340,7 @@ public sealed class PlayerWindow : Window
         if (parts.Count > 0) _fpsText.Text = string.Join("  ·  ", parts);
         _fps.IsVisible = parts.Count > 0;
         _fpsFrames = frames;
+        if (_session.TakeRunAheadNotice() is string notice) ShowToast(notice, 3);
     }
 
     /// Counts seconds of play (not paused, not rewinding) and saves by itself at the chosen interval.
@@ -1116,6 +1118,7 @@ public sealed class PlayerWindow : Window
         if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
         if (TexturePacks.Option(system) != null) _settingRows.Add(SettingRow.hdTextures);
+        if (_session.SupportsRunAhead) _settingRows.Add(SettingRow.runAhead);
         if (Emulation.CoreChoice.Supports(system)) _settingRows.Add(SettingRow.core);
         if (_session.Core.OptionList().Options.Count > 0) _settingRows.Add(SettingRow.coreOptions);
         AddMotionRows();
@@ -1150,6 +1153,7 @@ public sealed class PlayerWindow : Window
         SettingRow.coreOptions => "Core options",
         SettingRow.effect => "Screen effect",
         SettingRow.language => "Language",
+        SettingRow.runAhead => "Run-ahead",
         _ => "Swap screens",
     };
 
@@ -1161,6 +1165,7 @@ public sealed class PlayerWindow : Window
         {
             SettingRow.aspect => GamePreferences.AspectTitle(_prefs.Aspect),
             SettingRow.smooth => OnOff(_prefs.SmoothPixels),
+            SettingRow.runAhead => RunAheadTitle(_prefs.RunAhead ?? _app.Settings.RunAheadFrames) + (_prefs.RunAhead == null ? " (default)" : ""),
             SettingRow.language => GameLanguages.Resolve(_prefs.Language, system, _app.Settings.GameLanguage)?.Title() + (_prefs.Language == null ? " (default)" : ""),
             SettingRow.effect => _prefs.EffectFor(system, _app.Settings).Title() + (_prefs.Effect == null ? " (default)" : ""),
             SettingRow.resolution => GamePreferences.Resolutions(system) is { } r
@@ -1221,6 +1226,15 @@ public sealed class PlayerWindow : Window
                 break;
             case SettingRow.widescreen: _prefs.Widescreen = !_prefs.Widescreen; break;
             case SettingRow.dsSwap: _prefs.DsSwapScreens = !_prefs.DsSwapScreens; break;
+            case SettingRow.runAhead:
+            {
+                // Off, 1 frame, 2 frames, then back to following Settings.
+                var picks = new int?[] { 0, 1, 2, null };
+                var was = Array.IndexOf(picks, _prefs.RunAhead);
+                _prefs.RunAhead = picks[(was + step + picks.Length) % picks.Length];
+                _session.RunAheadChoice = _prefs.RunAhead ?? _app.Settings.RunAheadFrames;
+                break;
+            }
             case SettingRow.hdTextures: _prefs.HdTextures = !_prefs.HdTextures; break;
             case SettingRow.motion:
                 var sources = Enum.GetValues<GamePreferences.MotionSource>();
@@ -1261,6 +1275,8 @@ public sealed class PlayerWindow : Window
         BuildPauseCard();
         await _session.ApplyOptionsAsync(_prefs.CoreOptions(_session.Game));
     }
+
+    private static string RunAheadTitle(int frames) => frames switch { 1 => "1 frame", 2 => "2 frames", _ => "Off" };
 
     private void ApplyPictureSettings()
     {

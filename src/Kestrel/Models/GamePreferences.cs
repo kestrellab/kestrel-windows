@@ -117,6 +117,9 @@ public sealed class GamePreferences
         return keys;
     }
 
+    /// Run-ahead frames for this game (0 off, 1, 2); null follows Settings › Playing › Run-ahead.
+    public int? RunAhead { get; set; }
+
     public Dictionary<string, string> CoreOptions(Game game)
     {
         var system = game.System;
