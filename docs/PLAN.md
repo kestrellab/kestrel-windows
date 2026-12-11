@@ -64,7 +64,7 @@ step. "Emu" steps are the emulators session's (cores, Emulation/*, hosted emulat
 | # | Step | Who | How |
 | --- | --- | --- | --- |
 | R1–R5 | Data safety. **Done 2026-12-11** (9552cd3) | App | .bak for library, settings, collections and controls; app-wide error handlers; scan adds on the UI thread; log rotation; README and PLAN brought up to date |
-| R6 | Save states record their core | Emu | The core's name and version in each state; loading one from another core is refused with a sentence, not a crash |
+| R6 | Save states record their core. **Done 2026-12-11** (tested: saved on Mesen, refused on FCEUmm with the sentence, loaded on Mesen again) | Emu | The core's name and version in each state; loading one from another core is refused with a sentence, not a crash |
 | R7 | Verified updates | App | When updates install themselves: a signature or hash check on what is downloaded |
 | Q1 | Save state polish | App (Emu: undo buffer) | Undo the last load or save, resume where you left off at launch, a slot count to choose, delete several at once |
 | Q2 | Integer scaling and a window | App | Whole-number scaling as a picture choice; a windowed/full screen toggle for the player |
