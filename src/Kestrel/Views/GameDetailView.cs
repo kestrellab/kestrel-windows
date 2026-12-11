@@ -115,6 +115,7 @@ public sealed class GameDetailView : IPage
             Child = playLabel, MinHeight = 56, CornerRadius = new CornerRadius(18),
             Background = KTheme.Brand, Opacity = playable ? 1 : 0.5,
         };
+        if (playable) playButton.Glowing();
         var play = Focusable(playButton, () => _ = _app.PlayAsync(game), 18, 1.03);
         _focus = _focusables.Count - 1;
 

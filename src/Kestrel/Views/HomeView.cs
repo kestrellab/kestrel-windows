@@ -128,6 +128,7 @@ public sealed class HomeView : IPage
         var button = KTheme.Capsule(UI.HStack(8, KTheme.Icon(Icons.Tray, 17), KTheme.Display("Add files", 17).With(t => t.VerticalAlignment = VerticalAlignment.Center))
             .With(s => s.HorizontalAlignment = HorizontalAlignment.Center), KTheme.Brand, 52, 16);
         button.CornerRadius = new CornerRadius(16);
+        button.Glowing();
         button.Tap(() => _ = _app.AddGamesAsync());
         var card = KTheme.GlassCard(UI.VStack(16,
             MainWindow.MarkImage(64).With(i => i.HorizontalAlignment = HorizontalAlignment.Left),
@@ -377,6 +378,8 @@ public sealed class HomeView : IPage
     {
         var label = KTheme.Mono(title, 13, FontWeight.SemiBold);
         label.VerticalAlignment = VerticalAlignment.Center;
-        return KTheme.Capsule(label, selected ? KTheme.Brand : KTheme.Tint(0.1), 34, 14).Tap(action);
+        var capsule = KTheme.Capsule(label, selected ? KTheme.Brand : KTheme.Tint(0.1), 34, 14);
+        if (selected) capsule.Glowing(); else capsule.Glass();
+        return capsule.Tap(action);
     }
 }

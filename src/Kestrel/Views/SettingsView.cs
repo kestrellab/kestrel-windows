@@ -1442,7 +1442,9 @@ public sealed class SettingsView : IPage
         {
             var label = KTheme.Mono(category, 13, FontWeight.SemiBold);
             label.VerticalAlignment = VerticalAlignment.Center;
-            var chip = KTheme.Capsule(label, category == _category ? KTheme.Brand : KTheme.Tint(0.1), 34, 14).Tap(() => ShowCategory(category));
+            var chip = KTheme.Capsule(label, category == _category ? KTheme.Brand : KTheme.Tint(0.1), 34, 14);
+            if (category == _category) chip.Glowing(); else chip.Glass();
+            chip.Tap(() => ShowCategory(category));
             chip.Margin = new Thickness(4);
             chip.Cursor = new Cursor(StandardCursorType.Hand);
             chips.Children.Add(chip);
@@ -1488,7 +1490,7 @@ public sealed class SettingsView : IPage
         }
         var stack = new StackPanel { Spacing = 6 };
         if (header != null) stack.Children.Add(KTheme.Body(header.ToUpperInvariant(), 12, FontWeight.SemiBold, 0.55).Pad(16, 0, 16, 0));
-        if (rows.Length > 0) stack.Children.Add(new Border { Child = card, CornerRadius = new CornerRadius(14), Background = KTheme.Tint(0.06), ClipToBounds = true });
+        if (rows.Length > 0) stack.Children.Add(new Border { Child = card, CornerRadius = new CornerRadius(14) }.Glass()); // not clipped: the focused row's glow spills out
         if (footer != null) stack.Children.Add(KTheme.Body(footer, 12, opacity: 0.55).Pad(16, 0, 16, 0));
         return stack;
     }

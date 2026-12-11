@@ -92,10 +92,39 @@ public static class KTheme
     {
         Child = child,
         CornerRadius = new CornerRadius(cornerRadius),
-        Background = new SolidColorBrush(Color.FromArgb(0x2E, 0x8C, 0x96, 0xB4)),
-        BorderBrush = Tint(0.12),
+        Background = GlassFill,
+        BorderBrush = Rim,
         BorderThickness = new Thickness(1),
+        BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 4, Blur = 14, Color = Colors.Black.Opacity(0.25) }),
     };
+
+    /// The iPhone's glass: a little lighter at the top, as if lit from above.
+    public static IBrush GlassFill => Vertical((Color.FromArgb(0x3A, 0x9C, 0xA6, 0xC4), 0), (Color.FromArgb(0x24, 0x8C, 0x96, 0xB4), 1));
+
+    /// A glass edge: bright along the top, faint at the bottom.
+    public static IBrush Rim => Vertical((Colors.White.Opacity(0.28), 0), (Colors.White.Opacity(0.07), 1));
+
+    /// The glow under a selected or main button (Play, the chosen tab), in the brand's colours as on the iPhone.
+    public static BoxShadows AccentGlow => new(new BoxShadow { OffsetY = 6, Blur = 30, Color = U.Opacity(0.55) },
+        new[] { new BoxShadow { Blur = 12, Color = Violet.Opacity(0.45) } });
+
+    /// Makes a brand-coloured box glow, with a light glass rim.
+    public static T Glowing<T>(this T border) where T : Border
+    {
+        border.BoxShadow = AccentGlow;
+        border.BorderBrush = Vertical((Colors.White.Opacity(0.45), 0), (Colors.White.Opacity(0.12), 1));
+        border.BorderThickness = new Thickness(1);
+        return border;
+    }
+
+    /// A plain capsule given the glass look (fill and rim).
+    public static T Glass<T>(this T border) where T : Border
+    {
+        border.Background = GlassFill;
+        border.BorderBrush = Rim;
+        border.BorderThickness = new Thickness(1);
+        return border;
+    }
 
     /// A popup's edge: its drop shadow, and a soft glow of the brand's colours around it (violet towards the top left,
     /// mint towards the bottom right, U blue all round).

@@ -813,7 +813,7 @@ public sealed class PlayerWindow : Window
         var label = UI.HStack(9, KTheme.Icon(glyph, 14), KTheme.Display(title, 15, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
         label.HorizontalAlignment = HorizontalAlignment.Center;
         label.VerticalAlignment = VerticalAlignment.Center;
-        var border = new Border { Child = label, MinHeight = 44, CornerRadius = new CornerRadius(11), Background = KTheme.PrimaryAction, Tag = "primary" };
+        var border = new Border { Child = label, MinHeight = 44, CornerRadius = new CornerRadius(11), Background = KTheme.PrimaryAction, Tag = "primary" }.Glowing();
         border.Tap(() => Run(action));
         _actionViews[action] = border;
         return border;

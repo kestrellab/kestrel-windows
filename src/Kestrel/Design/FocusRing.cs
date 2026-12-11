@@ -10,14 +10,17 @@ public sealed class FocusRing : Grid
     private readonly double _scale;
     private bool _focused;
 
-    public FocusRing(Control content, double cornerRadius, double scale = 1.07, double lineWidth = 4)
+    public FocusRing(Control content, double cornerRadius, double scale = 1.07, double lineWidth = 4, bool rim = false)
     {
         _scale = scale;
         _glow = new Border
         {
             CornerRadius = new CornerRadius(cornerRadius),
             Background = new SolidColorBrush(KTheme.Substrate),
-            BoxShadow = KTheme.Shadow(KTheme.U.Opacity(0.65), 22, 8),
+            // SwiftUI's shadow radius is about half a CSS-style blur: 22 there spreads like 44 here. A tighter
+            // second glow gives the bright edge the iPhone's has.
+            BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 8, Blur = 44, Color = KTheme.U.Opacity(0.65) },
+                new[] { new BoxShadow { Blur = 14, Spread = 1, Color = KTheme.U.Opacity(0.45) } }),
             Opacity = 0,
             Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.28) } },
         };
@@ -33,6 +36,8 @@ public sealed class FocusRing : Grid
         };
         Children.Add(_glow);
         Children.Add(_content);
+        // A cover's glass edge, bright along the top (the iPhone's covers have one).
+        if (rim) Children.Add(new Border { CornerRadius = new CornerRadius(cornerRadius), BorderBrush = KTheme.Rim, BorderThickness = new Thickness(1.2), IsHitTestVisible = false });
         Children.Add(_ring);
         RenderTransform = TransformOperations.Parse("scale(1)");
         Transitions = new Transitions

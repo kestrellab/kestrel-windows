@@ -231,6 +231,7 @@ public sealed class ConsoleGridView : IPage
             var label = KTheme.Mono(_tabs[i].Title, 13, FontWeight.SemiBold);
             label.VerticalAlignment = VerticalAlignment.Center;
             var capsule = KTheme.Capsule(label, index == _tabIndex ? KTheme.Brand : KTheme.Tint(0.1), 36, 16);
+            if (index == _tabIndex) capsule.Glowing(); else capsule.Glass();
             capsule.Tap(() =>
             {
                 _tabIndex = index;
@@ -309,7 +310,7 @@ public sealed class ConsoleGridView : IPage
             Item.GameItem g => new GameArtwork(g.Game, wide: _app.Settings.LandscapeTiles),
             _ => AddTile(),
         };
-        var ring = new FocusRing(content, 12);
+        var ring = new FocusRing(content, 12, rim: true);
         ring.Tap(() =>
         {
             if (_focus == index) Activate(_items[index]);
