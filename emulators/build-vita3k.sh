@@ -74,6 +74,10 @@ if ! find "$out" -iname qwindows.dll | grep -q .; then
   windeployqt6 --no-compiler-runtime --no-opengl-sw --verbose 0 "$out/Vita3K.exe"
 fi
 find "$out" -iname qwindows.dll | grep -q . || { echo "the Qt platform plugin (qwindows.dll) is missing"; exit 1; }
+# Left out: Qt Multimedia's FFmpeg backend (only the Qt UI's theme music uses Qt Multimedia; the backend brings
+# MSYS2's whole FFmpeg 9 with its codecs, about 150 MB) and the GLib network-information plugin.
+rm -rf "$out/share/qt6/plugins/multimedia" "$out/share/qt6/plugins/networkinformation/qglib.dll"
+rmdir "$out/translations" 2>/dev/null || true
 # The MSYS2 libraries the exe and every bundled library or plugin load, found the way ldd sees them (until none is new).
 while :; do
   new=$(find "$out" -iname '*.exe' -o -iname '*.dll' | xargs -d '\n' ldd 2>/dev/null \
