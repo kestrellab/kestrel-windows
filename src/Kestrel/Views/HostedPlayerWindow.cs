@@ -16,7 +16,7 @@ namespace Kestrel.Views;
 /// to the library; nothing of the emulator's own is ever left on screen.
 public sealed class HostedPlayerWindow : Window
 {
-    private enum Item { resume, restart, exit, confirmRestart, cancelRestart, back, ok, settings }
+    private enum Item { resume, restart, exit, confirmRestart, cancelRestart, back, ok, settings, screenshot }
 
     // Game settings: this emulator's options for this game (EmulatorOptions). Row 0 resets them; the last row, once
     // something that needs it changed, restarts the game with them.
@@ -304,14 +304,20 @@ public sealed class HostedPlayerWindow : Window
         {
             var resume = Row(Item.resume, "Resume", Icons.Play);
             var hasSettings = EmulatorOptions.Supports(Game.System);
-            var top = new UniformGrid { Columns = hasSettings ? 3 : 2 };
-            if (hasSettings) top.Children.Add(Tile(Item.settings, "Game settings", Icons.Sliders).Pad(0, 0, 3, 0));
-            top.Children.Add(Tile(Item.restart, "Restart", Icons.Restart).Pad(3, 0, 3, 0));
-            top.Children.Add(Tile(Item.exit, "Exit game", Icons.Close, destructive: true).Pad(3, 0, 0, 0));
-            _order = hasSettings ? new List<Item> { Item.resume, Item.settings, Item.restart, Item.exit } : new List<Item> { Item.resume, Item.restart, Item.exit };
+            // The same game controls as every other console's pause card, less what the emulator can't do (save states).
+            var tiles = new List<(Item item, string title, string glyph, bool destructive)>();
+            if (hasSettings) tiles.Add((Item.settings, "Game settings", Icons.Sliders, false));
+            tiles.Add((Item.screenshot, "Screenshot", Icons.Photo, false));
+            tiles.Add((Item.restart, "Restart", Icons.Restart, false));
+            tiles.Add((Item.exit, "Exit game", Icons.Close, true));
+            var top = new UniformGrid { Columns = tiles.Count };
+            for (var i = 0; i < tiles.Count; i++)
+                top.Children.Add(Tile(tiles[i].item, tiles[i].title, tiles[i].glyph, tiles[i].destructive).Pad(i == 0 ? 0 : 3, 0, i == tiles.Count - 1 ? 0 : 3, 0));
+            _order = new List<Item> { Item.resume };
+            _order.AddRange(tiles.Select(t => t.item));
             var note = Game.System == GameSystem.nintendoSwitch
                 ? "Switch games save as they do on a Switch; Ryujinx has no save states. Hold Plus or press Guide or Esc for this card. F12 saves a screenshot."
-                : $"{_game.EmulatorName} is paused. The game saves as on its console; {_game.EmulatorName} has no save states. Hold Start + Back or press Guide or Esc for this card.";
+                : $"{_game.EmulatorName} is paused. The game saves as on its console; {_game.EmulatorName} has no save states. Hold Start + Back or press Guide or Esc for this card. F12 saves a screenshot.";
             var hint = KTheme.Body(note, 11.5, opacity: 0.5);
             hint.TextWrapping = TextWrapping.Wrap;
             actions = UI.VStack(6, resume, KTheme.Body("Game controls", 13, FontWeight.SemiBold, 0.6), top, hint);
@@ -408,6 +414,7 @@ public sealed class HostedPlayerWindow : Window
             case Item.cancelRestart: _confirmRestart = false; _selected = Item.restart; BuildCard(); break;
             case Item.confirmRestart: await RestartAsync(); break;
             case Item.exit or Item.back: Close(); break;
+            case Item.screenshot: await ScreenshotAsync(); break;
         }
     }
 
