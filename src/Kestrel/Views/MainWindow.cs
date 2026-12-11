@@ -206,7 +206,9 @@ public sealed class MainWindow : Window
             _page.Content = page.View;
         }
         page.Refresh();
-        if (_sheet == null && _panel == null) page.Activate();
+        // Not while a game is open: the player's pad handler stays on top (a controller connecting mid-game rebuilds
+        // the home behind it); the game's end shows home again.
+        if (_sheet == null && _panel == null && Model.Playing == null) page.Activate();
     }
 
     // MARK: Sheets
