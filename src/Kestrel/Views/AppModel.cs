@@ -256,6 +256,39 @@ public sealed class AppModel
     /// - a file is read for what it is: a game (played from where it is), a BIOS or key file (installed where its
     ///   console looks), a manual, an in-game save (replaces the game's own, which is kept as .bak) or a save state
     ///   (added as a new save).
+    /// The free games built into their engines (the iPhone's FreeGames.launchers): a launcher file each in the data
+    /// folder's Free Games folder, where the library plays them from. Mr. Boom needs no data, so its launcher is a note;
+    /// Jump 'n Bump's is a copy of its game data (cores\jumpbump.dat); DICE's ROM-less games are its own launchers
+    /// (cores\dice_launchers\*.dmy, named as DICE knows them).
+    public async Task AddFreeGamesAsync()
+    {
+        var paths = await Task.Run(() =>
+        {
+            var folder = AppPaths.Ensure(Path.Combine(AppPaths.Root, "Free Games"));
+            var made = new List<string>();
+            void Write(string name, Func<byte[]?> data)
+            {
+                var path = Path.Combine(folder, name);
+                try
+                {
+                    if (!File.Exists(path) && data() is byte[] bytes) File.WriteAllBytes(path, bytes);
+                    if (File.Exists(path)) made.Add(path);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log.Write("free games: " + error.Message); }
+            }
+            Write("Mr. Boom.mrboom", () => global::System.Text.Encoding.UTF8.GetBytes("Kestrel Lab: Mr. Boom is built into its engine.\n"));
+            var jumpBump = Path.Combine(AppPaths.Cores, "jumpbump.dat");
+            if (File.Exists(jumpBump)) Write("Jump 'n Bump.jnb", () => File.ReadAllBytes(jumpBump));
+            var dice = Path.Combine(AppPaths.Cores, "dice_launchers");
+            if (Directory.Exists(dice))
+                foreach (var launcher in Directory.EnumerateFiles(dice, "*.dmy"))
+                    Write(Path.GetFileName(launcher), () => File.ReadAllBytes(launcher));
+            return made;
+        });
+        if (paths.Count == 0) { Window.ShowToast("The free games aren't in this copy of Kestrel Lab"); return; }
+        await ImportAsync(paths);
+    }
+
     public async Task ImportAsync(IReadOnlyList<string> paths)
     {
         var folders = paths.Where(Directory.Exists).ToList();

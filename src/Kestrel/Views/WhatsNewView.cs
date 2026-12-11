@@ -15,18 +15,12 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Many more consoles",
-            "Neo Geo, arcade (MAME), Atari 5200 and 7800, ColecoVision, Intellivision, PC-FX, Vectrex, PICO-8, TIC-80 and other fantasy consoles. Computers such as the C64, Amiga and DOS are listed but don't play yet."),
-        (Icons.Controller, "Wii U and PS Vita",
-            "Wii U games play through Cemu and PS Vita games through Vita3K, inside Kestrel Lab's window. Settings › System files takes the Wii U disc keys (for .wud and .wux images) and the PS Vita system software."),
-        (Icons.Key, "System files for the new consoles",
-            "Settings › System files lists what each new console can use, marks which are needed or recommended, and lets you add several files at once where a console has several."),
-        (Icons.Tray, "Their BIOS syncs too",
-            "Cloud Sync now carries the new consoles' BIOS files and NAOMI disc images between your PCs."),
-        (Icons.Photo, "Box art for more consoles",
-            "Arcade, Neo Geo, Neo Geo CD, Neo Geo Pocket, Jaguar, Virtual Boy and SG-1000 games now find box art, and WonderSwan Color games find theirs."),
-        (Icons.Plus, "PICO-8 carts",
-            "Add files now offers PICO-8's .p8.png carts."),
+        (Icons.Keyboard, "Home computers",
+            "C64, Amiga, DOS, MSX, ZX Spectrum, Amstrad CPC, Atari 8-bit and ST, Mac, Apple II, PC-98, BBC Micro and more. They take your keyboard and mouse: hold Esc for the menu."),
+        (Icons.Controller, "Classic PC game engines",
+            "ScummVM, Doom, Doom 3, Quake, Wolfenstein 3D, Cave Story and RPG Maker play your own copies of those games."),
+        (Icons.Sparkle, "Add the free games",
+            "Settings › Add files › Add the free games puts Mr. Boom, Jump 'n Bump and DICE's discrete-logic games (Pong, Breakout and more) in your library."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
