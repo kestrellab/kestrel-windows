@@ -1,0 +1,188 @@
+diff --git a/src/emu/machine.cpp b/src/emu/machine.cpp
+index 8468b6d9..2e77036d 100644
+--- a/src/emu/machine.cpp
++++ b/src/emu/machine.cpp
+@@ -1479,18 +1479,145 @@ void running_machine::emscripten_load(const char *name) {
+ //**************************************************************************
+ 
+ #if defined(__LIBRETRO__)
++#include "hashing.h"
++#include "ioprocsvec.h"
++
++#include <cstdio>
++#include <cstring>
++#include <unordered_map>
++
+ extern int POSTNOTIFY;
+ extern int RLOOP;
+ extern int ENDEXEC;
+ 
++// Kestrel: what each NVRAM file held when it was last read or written (length and two checksums), by full path, so a
++// flush writes only the files whose contents changed.
++namespace {
++
++struct retro_nvram_digest
++{
++	u64 length = 0;
++	u32 crc = 0;
++	u64 mix = 0;
++	bool operator==(const retro_nvram_digest &that) const { return length == that.length && crc == that.crc && mix == that.mix; }
++};
++
++std::unordered_map<std::string, retro_nvram_digest> retro_nvram_digests;
++
++retro_nvram_digest retro_nvram_digest_of(const u8 *data, size_t length)
++{
++	retro_nvram_digest digest;
++	digest.length = length;
++	digest.crc = util::crc32_creator::simple(data, u32(length));
++	u64 mix = 0xcbf29ce484222325ULL;
++	size_t i = 0;
++	for (; i + 8 <= length; i += 8)
++	{
++		u64 word;
++		memcpy(&word, data + i, 8);
++		mix = (mix ^ word) * 0x100000001b3ULL;
++		mix ^= mix >> 29;
++	}
++	for (; i < length; i++)
++		mix = (mix ^ data[i]) * 0x100000001b3ULL;
++	digest.mix = mix;
++	return digest;
++}
++
++} // anonymous namespace
++
++/*-------------------------------------------------
++    retro_nvram_flush - Kestrel: writes the NVRAM
++    of every device whose contents differ from its
++    file, while the game runs (the frontend calls it
++    when the game pauses or the app leaves the
++    screen). Each file is written to a temporary
++    file renamed over the old one, so an app killed
++    mid-write keeps the previous NVRAM. Returns
++    false if a file could not be written.
++-------------------------------------------------*/
++
++bool running_machine::retro_nvram_flush()
++{
++	bool ok = true;
++	std::vector<u8> data;
++	for (device_nvram_interface &nvram : nvram_interface_enumerator(root_device()))
++	{
++		if (!nvram.nvram_can_save())
++			continue;
++
++		data.clear();
++		{
++			util::vector_read_write_adapter<u8> stream(data);
++			if (!nvram.nvram_save(stream))
++			{
++				osd_printf_error("Error writing NVRAM for %s\n", nvram.device().tag());
++				ok = false;
++				continue;
++			}
++		}
++		if (data.empty())
++			continue;
++
++		std::string const name = nvram_filename(nvram.device());
++		retro_nvram_digest const digest = retro_nvram_digest_of(data.data(), data.size());
++
++		// Where the file is, and what it holds if this is the first look at it.
++		std::string path;
++		{
++			emu_file file(options().nvram_directory(), OPEN_FLAG_READ);
++			if (!file.open(name))
++			{
++				path = file.fullpath();
++				if (retro_nvram_digests.find(path) == retro_nvram_digests.end())
++				{
++					std::vector<u8> old(size_t(file.size()));
++					if (old.empty() || file.read(old.data(), u32(old.size())) == old.size())
++						retro_nvram_digests[path] = retro_nvram_digest_of(old.data(), old.size());
++				}
++				file.close();
++			}
++		}
++		if (!path.empty())
++		{
++			auto const known = retro_nvram_digests.find(path);
++			if (known != retro_nvram_digests.end() && known->second == digest)
++				continue;
++		}
++
++		emu_file file(options().nvram_directory(), OPEN_FLAG_WRITE | OPEN_FLAG_CREATE | OPEN_FLAG_CREATE_PATHS);
++		if (file.open(name + ".tmp"))
++		{
++			osd_printf_error("Error writing NVRAM file %s\n", name);
++			ok = false;
++			continue;
++		}
++		std::string const temporary = file.fullpath();
++		bool const written = file.write(data.data(), u32(data.size())) == data.size();
++		file.close();
++		std::string const target = temporary.substr(0, temporary.size() - 4);
++		if (!written || std::rename(temporary.c_str(), target.c_str()) != 0)
++		{
++			osd_printf_error("Error writing NVRAM file %s\n", target);
++			std::remove(temporary.c_str());
++			ok = false;
++			continue;
++		}
++		retro_nvram_digests[target] = digest;
++	}
++	return ok;
++}
++
+ void running_machine::retro_machine_exit()
+ {
+ 	// and out via the exit phase
+ 	m_current_phase = machine_phase::EXIT;
+ 
+-	// save the NVRAM and configuration
++	// save the NVRAM and configuration (Kestrel: only what changed, each file replaced whole)
+ 	sound().ui_mute(true);
+-	nvram_save();
++	if (!retro_nvram_flush())
++		nvram_save();
++	retro_nvram_digests.clear();
+ 	m_configuration->save_settings();
+ 
+ 	call_notifiers(MACHINE_NOTIFY_EXIT);
+diff --git a/src/emu/machine.h b/src/emu/machine.h
+index 9f6dbf4d..27c181c1 100644
+--- a/src/emu/machine.h
++++ b/src/emu/machine.h
+@@ -165,6 +165,7 @@ public:
+ #if defined(__LIBRETRO__)
+ 	void retro_machine_exit();
+ 	void retro_loop();
++	bool retro_nvram_flush();
+ #endif
+ 
+ 	// immediate operations
+diff --git a/src/osd/libretro/libretro-internal/libretro.cpp b/src/osd/libretro/libretro-internal/libretro.cpp
+index 94d4feca..51cc0d7d 100644
+--- a/src/osd/libretro/libretro-internal/libretro.cpp
++++ b/src/osd/libretro/libretro-internal/libretro.cpp
+@@ -999,6 +999,19 @@ void retro_unload_game(void)
+       retro_pause = -1;
+ }
+ 
++/* Kestrel: writes the running game's NVRAM (settings, high scores, CPS3 flash...) now, only the files that changed.
++ * MAME otherwise writes it only when the game closes, so an app the system ends in the background loses it.
++ * Call between retro_run calls. Returns false if nothing is running or a file could not be written. */
++extern "C" RETRO_API bool retro_kestrel_nvram_flush(void)
++{
++   if (!retro_load_ok)
++      return false;
++   running_machine *machine = mame_machine_manager::instance() ? mame_machine_manager::instance()->machine() : nullptr;
++   if (machine == nullptr || machine->phase() != machine_phase::RUNNING)
++      return false;
++   return machine->retro_nvram_flush();
++}
++
+ size_t retro_serialize_size(void)
+ {
+    if (     mame_machine_manager::instance() != NULL

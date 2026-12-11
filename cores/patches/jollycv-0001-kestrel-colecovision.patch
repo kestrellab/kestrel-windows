@@ -1,0 +1,42 @@
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index c4ddedd..37f908f 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -272,6 +272,22 @@ static unsigned jcv_input_poll_colecopad(const void *udata, int port) {
+     if (input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_START))
+         b |= COLECO_INPUT_POUND;
+ 
++    // Kestrel Lab: the on-screen keypad presses the keyboard's number row, minus for * and equals for #, as it does
++    // for Gearcoleco. Only one keypad key can be down at a time on the real controller.
++    {
++        static const unsigned keys[12] = { RETROK_1, RETROK_2, RETROK_3, RETROK_4, RETROK_5, RETROK_6, RETROK_7,
++            RETROK_8, RETROK_9, RETROK_MINUS, RETROK_0, RETROK_EQUALS };
++        static const unsigned bits[12] = { COLECO_INPUT_1, COLECO_INPUT_2, COLECO_INPUT_3, COLECO_INPUT_4,
++            COLECO_INPUT_5, COLECO_INPUT_6, COLECO_INPUT_7, COLECO_INPUT_8, COLECO_INPUT_9, COLECO_INPUT_STAR,
++            COLECO_INPUT_0, COLECO_INPUT_POUND };
++        for (int i = 0; i < 12; ++i) {
++            if (input_state_cb(port, RETRO_DEVICE_KEYBOARD, 0, keys[i])) {
++                b |= bits[i];
++                break;
++            }
++        }
++    }
++
+     if (input_state_cb(port, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L)) {
+         b |= COLECO_INPUT_SP_PLUS;
+         if (roller[port]++ >= 1) {
+@@ -695,7 +711,13 @@ bool retro_load_game(const struct retro_game_info *info) {
+ 
+     char biospath[256];
+     if (systype == JCV_SYS_COLECO) {
+-        snprintf(biospath, sizeof(biospath), "%s%c%s", sysdir, pss, "coleco.rom");
++        // Kestrel Lab keeps the player's ColecoVision BIOS as colecovision.rom; coleco.rom is the core's own name.
++        snprintf(biospath, sizeof(biospath), "%s%c%s", sysdir, pss, "colecovision.rom");
++        FILE *kestrel_bios = fopen(biospath, "rb");
++        if (kestrel_bios)
++            fclose(kestrel_bios);
++        else
++            snprintf(biospath, sizeof(biospath), "%s%c%s", sysdir, pss, "coleco.rom");
+ 
+         if (!jcv_bios_load_file(biospath)) {
+             log_cb(RETRO_LOG_ERROR, "Failed to load bios at: %s\n", biospath);

@@ -1,0 +1,75 @@
+diff --git a/src/mame/amiga/alg.cpp b/src/mame/amiga/alg.cpp
+index 1fbd41ef..37a2077c 100644
+--- a/src/mame/amiga/alg.cpp
++++ b/src/mame/amiga/alg.cpp
+@@ -49,7 +49,7 @@
+ #include "emu.h"
+ #include "amiga.h"
+ #include "cpu/m68000/m68000.h"
+-#include "machine/ldp1450.h"
++#include "machine/ldp1450hle.h"
+ #include "machine/nvram.h"
+ #include "speaker.h"
+ 
+@@ -87,11 +87,16 @@ public:
+ protected:
+ 	virtual void video_start() override ATTR_COLD;
+ 
++	virtual void machine_reset() override ATTR_COLD;
++
+ 	// amiga_state overrides
+ 	virtual void potgo_w(uint16_t data) override;
+ 
++	// The Amiga's serial port (SERDAT/SERDATR) talks to the laserdisc player
++	virtual void rs232_tx(int state) override;
++
+ private:
+-	required_device<sony_ldp1450_device> m_laserdisc;
++	required_device<sony_ldp1450hle_device> m_laserdisc;
+ 	required_ioport m_gun1x;
+ 	required_ioport m_gun1y;
+ 	optional_ioport m_gun2x;
+@@ -158,6 +163,19 @@ void alg_state::video_start()
+  *
+  *************************************/
+ 
++void alg_state::machine_reset()
++{
++	amiga_state::machine_reset();
++
++	// the player's transmit line idles high
++	rs232_rx_w(1);
++}
++
++void alg_state::rs232_tx(int state)
++{
++	m_laserdisc->rx_w(state);
++}
++
+ void alg_state::potgo_w(uint16_t data)
+ {
+ 	// bit 15 controls whether pin 9 is input/output
+@@ -345,10 +363,14 @@ void alg_state::alg_r1(machine_config &config)
+ 	m_copper->mem_read_cb().set(FUNC(amiga_state::chip_ram_r));
+ 	m_copper->set_ecs_mode(false);
+ 
+-	SONY_LDP1450(config, m_laserdisc, 9600);
++	// Sony LDP-1450 on the Amiga's serial port (9600 baud); the Amiga picture is genlocked over the disc's
++	SONY_LDP1450HLE(config, m_laserdisc);
++	m_laserdisc->set_baud(9600);
++	m_laserdisc->serial_tx().set(FUNC(amiga_state::rs232_rx_w));
+ 	m_laserdisc->set_screen("screen");
+ 	m_laserdisc->set_overlay(512*2, 262, FUNC(amiga_state::screen_update));
+ 	m_laserdisc->set_overlay_clip((129-8)*2, (449+8-1)*2, 44-8, 244+8-1);
++	m_screen->set_screen_update("laserdisc", FUNC(laserdisc_device::screen_update));
+ 
+ 	// FIXME: should be 4096
+ 	PALETTE(config, m_palette, FUNC(alg_state::amiga_palette), 4097);
+@@ -401,6 +423,7 @@ void alg_state::picmatic(machine_config &config)
+ 
+ 	config.device_remove("screen");
+ 	pal_video(config);
++	m_screen->set_screen_update("laserdisc", FUNC(laserdisc_device::screen_update));
+ 
+ 	m_paula->set_clock(amiga_state::CLK_C1_PAL);
+ 	m_cia_0->set_clock(amiga_state::CLK_E_PAL);

@@ -55,6 +55,106 @@ jobs:
           path: build/cores/${{ matrix.core }}/
           if-no-files-found: error
 
+  # The iPhone app's later cores (Neo Geo, the second to fourth console batches, the fantasy consoles), from their own
+  # build script so adding one never rebuilds the cores above.
+  cores-more:
+    name: core ${{ matrix.core }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [geolith, prosystem, a5200, gearcoleco, freeintv, mednafen_pcfx, pokemini, vecx, gw, mednafen_supergrafx, o2em, freechaf,
+               potator, uzem, sameduck, fake08, lutro, lowresnx, jaxe, emuscv, arduous, wasm4, vircon32, tic80, zcdi, jollycv, vemulator,
+               uw8, gametank, uxn, hyperscanemu, playdiaemu]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the built core
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/${{ matrix.core }}
+          key: core-${{ matrix.core }}-${{ hashFiles('cores/build-core-more.sh', format('cores/patches/{0}-*.patch', matrix.core)) }}
+
+      - name: Set up MSYS2 (MinGW-w64 GCC)
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            git
+            make
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-nasm
+            mingw-w64-x86_64-python
+            ${{ contains(fromJSON('["hyperscanemu","playdiaemu"]'), matrix.core) && 'mingw-w64-x86_64-rust' || '' }}
+            ${{ matrix.core == 'uxn' && 'mingw-w64-x86_64-zig' || '' }}
+
+      - name: Build ${{ matrix.core }} from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash cores/build-core-more.sh ${{ matrix.core }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-${{ matrix.core }}
+          path: build/cores/${{ matrix.core }}/
+          if-no-files-found: error
+
+  # Arcade: MAME with the iPhone's drivers. Long to build, so ccache keeps its objects between runs.
+  core-mame:
+    name: core mame (arcade)
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the built core
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/mame
+          key: core-mame-${{ hashFiles('cores/build-core-more.sh', 'cores/mame-sources.txt', 'cores/patches/mame-*.patch') }}
+
+      - name: Restore the compiler cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ccache
+          key: ccache-mame-${{ github.run_id }}
+          restore-keys: ccache-mame-
+
+      - name: Set up MSYS2 (MinGW-w64 GCC)
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            git
+            make
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-python
+            mingw-w64-x86_64-ccache
+
+      - name: Build MAME from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          export CCACHE_DIR="$PWD/ccache" CCACHE_MAXSIZE=3G CCACHE_COMPILERCHECK=content
+          bash cores/build-core-more.sh mame
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-mame
+          path: build/cores/mame/
+          if-no-files-found: error
+
   # The iPhone app's 3DS decryption library (its own C code), built with MinGW and tested with made-up keys.
   n3ds-crypto:
     name: n3ds_crypto (3DS decryption)
@@ -317,7 +417,7 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, app]
+    needs: [cores, cores-more, core-mame, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, app]
     # A large core that doesn't build yet doesn't hold back the rest.
     if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest

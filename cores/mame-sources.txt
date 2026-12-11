@@ -1,0 +1,56 @@
+# MAME driver files compiled into the arcade core (paths in libretro/mame), the iPhone app's list (Tools/arcade/sources.txt). Each brings all of its games.
+# Capcom
+src/mame/capcom/cps1.cpp
+src/mame/capcom/cps2.cpp
+src/mame/capcom/cps3.cpp
+src/mame/capcom/1942.cpp
+src/mame/capcom/1943.cpp
+src/mame/capcom/commando.cpp
+src/mame/capcom/gng.cpp
+# SNK Neo Geo (MVS)
+src/mame/snk/neogeo.cpp
+# Sega
+src/mame/sega/segas16a.cpp
+src/mame/sega/segas16b.cpp
+src/mame/sega/segas18.cpp
+src/mame/sega/segaorun.cpp
+src/mame/sega/segahang.cpp
+# Namco and Pac-Man
+src/mame/pacman/pacman.cpp
+src/mame/namco/galaga.cpp
+src/mame/namco/mappy.cpp
+src/mame/namco/pacland.cpp
+src/mame/namco/polepos.cpp
+src/mame/namco/namcos1.cpp
+src/mame/galaxian/galaxian.cpp
+# Nintendo
+src/mame/nintendo/dkong.cpp
+src/mame/nintendo/mario.cpp
+src/mame/nintendo/popeye.cpp
+# Konami
+src/mame/konami/tmnt.cpp
+src/mame/konami/simpsons.cpp
+src/mame/konami/xmen.cpp
+src/mame/konami/nemesis.cpp
+src/mame/konami/vendetta.cpp
+src/mame/konami/gradius3.cpp
+src/mame/konami/contra.cpp
+# Williams / Midway / Bally
+src/mame/williams/williams.cpp
+src/mame/williams/midyunit.cpp
+src/mame/williams/midtunit.cpp
+src/mame/williams/midwunit.cpp
+src/mame/bally/mcr.cpp
+src/mame/bally/mcr3.cpp
+src/mame/midw8080/mw8080bw.cpp
+# Others
+src/mame/atari/asteroid.cpp
+src/mame/atari/centiped.cpp
+src/mame/taito/bublbobl.cpp
+src/mame/irem/m72.cpp
+src/mame/technos/ddragon.cpp
+src/mame/gottlieb/gottlieb.cpp
+src/mame/dataeast/btime.cpp
+# American Laser Games (Amiga 500 + Sony LDP-1450 laserdisc, light gun): Tools/patches/mame-alg-laserdisc.patch wires
+# the player to the Amiga's serial port, which MAME 0.289 leaves unconnected
+src/mame/amiga/alg.cpp
