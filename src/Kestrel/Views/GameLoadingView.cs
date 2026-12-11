@@ -24,11 +24,12 @@ public sealed class GameLoadingView : Grid
     private readonly DateTime _start = DateTime.UtcNow;
     private bool _finished;
 
-    public GameLoadingView(Game game, string status = "Starting game")
+    /// immediate: shown at once, with no fade in (the launch window, and the game window that takes over from it).
+    public GameLoadingView(Game game, string status = "Starting game", bool immediate = false)
     {
         IsHitTestVisible = false;
         ClipToBounds = true;
-        Opacity = 0;
+        Opacity = immediate ? 1 : 0;
         Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.35), Easing = new Avalonia.Animation.Easings.CubicEaseOut() } };
 
         // Backdrop: graphite, the cover blurred and enlarged (or the console's gradient), a brand tint, a dark vignette.

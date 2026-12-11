@@ -383,7 +383,18 @@ public sealed class AppModel
 
     public void OpenGame(Game game) => Window.ShowDetail(game);
 
+    /// A game is loading: another press of Play waits for it.
+    private bool _launching;
+
     public async Task PlayAsync(Game game)
+    {
+        if (_launching) return;
+        _launching = true;
+        try { await PlayCoreAsync(game); }
+        finally { _launching = false; }
+    }
+
+    private async Task PlayCoreAsync(Game game)
     {
         if (ExternalEmulator.For(game.System) is { } emulator)
         {
@@ -409,10 +420,17 @@ public sealed class AppModel
                 if (!await card.Finished) return;
             }
         }
+        // The loading screen goes up at once, full screen, while the core loads (seconds for Dolphin, PCSX2 or
+        // Azahar), as the iPhone shows it; the game's window takes over from it.
+        var launch = LaunchWindow(game);
+        launch.Show();
+        launch.Activate();
         EmulatorSession session;
         try { session = await EmulatorSession.StartAsync(game, Pad, Controls.PadTable(game.System)); }
         catch (Exception error)
         {
+            launch.Close();
+            Window.Activate();
             Window.ShowToast(error.Message);
             return;
         }
@@ -436,7 +454,22 @@ public sealed class AppModel
         player.Activate();
         // The library steps aside while a game plays, so it can't cover the game or keep the taskbar up.
         Window.Hide();
+        // The game window is up and showing the same screen: the launch window goes a moment later.
+        Avalonia.Threading.DispatcherTimer.RunOnce(launch.Close, TimeSpan.FromMilliseconds(250));
     }
+
+    /// Full screen like the game's window, with the game's loading screen (cover, console, the hopping mark).
+    private Window LaunchWindow(Game game) => new()
+    {
+        Title = $"{game.DisplayTitle} - Kestrel Lab",
+        Icon = Window.Icon,
+        Background = Avalonia.Media.Brushes.Black,
+        WindowState = TestScripts.Script == null ? WindowState.FullScreen : WindowState.Normal,
+        Width = 1280,
+        Height = 800,
+        WindowStartupLocation = WindowStartupLocation.CenterScreen,
+        Content = new GameLoadingView(game, immediate: true),
+    };
 
     /// Xbox 360, PS3 and Switch: the emulator runs full screen in its own window while the library steps aside. Holding
     /// Start and Back (Select) for 1.5 s, or closing the emulator's window, comes back.

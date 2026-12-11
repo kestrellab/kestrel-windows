@@ -96,7 +96,8 @@ public sealed class PlayerWindow : Window
 
         var root = new Grid();
         root.Children.Add(_screen);
-        root.Children.Add(_loading = new GameLoadingView(session.Game));
+        // Already showing in the launch window, so it carries on without a blink.
+        root.Children.Add(_loading = new GameLoadingView(session.Game, immediate: true));
         root.Children.Add(_badge);
         root.Children.Add(_pauseLayer);
         root.Children.Add(_toast);
