@@ -182,6 +182,7 @@ public sealed class AppModel
         });
         Sync.WifiSyncServer.PhoneProgressChanged = () => Avalonia.Threading.Dispatcher.UIThread.Post(() => SyncChanged?.Invoke());
         Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromSeconds(5));
+        Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = CheckForUpdatesAsync(quiet: true), TimeSpan.FromSeconds(20));
         if (Settings.WifiSync)
         {
             try { Sync.WifiSyncServer.Start(); }
@@ -593,6 +594,29 @@ public sealed class AppModel
     }
 
     public void OpenGame(Game game) => Window.ShowDetail(game);
+
+    /// The update check (Settings › About). Quiet: the daily check at start, only when the player turned it on, and
+    /// only a toast when there is a newer build. Otherwise (Check now) every outcome is told.
+    public async Task CheckForUpdatesAsync(bool quiet)
+    {
+        if (quiet && (!Settings.CheckForUpdates || Settings.LastUpdateCheck is DateTime last && DateTime.UtcNow - last < TimeSpan.FromHours(20))) return;
+        try
+        {
+            var release = await UpdateCheck.CheckAsync();
+            Settings.LastUpdateCheck = DateTime.UtcNow;
+            Settings.Save();
+            if (release != null) Window.ShowToast($"Kestrel Lab build {release.Build} is out: download it from Settings › About");
+            else if (!quiet) Window.ShowToast(AppVersion.Build == null ? "This copy has no build number to compare" : "You have the newest build");
+        }
+        catch (Exception error)
+        {
+            Log.Write("update check: " + error.Message);
+            if (!quiet) Window.ShowToast("Couldn't reach GitHub to check for updates");
+        }
+        UpdateChanged?.Invoke();
+    }
+
+    public event Action? UpdateChanged;
 
     /// A game is loading: another press of Play waits for it.
     private bool _launching;

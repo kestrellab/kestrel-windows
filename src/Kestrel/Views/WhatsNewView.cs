@@ -15,6 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Sync, "Update check",
+            "Settings › About can look for a newer build on GitHub once a day (off until you turn it on), and offers the download when there is one. Releases now come with an installer too."),
         (Icons.Tray, "PS3 packages",
             "Add a PS3 .pkg (and its .rap licence) and Kestrel Lab installs it with RPCS3, then lists the game. Updates and DLC go in beside their game."),
     };

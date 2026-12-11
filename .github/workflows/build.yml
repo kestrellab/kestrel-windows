@@ -898,13 +898,42 @@ jobs:
           path: out/KestrelLab/
           if-no-files-found: error
 
+  # The installer (installer/KestrelLab.iss): the packaged app in an Inno Setup wizard, for main only.
+  installer:
+    name: installer
+    needs: [package]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: KestrelLab-win-x64
+          path: out/KestrelLab
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          $version = ([xml](Get-Content src/Kestrel/Kestrel.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          & $iscc /Q "/DAppVersion=$version" "/DBuild=${{ github.run_number }}" "/DSource=$PWD\out\KestrelLab" "/DOutput=$PWD\setup" installer\KestrelLab.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem setup | Format-Table Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KestrelLab-setup
+          path: setup/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
   # A GitHub release every 15 builds or so, for downloading without signing in: only from main, only when every core and
   # emulator built (MAME included), and only once 15 or more builds have passed since the last release. Run the
   # workflow by hand with "release" ticked to make one sooner.
   release:
     name: release
-    needs: [package, cores, cores-more, cores-computers, cores-extras, cores-alternates, core-mame, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' && needs.core-mame.result == 'success' && needs.cores-more.result == 'success' && needs.cores-computers.result == 'success' && needs.cores-extras.result == 'success' && needs.cores-alternates.result == 'success' && needs.cores-msvc.result == 'success' && needs.emu-xenia.result == 'success' && needs.emu-rpcs3.result == 'success' && needs.emu-ryujinx.result == 'success' && needs.emu-lichii.result == 'success' && needs.emu-cemu.result == 'success' && needs.emu-vita3k.result == 'success' }}
+    needs: [package, installer, cores, cores-more, cores-computers, cores-extras, cores-alternates, core-mame, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' && needs.installer.result == 'success' && needs.core-mame.result == 'success' && needs.cores-more.result == 'success' && needs.cores-computers.result == 'success' && needs.cores-extras.result == 'success' && needs.cores-alternates.result == 'success' && needs.cores-msvc.result == 'success' && needs.emu-xenia.result == 'success' && needs.emu-rpcs3.result == 'success' && needs.emu-ryujinx.result == 'success' && needs.emu-lichii.result == 'success' && needs.emu-cemu.result == 'success' && needs.emu-vita3k.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -941,6 +970,12 @@ jobs:
           name: core-mame
           path: KestrelLab/cores
 
+      - uses: actions/download-artifact@v4
+        if: steps.due.outputs.due == 'true'
+        with:
+          name: KestrelLab-setup
+          path: setup
+
       - name: Publish the release
         if: steps.due.outputs.due == 'true'
         run: |
@@ -952,11 +987,11 @@ jobs:
           {
             echo "Kestrel Lab $version, build $BUILD, for Windows 10 and 11 (64-bit)."
             echo
-            echo "Download $name, unzip it anywhere and run KestrelLab.exe. No games, BIOS, firmware or keys are included: add your own."
+            echo "Download the setup .exe to install it (no administrator rights needed; pick any folder, another drive too), or $name to unzip anywhere and run KestrelLab.exe. No games, BIOS, firmware or keys are included: add your own."
             echo
             echo "## Changes since ${last:-the start}"
             echo
             if [ -n "$last" ] && git rev-parse -q --verify "refs/tags/$last" >/dev/null; then range="$last..HEAD"; else range="HEAD~30..HEAD"; fi
             git log --no-merges --format='- %s' $range
           } > notes.md
-          gh release create "$tag" "$name" --title "Kestrel Lab $version (build $BUILD)" --notes-file notes.md --target "${{ github.sha }}"
+          gh release create "$tag" "$name" setup/*.exe --title "Kestrel Lab $version (build $BUILD)" --notes-file notes.md --target "${{ github.sha }}"

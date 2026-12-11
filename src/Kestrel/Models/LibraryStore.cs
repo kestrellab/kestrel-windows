@@ -132,6 +132,9 @@ public sealed class AppSettings
     public bool AmbientGlow { get; set; } = true;
     /// The time of day in the corner while playing (iOS showClockInGame).
     public bool ShowClock { get; set; }
+    /// Settings › About: look for a newer release on GitHub once a day (off until the player turns it on).
+    public bool CheckForUpdates { get; set; }
+    public DateTime? LastUpdateCheck { get; set; }
     /// Controller rumble (on by default) and its strength, 0.1 to 1 (iOS controllerRumble and its strength).
     public bool Rumble { get; set; } = true;
     public double RumbleStrength { get; set; } = 1;

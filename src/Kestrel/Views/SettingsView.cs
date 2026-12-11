@@ -352,9 +352,20 @@ public sealed class SettingsView : IPage
             Labeled("In a game", "Arrows, Z = B, X = A, A = Y, S = X, Q / W = L / R, Return = Start, Right Shift = Select"),
             Labeled("Pause a game", "Escape")));
 
+        var updates = new ToggleSwitch { IsChecked = settings.CheckForUpdates, OnContent = null, OffContent = null };
+        updates.IsCheckedChanged += (_, _) =>
+        {
+            settings.CheckForUpdates = updates.IsChecked == true;
+            settings.Save();
+            if (settings.CheckForUpdates) _ = _app.CheckForUpdatesAsync(quiet: true);
+        };
         if (Shows("About")) form.Children.Add(Section("About",
-            "Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges.",
+            "The update check asks this project's GitHub releases for the newest build; it sends nothing else, and the download is yours to start. Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges.",
             Labeled("Version", AppVersion.Full),
+            Row("Check for updates once a day", updates, () => updates.IsChecked = !(updates.IsChecked == true), Icons.Sync),
+            UpdateCheck.Available is { } release
+                ? Row($"Download build {release.Build}", Chevron("GitHub"), () => Open(release.Page), Icons.Tray)
+                : Row("Check now", Chevron(""), () => _ = AfterwardsRebuild(_app.CheckForUpdatesAsync(quiet: false)), Icons.Sync),
             Row("Welcome tour", Chevron(""), () => _app.Window.ShowSheet(new OnboardingView(_app)), Icons.Sparkle),
             Row("Open-source licenses", Chevron(""), () => { _detail = "Open-source licenses"; _focus = 0; Build(); }, Icons.Document),
             Row("Source code", Chevron("GitHub"), () => Open("https://github.com/kestrellab/kestrel-windows"), Icons.Code)));
