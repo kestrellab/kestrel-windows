@@ -1,0 +1,28 @@
+diff --git a/src/Ryujinx.Horizon/Services/Bcat/Prepo/PrepoIpcServer.cs b/src/Ryujinx.Horizon/Services/Bcat/Prepo/PrepoIpcServer.cs
+index a5fd93b..8748c02 100644
+--- a/src/Ryujinx.Horizon/Services/Bcat/Prepo/PrepoIpcServer.cs
++++ b/src/Ryujinx.Horizon/Services/Bcat/Prepo/PrepoIpcServer.cs
+@@ -8,12 +8,12 @@ namespace Ryujinx.Horizon.Services.Bcat.Prepo
+     sealed class PrepoIpcServer : IpcServer
+     {
+         private const int MaxSessionsCount = 12;
+-        private const int TotalMaxSessionsCount = MaxSessionsCount * 4;
++        private const int TotalMaxSessionsCount = MaxSessionsCount * 5;
+ 
+         private const int PointerBufferSize = 0x80;
+         private const int MaxDomains = 64;
+         private const int MaxDomainObjects = 16;
+-        private const int MaxPortsCount = 4;
++        private const int MaxPortsCount = 5;
+ 
+         private static readonly ManagerOptions _managerOptions = new(PointerBufferSize, MaxDomains, MaxDomainObjects, false);
+ 
+@@ -26,6 +26,8 @@ namespace Ryujinx.Horizon.Services.Bcat.Prepo
+             _serverManager = new ServerManager(Allocator, Sm, MaxPortsCount, _managerOptions, TotalMaxSessionsCount);
+ 
+ #pragma warning disable IDE0055 // Disable formatting
++            // Kestrel Lab: the original admin port is still there on every firmware, and some games (Mario Kart 8 Deluxe 1.0.0) ask for it.
++            _serverManager.RegisterObjectForServer(new PrepoService(PrepoServicePermissionLevel.Admin),  ServiceName.Encode("prepo:a"),  MaxSessionsCount);
+             _serverManager.RegisterObjectForServer(new PrepoService(PrepoServicePermissionLevel.Admin),  ServiceName.Encode("prepo:a2"), MaxSessionsCount); // 6.0.0+
+             _serverManager.RegisterObjectForServer(new PrepoService(PrepoServicePermissionLevel.Manager), ServiceName.Encode("prepo:m"),  MaxSessionsCount);
+             _serverManager.RegisterObjectForServer(new PrepoService(PrepoServicePermissionLevel.User),    ServiceName.Encode("prepo:u"),  MaxSessionsCount);
