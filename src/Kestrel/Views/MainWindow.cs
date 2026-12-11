@@ -123,6 +123,7 @@ public sealed class MainWindow : Window
                 }, async (step, argument) =>
                 {
                     if (step == "join") await Model.JoinOnlineAsync(argument);
+                    else if (step == "add") await Model.ImportAsync(argument.Split('|'));
                 });
         };
         Closing += (_, _) => Model.Library.Save();
