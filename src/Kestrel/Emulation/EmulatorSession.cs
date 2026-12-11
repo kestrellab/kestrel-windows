@@ -485,7 +485,9 @@ public sealed class EmulatorSession : IDisposable
 
     // MARK: Saves
 
-    private string BatteryPath => Path.Combine(AppPaths.Saves, Game.Id.ToString().ToUpperInvariant() + ".sav");
+    private string BatteryPath => BatteryFile(Game);
+    /// A game's in-game save (battery save; on the PlayStation, its memory card).
+    public static string BatteryFile(Game game) => Path.Combine(AppPaths.Saves, game.Id.ToString().ToUpperInvariant() + ".sav");
 
     private void LoadBattery()
     {

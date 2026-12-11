@@ -50,6 +50,8 @@ public sealed class AppModel
     public List<Sync.SyncConflict> SyncConflicts { get; private set; } = new();
     public event Action? SyncChanged;
     private Guid? _playing;
+    /// The game being played, if any.
+    public Guid? Playing => _playing;
 
     /// Sends a game to the player's other devices through Cloud Sync, or stops sending it (what's already in the
     /// sync folder stays there).

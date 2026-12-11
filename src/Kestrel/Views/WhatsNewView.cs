@@ -15,6 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.SaveState, "Export and import saves",
+            "A game's page can export its in-game save, or a PlayStation memory card, and import one from another emulator. The save it replaces is kept beside it."),
         (Icons.Ethernet, "Game language",
             "Settings › Playing › Game language tells DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn and other games which language to use; Automatic follows Windows. Each game can choose its own."),
         (Icons.Speed, "Frame rate counter",

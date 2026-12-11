@@ -119,6 +119,15 @@ public sealed class GameDetailView : IPage
         var external = Emulation.ExternalEmulator.For(game.System);
         cells.Children.Add(Focusable(Cell(external != null ? $"{external.Name} folder" : "Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));
+        if (external == null)
+        {
+            // The in-game save as a file to keep or move, as on the iPhone's Save files: the PlayStation's is its memory card.
+            var card = game.System == GameSystem.ps1;
+            var hasSave = File.Exists(Emulation.EmulatorSession.BatteryFile(game));
+            if (hasSave) cells.Children.Add(Focusable(Cell(card ? "Export memory card" : "Export save", Icons.SaveState), () => _ = ExportSaveAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            cells.Children.Add(Focusable(Cell(_confirmImport ? "Replace the save? Choose the file" : card ? "Import memory card" : "Import save", Icons.LoadState),
+                () => _ = ImportSaveAsync(hasSave), 18, 1.03).Pad(5, 5, 5, 5));
+        }
         cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(CoverArt.PathFor(game) != null
             ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
@@ -336,6 +345,52 @@ public sealed class GameDetailView : IPage
     {
         _app.Library.NotifyChanged();
         Rebuild();
+    }
+
+    private bool _confirmImport;
+
+    private async Task ExportSaveAsync()
+    {
+        var source = Emulation.EmulatorSession.BatteryFile(_game);
+        var card = _game.System == GameSystem.ps1;
+        var file = await _app.Window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = card ? $"Memory card of {_game.DisplayTitle}" : $"Save of {_game.DisplayTitle}",
+            SuggestedFileName = Path.GetFileNameWithoutExtension(_game.Path) + (card ? ".mcr" : ".srm"),
+        });
+        if (file?.TryGetLocalPath() is not string path) return;
+        try
+        {
+            File.Copy(source, path, overwrite: true);
+            _app.Window.ShowToast("Saved " + Path.GetFileName(path));
+        }
+        catch (Exception error) { _app.Window.ShowToast("Couldn't export: " + error.Message); }
+    }
+
+    /// Replaces the game's save with a file (.srm, .sav, .mcr…). A save that exists is replaced only after a second
+    /// click; a PlayStation card must be a whole 128 KB card, and another console's save the size of the one it replaces.
+    private async Task ImportSaveAsync(bool replaces)
+    {
+        if (_app.Playing == _game.Id) { _app.Window.ShowToast("Close the game first: it would write over the imported save"); return; }
+        if (replaces && !_confirmImport) { _confirmImport = true; Rebuild(); return; }
+        _confirmImport = false;
+        Rebuild();
+        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"Save for {_game.DisplayTitle}" });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
+        var target = Emulation.EmulatorSession.BatteryFile(_game);
+        try
+        {
+            var size = new FileInfo(path).Length;
+            var wrong = _game.System == GameSystem.ps1 ? size != 128 * 1024
+                : size == 0 || size > 128L << 20 || File.Exists(target) && new FileInfo(target).Length != size;
+            if (wrong) { _app.Window.ShowToast(_game.System == GameSystem.ps1 ? "That isn't a PlayStation memory card (128 KB)" : "That save is a different size from this game's"); return; }
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            if (File.Exists(target)) File.Copy(target, target + ".before-import", overwrite: true);
+            AtomicFile.Write(target, await File.ReadAllBytesAsync(path));
+            _app.Window.ShowToast("Imported. The game uses it the next time it starts.");
+            Rebuild();
+        }
+        catch (Exception error) { _app.Window.ShowToast("Couldn't import: " + error.Message); }
     }
 
     private void OpenSaves()
