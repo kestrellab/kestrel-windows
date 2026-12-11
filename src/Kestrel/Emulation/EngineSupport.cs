@@ -20,11 +20,19 @@ public static class Engines
     public static readonly HashSet<string> Cores = new()
     {
         "scummvm_libretro", "prboom_libretro", "tyrquake_libretro", "ecwolf_libretro", "nxengine_libretro", "boom3_libretro",
-        "dice_libretro", "mrboom_libretro", "jumpnbump_libretro",
+        "dice_libretro", "mrboom_libretro", "jumpnbump_libretro", "craft_libretro", "2048_libretro",
+        "vitaquake2_libretro", "vitaquake2_rogue_libretro", "vitaquake2_xatrix_libretro", "vitaquake2_zaero_libretro",
     };
 
-    /// ScummVM keeps its settings (scummvm.ini) in the system directory, so it gets a folder of its own there.
-    public static string? SystemFolder(string core) => core == "scummvm_libretro" ? Path.Combine(SystemRoot, "ScummVM") : null;
+    /// ScummVM keeps its settings (scummvm.ini) in the system directory, so it gets a folder of its own there. Craft
+    /// keeps its world (craft.db) in the system directory: there it is the game's own save folder, as the iPhone keeps
+    /// it with the game's other files.
+    public static string? SystemFolder(string core, string saveFolder) => core switch
+    {
+        "scummvm_libretro" => Path.Combine(SystemRoot, "ScummVM"),
+        "craft_libretro" => saveFolder,
+        _ => null,
+    };
 
     /// ScummVM's themes and engine data, shipped beside the core (cores\scummvm_assets, from ScummVM's own source).
     private static string ScummVMAssets => Path.Combine(AppPaths.Cores, "scummvm_assets");
@@ -103,12 +111,15 @@ public static class Engines
 
     /// The file handed to the core (Engines.launchURL): TyrQuake opens a game folder only when the .pak sits in a folder
     /// named after the game (id1, or a mission pack's hipnotic or rogue); a Quake folder imported without its id1 level
-    /// is opened through an id1 folder of links in the data folder. Jump 'n Bump's game is its data file.
+    /// is opened through an id1 folder of links in the data folder. vitaQuake II likewise opens Quake II from baseq2 (or a
+    /// mission pack's folder beside it). Jump 'n Bump's game is its data file.
     public static string LaunchFile(string core, string file)
     {
         switch (core)
         {
             case "tyrquake_libretro": return QuakeLayout(file);
+            case "vitaquake2_libretro" or "vitaquake2_rogue_libretro" or "vitaquake2_xatrix_libretro" or "vitaquake2_zaero_libretro":
+                return GameFolderLayout(file, "vitaquake2_libretro", Quake2Folders, "baseq2");
             // The library's launcher for Jump 'n Bump is a copy of jumpbump.dat; a placeholder opens the shipped one.
             case "jumpnbump_libretro" when new FileInfo(file) is { Exists: true, Length: < 1024 }:
                 var data = Path.Combine(AppPaths.Cores, "jumpbump.dat");
@@ -119,28 +130,45 @@ public static class Engines
 
     private static readonly HashSet<string> QuakeGameFolders = new(StringComparer.OrdinalIgnoreCase) { "id1", "hipnotic", "rogue", "quoth" };
 
-    private static string QuakeLayout(string file)
+    private static string QuakeLayout(string file) => GameFolderLayout(file, "tyrquake_libretro", QuakeGameFolders, "id1");
+
+    /// Quake II's game folder and its mission packs' (Quake2.packFolders), each beside baseq2.
+    private static readonly HashSet<string> Quake2Folders = new(StringComparer.OrdinalIgnoreCase) { "baseq2", "xatrix", "rogue", "zaero" };
+
+    /// The game's file where its engine finds it: as it is when its folder is one of the engine's game folders,
+    /// otherwise in a folder named `gameFolder` of links to the files beside it (Quake2.launchURL's hidden baseq2).
+    private static string GameFolderLayout(string file, string core, HashSet<string> gameFolders, string gameFolder)
     {
         var parent = Path.GetDirectoryName(file);
-        if (parent == null || QuakeGameFolders.Contains(Path.GetFileName(parent))) return file;
+        if (parent == null || gameFolders.Contains(Path.GetFileName(parent))) return file;
         // In Kestrel Lab's data folder, never in the player's own game folder (on PC games stay where they were added):
-        // one folder per Quake folder, named by its path. Its saves and config end up there too.
+        // one folder per game folder, named by its path. Its saves and config end up there too.
         var key = Convert.ToHexString(global::System.Security.Cryptography.SHA1.HashData(
             global::System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(parent).ToUpperInvariant())))[..12];
-        var hidden = Path.Combine(AppPaths.Saves, "tyrquake_libretro", key);
-        var id1 = Path.Combine(hidden, "id1");
+        var hidden = Path.Combine(AppPaths.Saves, core, key);
+        var games = Path.Combine(hidden, gameFolder);
         try
         {
-            Directory.CreateDirectory(id1);
-            Mirror(parent, id1, skip: hidden);
-            return Path.Combine(id1, Path.GetFileName(file));
+            Directory.CreateDirectory(games);
+            Mirror(parent, games, skip: hidden);
+            return Path.Combine(games, Path.GetFileName(file));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            Log.Write($"couldn't lay out the Quake folder: {error.Message}");
+            Log.Write($"couldn't lay out the {gameFolder} folder: {error.Message}");
             return file;
         }
     }
+
+    /// Quake II or the mission pack whose folder the game's pack is in (the iPhone's LibretroCore.Kind.quake2Pack, which
+    /// the player picks in Game settings there): each is a build of its own that opens its folder beside baseq2.
+    public static string Quake2Core(string file) => Path.GetFileName(Path.GetDirectoryName(file) ?? "").ToLowerInvariant() switch
+    {
+        "xatrix" => "vitaquake2_xatrix_libretro",
+        "rogue" => "vitaquake2_rogue_libretro",
+        "zaero" => "vitaquake2_zaero_libretro",
+        _ => "vitaquake2_libretro",
+    };
 
     /// The folder's files in `target` as hard links (the same drive, no copy), or copies where the drive has none;
     /// subfolders likewise. Windows links need no rights of their own, unlike the iPhone's symbolic links.
@@ -179,6 +207,12 @@ public static class Engines
                 return "Cave Story needs its whole folder: Doukutsu.exe and the data folder beside it. Import the folder (or a ZIP of it).";
             case "boom3_libretro" when Path.GetFileName(folder).ToLowerInvariant() is not ("base" or "d3xp"):
                 return "Doom 3 needs its folder: the base folder with pak000.pk4 to pak004.pk4 (and d3xp beside it for Resurrection of Evil). Import the whole Doom 3 folder.";
+            case "numero_libretro" when SystemFile.Ti83Rom.Installed.Count == 0:
+                return "Add the ROM from your own TI-83 or TI-83 Plus in Settings › System files to run its programs.";
+            // A mission pack runs on Quake II's own data, in baseq2 beside the pack's folder.
+            case "vitaquake2_rogue_libretro" or "vitaquake2_xatrix_libretro" or "vitaquake2_zaero_libretro"
+                when !Directory.Exists(Path.Combine(Path.GetDirectoryName(folder) ?? "", "baseq2")):
+                return $"This mission pack needs Quake II beside it: the baseq2 folder next to its {Path.GetFileName(folder)} folder. Import the whole Quake II folder.";
             default:
                 return null;
         }

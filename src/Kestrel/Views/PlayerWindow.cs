@@ -170,8 +170,9 @@ public sealed class PlayerWindow : Window
         autoSaves.Tick += (_, _) => { AutoSaveTick(); FrameRateTick(); };
         autoSaves.Start();
         Closing += (_, _) => autoSaves.Stop();
-        // Consoles with a touch screen or pointer keep the mouse visible: it is the stylus or the Wii Remote.
-        var usesPointer = _session.Game.System is GameSystem.nds or GameSystem.n3ds or GameSystem.wii or GameSystem.wiiu
+        // Consoles with a touch screen or pointer keep the mouse visible: it is the stylus or the Wii Remote (and on the
+        // TI-83, a click presses the calculator key under it, as a tap does on iPhone).
+        var usesPointer = _session.Game.System is GameSystem.nds or GameSystem.n3ds or GameSystem.wii or GameSystem.wiiu or GameSystem.ti83
             || _computerMouse;
         Cursor = usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
         PointerMoved += (_, e) =>

@@ -153,5 +153,8 @@ public static class CoreOptions
         ["scummvm_mapper_start"] = "RETROKE_SCUMMVM_GUI",
         ["scummvm_mapper_l"] = "RETROK_F1",
         ["scummvm_mapper_r"] = "RETROK_SPACE",
+        // Quake II (vitaQuake II and its mission packs): the software renderer, as on iPhone, whose build has only that
+        // one. The Windows build also has OpenGL, which the player can choose in the game's core options.
+        ["vitaquakeii_renderer"] = "software",
     };
 }

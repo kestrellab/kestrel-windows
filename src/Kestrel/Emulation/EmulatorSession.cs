@@ -109,6 +109,11 @@ public static class CoreCatalog
         [GameSystem.p2000t] = "m2000_libretro",
         [GameSystem.bk] = "bk_libretro",
         [GameSystem.enterprise] = "ep128emu_core_libretro",
+        [GameSystem.pcXT] = "virtualxt_libretro",
+        // The extras batch's consoles and game music (ExtrasBatch.swift), built by cores/build-core-extras.sh.
+        [GameSystem.cassetteVision] = "pd777_libretro",
+        [GameSystem.ti83] = "numero_libretro",
+        [GameSystem.gameMusic] = "gme_libretro",
         // Game engines, and DICE's discrete-logic arcade games. A free game's engine follows its launcher (FreeGameCore).
         [GameSystem.scummvm] = "scummvm_libretro",
         [GameSystem.doom] = "prboom_libretro",
@@ -119,6 +124,8 @@ public static class CoreCatalog
         [GameSystem.doom3] = "boom3_libretro",
         [GameSystem.dice] = "dice_libretro",
         [GameSystem.freeGames] = "mrboom_libretro",
+        // Quake II's mission packs are builds of their own (Engines.Quake2Core).
+        [GameSystem.quake2] = "vitaquake2_libretro",
     };
 
     /// The free games are each built into their own engine; the library's launcher file says which (FreeGames.kind).
@@ -141,6 +148,9 @@ public static class CoreCatalog
         "vircon32_libretro", "fake08_libretro", "lutro_libretro", "uzem_libretro", "tic80_libretro", "wasm4_libretro", "emuscv_libretro",
         "sameduck_libretro", "o2em_libretro", "freechaf_libretro", "zcdi_libretro", "vemulator_libretro", "uw8_libretro", "gametank_libretro",
         "uxn_libretro", "hyperscanemu_libretro", "playdiaemu_libretro",
+        // The extras batch's (LibretroCore.Kind.extrasSaveFolder): PD777's and Game Music Emu's files, Numero's calculator
+        // state. The free games and DICE are engines (Engines.Cores).
+        "pd777_libretro", "numero_libretro", "gme_libretro",
     };
 
     /// A core that keeps each game's files in a save folder of its own: the cores above, the home computers and the
@@ -153,8 +163,14 @@ public static class CoreCatalog
         system == GameSystem.ps2 && SystemFile.Ps2Bios.Installed.Count > 0 && File.Exists(Path.Combine(AppPaths.Cores, "pcsx2_libretro.dll"))
             ? "pcsx2_libretro" : Cores.GetValueOrDefault(system);
 
-    /// The core for this game: its console's, or for a free game the engine its launcher names.
-    public static string? CoreName(Game game) => game.System == GameSystem.freeGames ? FreeGameCore(game.Path) : CoreName(game.System);
+    /// The core for this game: its console's, for a free game the engine its launcher names, and for Quake II the build
+    /// of the mission pack whose folder the game is in.
+    public static string? CoreName(Game game) => game.System switch
+    {
+        GameSystem.freeGames => FreeGameCore(game.Path),
+        GameSystem.quake2 => Engines.Quake2Core(game.Path),
+        _ => CoreName(game.System),
+    };
 
     public static string? CorePath(GameSystem system) => Installed(CoreName(system));
 
@@ -299,7 +315,7 @@ public sealed class EmulatorSession : IDisposable
                 // directory (blueMSX, Atari800, Hatari, Mini vMac, ScummVM).
                 Computers.Prepare(coreName);
                 Engines.Prepare(coreName);
-                var systemFolder = Computers.SystemFolder(coreName) ?? Engines.SystemFolder(coreName);
+                var systemFolder = Computers.SystemFolder(coreName) ?? Engines.SystemFolder(coreName, saves);
                 var content = game.System == GameSystem.n3ds && N3dsDecryption.Ready(game) is string decrypted ? decrypted
                     : game.System.IsRomSet() ? game.Path : Archives.Playable(game);
                 // Options that follow the game file (a computer's model, PUAE's Kickstart) under the game's own.

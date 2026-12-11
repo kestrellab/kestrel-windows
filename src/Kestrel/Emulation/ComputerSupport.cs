@@ -38,7 +38,7 @@ public static class Computers
         "fuse_libretro", "cap32_libretro", "atari800_libretro", "hatari_libretro", "vice_xvic_libretro", "vice_x128_libretro",
         "vice_xplus4_libretro", "vice_xpet_libretro", "81_libretro", "minivmac_libretro", "x1_libretro", "np2kai_libretro",
         "applewin_libretro",
-        "geartowns_libretro", "b2_libretro", "x16emu_libretro", "m2000_libretro", "bk_libretro", "ep128emu_core_libretro",
+        "geartowns_libretro", "b2_libretro", "x16emu_libretro", "m2000_libretro", "bk_libretro", "ep128emu_core_libretro", "virtualxt_libretro",
     };
 
     // MARK: The player's own ROMs
@@ -248,7 +248,7 @@ public static class Computers
         "np2kai_libretro" => new() { "d88", "88d", "d98", "98d", "fdi", "xdf", "hdm", "dup", "2hd", "nfd", "fdd", "hdi", "nhd", "thd", "hdd" },
         "cap32_libretro" => new() { "dsk" },
         "applewin_libretro" => new() { "dsk", "do", "po", "nib", "woz", "2mg", "2img", "hdv" },
-        "x16emu_libretro" => new() { "img" },
+        "x16emu_libretro" or "virtualxt_libretro" => new() { "img" },
         "b2_libretro" => new() { "ssd", "dsd" },
         "ep128emu_core_libretro" => new() { "img", "dsk" },
         "geartowns_libretro" => new() { "d77", "d88", "hdm", "xdf", "img", "mfm", "hdd", "h0", "h1" },
