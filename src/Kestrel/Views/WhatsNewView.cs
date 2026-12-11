@@ -15,12 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Switch 2 .nup games",
-            "Kestrel Lab now opens .nup files (a Switch 2 game with its updates and DLC in one file) and plays them in Lichii."),
-        (Icons.Controller, "Switch updates and DLC go with their game",
-            "An update or DLC file you add is no longer listed as a game of its own: Kestrel Lab reads which game it belongs to from inside the file and gives it to the game when it starts. Ones already listed as games are moved back to their game."),
-        (Icons.Cloud, "Cloud folders stay off C:",
-            "Every file Cloud Sync reads from or writes to iCloud Drive (or another cloud folder on C:) is freed again afterwards, so only the names stay on C:."),
+        (Icons.Drive, "Free up space on C:",
+            "If your sync folder is in iCloud Drive (or another cloud folder on C:), Settings › Cloud Sync › Free up space on C: gives back everything the cloud app downloaded there; the files stay in the cloud. Two-way sync does it after every sync."),
+        (Icons.Cloud, "Upload progress for cloud games",
+            "A game your iPhone is still uploading shows how many of its pieces are in the cloud so far, instead of failing when you try to download it."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

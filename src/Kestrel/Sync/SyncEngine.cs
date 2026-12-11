@@ -551,6 +551,8 @@ public sealed class SyncEngine
             if (hash == null || !retired.Contains(hash)) continue;
             try { File.Delete(Full(relative)); _objects.Remove(relative); } catch (IOException) { }
         }
+        // Whatever the cloud app itself downloaded to C: goes back too: the sync folder there keeps only names.
+        if (_onSystemDrive) CloudFiles.FreeFolder(_root);
         if (!_objects.Contains(SyncLayout.ReadMe))
             try { File.WriteAllText(Full(SyncLayout.ReadMe), SyncLayout.ReadMeText); } catch (IOException) { }
         return new Result(conflicts.OrderBy(c => c.Title).ThenBy(c => c.Slot, StringComparer.Ordinal).ToList(), uploaded, restored);

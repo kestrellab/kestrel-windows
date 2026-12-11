@@ -226,6 +226,39 @@ public sealed class SyncLibrary
         return null;
     }
 
+    /// Which pieces of each blob are in the folder, by hash (a file of one piece counts as piece 0). Names only: nothing
+    /// is downloaded from iCloud Drive or OneDrive to find out.
+    public static Dictionary<string, HashSet<int>> Pieces(string picked)
+    {
+        var result = new Dictionary<string, HashSet<int>>();
+        var root = Root(picked);
+        if (!Directory.Exists(root)) return result;
+        foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        {
+            var name = Path.GetFileName(file);
+            var at = name.LastIndexOf(".part-", StringComparison.Ordinal);
+            var piece = 0;
+            if (at >= 0 && int.TryParse(name.AsSpan(at + 6), out var n)) { piece = n; name = name[..at]; }
+            if (HashInName(name) is not string hash) continue;
+            if (!result.TryGetValue(hash, out var set)) result[hash] = set = new HashSet<int>();
+            set.Add(piece);
+        }
+        return result;
+    }
+
+    /// How many of a game's pieces have arrived, of how many (32 MB each).
+    public static (int have, int need) Arrived(SyncedGame game, Dictionary<string, HashSet<int>> pieces)
+    {
+        int have = 0, need = 0;
+        foreach (var blob in game.Files.Values)
+        {
+            var count = blob.Size == 0 ? 1 : (int)((blob.Size - 1) / SyncEngine.PartSize + 1);
+            need += count;
+            if (pieces.TryGetValue(blob.Hash, out var set)) have += count == 1 ? (set.Count > 0 ? 1 : 0) : set.Count(i => i < count);
+        }
+        return (have, need);
+    }
+
     /// Save slots any device has for a game, by slot name ("battery", "manual-3", ...): the newest revision of each.
     public Dictionary<string, SaveRevision> SavesFor(string gameKey)
     {

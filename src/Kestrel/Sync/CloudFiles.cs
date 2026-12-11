@@ -119,6 +119,31 @@ public static class CloudFiles
         catch (Exception) { } // cldapi.dll missing, not a placeholder, or the provider refuses: the file just stays
     }
 
+    /// Frees every file in a folder that the provider holds a copy of (Explorer's "Free up space"); files not uploaded
+    /// yet are only marked, and go once they are. Returns the bytes given back.
+    public static long FreeFolder(string folder)
+    {
+        long freed = 0;
+        if (!Directory.Exists(folder)) return 0;
+        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var before = OnDisk(file);
+            Free(file);
+            freed += Math.Max(0, before - OnDisk(file));
+        }
+        return freed;
+    }
+
+    /// The bytes a file takes on the drive (0 for a name-only cloud file).
+    public static long OnDisk(string file)
+    {
+        var low = GetCompressedFileSizeW(file, out var high);
+        return low == uint.MaxValue && Marshal.GetLastWin32Error() != 0 ? 0 : ((long)high << 32) + low;
+    }
+
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetCompressedFileSizeW(string path, out uint high);
+
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFileAttributesW(string path);
 

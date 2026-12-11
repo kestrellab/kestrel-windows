@@ -578,6 +578,15 @@ public sealed class SettingsView : IPage
         BuildWifiSync(form);
         var folder = settings.EffectiveSyncFolder;
         if (folder == null) return;
+        var syncRoot = SyncLibrary.Root(folder);
+        if (string.Equals(Path.GetPathRoot(Path.GetFullPath(syncRoot)), Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase))
+            form.Children.Add(Section(null,
+                "The sync folder is on C:. Its files only need to be names there: Kestrel Lab reads what it needs and frees it again. This gives back anything the cloud app downloaded by itself; nothing leaves the cloud.",
+                Row("Free up space on C:", Chevron(""), async () =>
+                {
+                    var freed = await System.Threading.Tasks.Task.Run(() => Sync.CloudFiles.FreeFolder(syncRoot));
+                    _app.Window.ShowToast(freed > 0 ? $"Freed {Game.FormatBytes(freed)} on C:" : "Nothing to free: the sync folder's files are only names on C:");
+                }, Icons.Drive)));
         BuildSyncBothWays(form);
 
         SyncLibrary library;
@@ -591,6 +600,7 @@ public sealed class SettingsView : IPage
         form.Children.Add(Section("Devices", library.Problems.Count == 0 ? null : string.Join(" ", library.Problems),
             devices.Length == 0 ? new[] { Labeled("No devices have synced to this folder yet", "") } : devices));
 
+        var pieces = SyncLibrary.Pieces(folder);
         var local = _app.Library.Games.Where(g => g.Sha256 != null).Select(g => SyncLibrary.SingleFileKey(g.System.RawValue(), g.Sha256!)).ToHashSet();
         var rows = library.Games.OrderBy(g => g.Value.Title).Take(200).Select(pair =>
         {
@@ -600,6 +610,11 @@ public sealed class SettingsView : IPage
             var system = GameSystems.FromRawValue(game.System)?.Tag() ?? game.System;
             if (onPc) return Labeled(game.Title, $"{system} · On this PC · {saves.Count} saved slots");
             var size = Game.FormatBytes(game.Files.Values.Sum(f => f.Size));
+            // A big game reaches the cloud in 32 MB pieces; until all of them have, it can't be downloaded here.
+            var (have, need) = SyncLibrary.Arrived(game, pieces);
+            if (have < need)
+                return Row(game.Title, Chevron($"{system} · Still uploading · {have} of {need} pieces"), () =>
+                    _app.Window.ShowToast($"{game.Title} is still uploading from your other device: {have} of {need} pieces are in the cloud. Keep Kestrel Lab open on it, on Wi-Fi, and check its cloud storage isn't full."), Icons.Cloud);
             return Row(game.Title, Chevron($"{system} · {size} · Download"), () => _ = _app.DownloadCloudGame(game), Icons.Cloud);
         }).ToArray();
         form.Children.Add(Section("Games in the cloud library", "Matched by the game file's contents, as on iPhone. A game that isn't on this PC is downloaded into your data folder when you click it.",
