@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Kestrel.Controller;
 using Kestrel.Models;
 
 namespace Kestrel.Emulation;
@@ -111,6 +112,7 @@ public sealed class ExternalEmulator
             foreach (var file in new[] { SwitchKeysFile, SwitchTitleKeysFile })
                 if (File.Exists(file)) File.Copy(file, Path.Combine(keys, Path.GetFileName(file)), overwrite: true);
             info.Environment["KESTREL_AUTOMAP"] = "1"; // player 1 on the first controller (Kestrel Lab's patch)
+            if (HostedControls.LichiiPadMap(ControlProfiles.Load(), System) is string padmap) info.Environment["KESTREL_PADMAP"] = padmap;
             // The game's Game settings, as a config file of its own (written fresh each start; Lichii fills in the rest).
             info.ArgumentList.Add("-c");
             info.ArgumentList.Add(GameConfig(game, "ini", EmulatorOptions.LichiiConfig(game)));

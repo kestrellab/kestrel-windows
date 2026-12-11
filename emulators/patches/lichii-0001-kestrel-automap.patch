@@ -2,7 +2,7 @@ diff --git a/src/lichii_cmd/lichii.cpp b/src/lichii_cmd/lichii.cpp
 index 10088f8..32dcad1 100644
 --- a/src/lichii_cmd/lichii.cpp
 +++ b/src/lichii_cmd/lichii.cpp
-@@ -678,6 +678,38 @@ extern "C" SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv) {
+@@ -678,6 +678,61 @@ extern "C" SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv) {
          return SDL_APP_FAILURE;
      }
  
@@ -35,6 +35,29 @@ index 10088f8..32dcad1 100644
 +                break;
 +            }
 +            std::this_thread::sleep_for(std::chrono::milliseconds(50)); // SDL lists controllers as they arrive
++        }
++        // Kestrel Lab: KESTREL_PADMAP "target=source,..." (NativeButton indices; source -1 for none) moves the
++        // auto-mapped buttons to the player's layout from Kestrel Lab's Controls settings.
++        const char* padmap = std::getenv("KESTREL_PADMAP");
++        if (!mapped && padmap != nullptr) {
++            const auto original = player.buttons;
++            std::string rest{padmap};
++            while (!rest.empty()) {
++                const auto comma = rest.find(',');
++                const std::string pair = rest.substr(0, comma);
++                rest = comma == std::string::npos ? std::string{} : rest.substr(comma + 1);
++                const auto equals = pair.find('=');
++                if (equals == std::string::npos) {
++                    continue;
++                }
++                const int target = std::atoi(pair.substr(0, equals).c_str());
++                const int source = std::atoi(pair.substr(equals + 1).c_str());
++                if (target < 0 || target >= static_cast<int>(original.size())) {
++                    continue;
++                }
++                player.buttons[target] = source >= 0 && source < static_cast<int>(original.size()) ? original[source] : std::string{};
++            }
++            LOG_INFO(Frontend, "Kestrel Lab: the player's button layout ({})", padmap);
 +        }
 +    }
 +
