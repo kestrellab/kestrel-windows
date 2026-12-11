@@ -536,6 +536,15 @@ public sealed class EmulatorSession : IDisposable
     /// The running game's disc ID (GameCube/Wii) or title ID (3DS), as its core reports them, for finding cheats.
     public Task<GameCheats.Identity> CheatIdentityAsync() => Invoke(() => Core.CheatIdentity());
 
+    /// The running core's options, their categories and current values.
+    public Task<(List<LibretroCore.CoreOption> Options, Dictionary<string, string> Categories, Dictionary<string, string> Values)> CoreOptionsAsync() =>
+        Invoke(() =>
+        {
+            var (options, categories) = Core.OptionList();
+            var values = options.ToDictionary(o => o.Key, o => Core.OptionValue(o.Key) ?? o.Default);
+            return (options, categories, values);
+        });
+
     /// Applies a game's changed settings to the running core.
     public Task<bool> ApplyOptionsAsync(Dictionary<string, string> options) => Invoke(() =>
     {

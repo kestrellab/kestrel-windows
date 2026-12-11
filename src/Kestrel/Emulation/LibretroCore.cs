@@ -18,7 +18,7 @@ public sealed unsafe class LibretroCore : IDisposable
         EnvSetSubsystemInfo = 34, EnvSetControllerInfo = 35, EnvSetMemoryMaps = 36, EnvSetGeometry = 37, EnvGetLanguage = 39,
         EnvSetSerializationQuirks = 44, EnvGetAudioVideoEnable = 47, EnvGetFastForwarding = 49, EnvGetInputBitmasks = 51,
         EnvGetCoreOptionsVersion = 52, EnvSetCoreOptionsDisplay = 55, EnvGetMessageInterfaceVersion = 59, EnvSetContentInfoOverride = 65,
-        EnvGetGameInfoExt = 66;
+        EnvGetGameInfoExt = 66, EnvSetCoreOptions = 53, EnvSetCoreOptionsIntl = 54, EnvSetCoreOptionsV2 = 67, EnvSetCoreOptionsV2Intl = 68;
 
     public const uint DeviceJoypad = 1, DeviceAnalog = 5;
     public const uint JoypadMask = 256;
@@ -551,17 +551,44 @@ public sealed unsafe class LibretroCore : IDisposable
                 *(IntPtr*)data = _saveDirectory;
                 return true;
             case EnvSetVariables:
+            {
+                var found = new List<CoreOption>();
                 for (var variable = (Variable*)data; variable->Key != IntPtr.Zero; variable++)
                 {
                     var key = Read(variable->Key)!;
                     var description = Read(variable->Value) ?? "";
                     // "Description; first|second|third": the first choice is the default.
-                    var choices = description.Contains("; ") ? description[(description.IndexOf("; ", StringComparison.Ordinal) + 2)..] : description;
-                    // Kestrel Lab's value or the game's own only when the core offers it, else the core's default.
+                    var at = description.IndexOf("; ", StringComparison.Ordinal);
+                    var choices = at >= 0 ? description[(at + 2)..] : description;
                     var offered = choices.Split('|');
-                    var value0 = GameOptions.TryGetValue(key, out var own) && offered.Contains(own) ? own
-                        : OptionOverrides.TryGetValue(key, out var chosen) && offered.Contains(chosen) ? chosen : offered[0];
-                    SetVariable(key, value0);
+                    found.Add(new CoreOption(key, at >= 0 ? description[..at] : key, "", "", offered.Select(v => (v, v)).ToArray(), offered[0]));
+                }
+                DeclareOptions(found, new Dictionary<string, string>());
+                return true;
+            }
+            // The newer option lists (v1 and v2, and their translated forms, whose English table comes first): titles,
+            // descriptions, categories and labelled values, which Game settings › Core options shows.
+            case EnvGetCoreOptionsVersion:
+                if (data != null) *(uint*)data = 2;
+                return true;
+            case EnvSetCoreOptions:
+                DeclareOptions(ReadDefinitions((nint*)data, v2: false), new Dictionary<string, string>());
+                return true;
+            case EnvSetCoreOptionsIntl:
+                DeclareOptions(ReadDefinitions(*(nint**)data, v2: false), new Dictionary<string, string>());
+                return true;
+            case EnvSetCoreOptionsV2:
+                DeclareV2((nint*)data);
+                return true;
+            case EnvSetCoreOptionsV2Intl:
+                DeclareV2(*(nint**)data);
+                return true;
+            case EnvSetCoreOptionsDisplay:
+                // struct retro_core_option_display { const char *key; bool visible; }
+                if (data != null && Read(*(nint*)data) is string shown)
+                {
+                    var visible = *((byte*)data + sizeof(nint)) != 0;
+                    lock (_options) { var i = _options.FindIndex(o => o.Key == shown); if (i >= 0) _options[i] = _options[i] with { Visible = visible }; }
                 }
                 return true;
             case EnvGetVariable:
@@ -627,7 +654,6 @@ public sealed unsafe class LibretroCore : IDisposable
             case EnvSetSerializationQuirks:
             case EnvSetPerformanceLevel:
             case EnvSetSupportNoGame:
-            case EnvSetCoreOptionsDisplay:
             case EnvSetContentInfoOverride:
                 return true;
             case EnvSetMessage:
@@ -640,7 +666,6 @@ public sealed unsafe class LibretroCore : IDisposable
                 return true;
             case EnvShutdown:
                 return true;
-            case EnvGetCoreOptionsVersion:
             case EnvGetMessageInterfaceVersion:
             case EnvGetGameInfoExt:
             default:
@@ -649,6 +674,83 @@ public sealed unsafe class LibretroCore : IDisposable
     }
 
     /// Core option overrides, by key, before the core reads them.
+    // MARK: Core options
+
+    /// One option a core offers: its key, title and description, the category it's in (v2), its values with their
+    /// labels, and its default.
+    public sealed record CoreOption(string Key, string Title, string Info, string Category, (string Value, string Label)[] Values, string Default)
+    {
+        public bool Visible { get; init; } = true;
+    }
+
+    private readonly List<CoreOption> _options = new();
+    private Dictionary<string, string> _categories = new();
+
+    /// The core's options (a copy) and its categories' titles, for Game settings.
+    public (List<CoreOption> Options, Dictionary<string, string> Categories) OptionList()
+    {
+        lock (_options) return (_options.ToList(), new Dictionary<string, string>(_categories));
+    }
+
+    /// An option's value now.
+    public string? OptionValue(string key) => _variables.TryGetValue(key, out var value) ? Read(value) : null;
+
+    private void DeclareV2(nint* table)
+    {
+        if (table == null) return;
+        // struct retro_core_options_v2 { categories*; definitions* }; a category is { key, desc, info }.
+        var categories = new Dictionary<string, string>();
+        for (var category = (nint*)table[0]; category != null && category[0] != 0; category += 3)
+            if (Read(category[0]) is string key) categories[key] = Read(category[1]) ?? key;
+        DeclareOptions(ReadDefinitions((nint*)table[1], v2: true), categories);
+    }
+
+    /// Reads retro_core_option_definition (key, desc, info, 128 value/label pairs, default) or its v2 form (key, desc,
+    /// desc_categorized, info, info_categorized, category_key, the pairs, default).
+    private static List<CoreOption> ReadDefinitions(nint* entry, bool v2)
+    {
+        var found = new List<CoreOption>();
+        if (entry == null) return found;
+        var head = v2 ? 6 : 3;
+        var stride = head + 128 * 2 + 1;
+        for (; entry[0] != 0; entry += stride)
+        {
+            var key = Read(entry[0])!;
+            var values = new List<(string, string)>();
+            for (var i = 0; i < 128 && entry[head + i * 2] != 0; i++)
+            {
+                var value = Read(entry[head + i * 2])!;
+                values.Add((value, Read(entry[head + i * 2 + 1]) is { Length: > 0 } label ? label : value));
+            }
+            if (values.Count == 0) continue;
+            var fallback = Read(entry[head + 256]) is string d && values.Any(v => v.Item1 == d) ? d : values[0].Item1;
+            // v2: the title inside its category (desc_categorized) reads better there; the plain one otherwise.
+            var title = v2 && Read(entry[5]) is { Length: > 0 } && Read(entry[2]) is { Length: > 0 } categorized ? categorized : Read(entry[1]) ?? key;
+            var info = (v2 ? Read(entry[3]) : Read(entry[2])) ?? "";
+            found.Add(new CoreOption(key, title, info, v2 ? Read(entry[5]) ?? "" : "", values.ToArray(), fallback));
+        }
+        return found;
+    }
+
+    /// Takes a core's option list and gives each option its value: this game's own (GameOptions), else Kestrel Lab's
+    /// (OptionOverrides), else the core's default; a value is used only when the core offers it.
+    private void DeclareOptions(List<CoreOption> options, Dictionary<string, string> categories)
+    {
+        lock (_options)
+        {
+            _options.Clear();
+            _options.AddRange(options);
+            _categories = categories;
+        }
+        foreach (var option in options)
+        {
+            bool Offered(string v) => option.Values.Any(o => o.Value == v);
+            var value = GameOptions.TryGetValue(option.Key, out var own) && Offered(own) ? own
+                : OptionOverrides.TryGetValue(option.Key, out var chosen) && Offered(chosen) ? chosen : option.Default;
+            SetVariable(option.Key, value);
+        }
+    }
+
     public void SetVariable(string key, string value)
     {
         if (_variables.TryGetValue(key, out var old))

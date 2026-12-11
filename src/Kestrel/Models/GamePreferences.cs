@@ -33,6 +33,8 @@ public sealed class GamePreferences
     public static readonly double[] Sensitivities = { 0.5, 0.75, 1, 1.25, 1.5, 2 };
     /// Wii: pointing up moves the pointer down.
     public bool MotionInvert { get; set; }
+    /// Core options the player changed for this game in Game settings › Core options (key -> value).
+    public Dictionary<string, string> OwnCoreOptions { get; set; } = new();
 
     public static string MotionTitle(MotionSource source) => source switch
     {
@@ -74,6 +76,16 @@ public sealed class GamePreferences
     public bool HasOwnSettings(GameSystem system) => Resolutions(system) != null || system is GameSystem.gamecube or GameSystem.wii or GameSystem.nds;
 
     /// The core options this game starts with, over Kestrel Lab's defaults.
+    /// Core options that Game settings' own rows set (resolution, widescreen, HD textures, screen order): the core
+    /// options list leaves them to those rows.
+    public static HashSet<string> ManagedKeys(GameSystem system)
+    {
+        var keys = new HashSet<string> { "dolphin_widescreen_hack", "melonds_screen_layout" };
+        if (Resolutions(system) is { } resolution) keys.Add(resolution.key);
+        if (TexturePacks.Option(system) is string texture) keys.Add(texture);
+        return keys;
+    }
+
     public Dictionary<string, string> CoreOptions(Game game)
     {
         var system = game.System;
@@ -83,6 +95,7 @@ public sealed class GamePreferences
         // HD texture packs: the emulators look for them only when asked, and asking costs a folder scan at start.
         if (HdTextures && TexturePacks.Option(system) is string option && TexturePacks.HasPack(game)) options[option] = "enabled";
         if (system == GameSystem.nds) options["melonds_screen_layout"] = DsSwapScreens ? "Bottom/Top" : "Top/Bottom";
+        foreach (var (key, value) in OwnCoreOptions) options[key] = value;
         return options;
     }
 

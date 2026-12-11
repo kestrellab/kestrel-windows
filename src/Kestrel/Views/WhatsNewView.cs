@@ -15,6 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Sliders, "Core options",
+            "Pause a game, open Game settings › Core options: every option the emulator offers, grouped as it groups them, with what each does. Changes are kept for that game; Reset puts them back."),
         (Icons.Grid, "Landscape tiles",
             "Settings › Layout › Tile shape: choose Landscape to show each game's wide art from SteamGridDB in the controller grid, or keep Portrait box covers."),
         (Icons.Photo, "Switch covers fit their tiles",

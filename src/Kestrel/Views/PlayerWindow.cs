@@ -22,7 +22,13 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, resolution, widescreen, dsSwap, hdTextures, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, resolution, widescreen, dsSwap, hdTextures, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
+    /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
+    private List<LibretroCore.CoreOption>? _coreOptions;
+    private Dictionary<string, string> _coreCategories = new();
+    private Dictionary<string, string> _coreValues = new();
+    private int _coreIndex;
+    private Vector _coreScroll;
     private readonly GamePreferences _prefs;
     /// The game's own settings, open in the card (iOS GamePreferencesView).
     private List<SettingRow>? _settingRows;
@@ -324,6 +330,7 @@ public sealed class PlayerWindow : Window
         _confirmRestart = false;
         _picking = null;
         _settingRows = null;
+        _coreOptions = null;
         _cheats = null;
         Cursor = Cursor.Default;
         _session.FastForwardHeld = _session.RewindHeld = false;
@@ -375,6 +382,10 @@ public sealed class PlayerWindow : Window
         if (_cheats != null)
         {
             actions = CheatsPanel();
+        }
+        else if (_coreOptions != null)
+        {
+            actions = CoreOptionsPanel();
         }
         else if (_settingRows != null)
         {
@@ -565,6 +576,134 @@ public sealed class PlayerWindow : Window
 
     private void RunTestScript(string script) => TestScripts.Run(this, script, OnKeyDown, OnKeyUp);
 
+    // MARK: Core options
+
+    private async System.Threading.Tasks.Task OpenCoreOptions()
+    {
+        var (options, categories, values) = await _session.CoreOptionsAsync();
+        var managed = GamePreferences.ManagedKeys(_session.Game.System);
+        // In the core's category order, then its own order within each.
+        var order = options.Select(o => o.Category).Distinct().ToList();
+        _coreOptions = options.Where(o => !managed.Contains(o.Key)).OrderBy(o => order.IndexOf(o.Category)).ToList();
+        _coreCategories = categories;
+        _coreValues = values;
+        _coreIndex = 0;
+        _coreScroll = default;
+        BuildPauseCard();
+    }
+
+    private void CloseCoreOptions()
+    {
+        _coreOptions = null;
+        BuildPauseCard();
+    }
+
+    /// The options shown: the ones the core marks visible.
+    private List<LibretroCore.CoreOption> ShownCoreOptions() => _coreOptions?.Where(o => o.Visible).ToList() ?? new();
+
+    private string CoreValueLabel(LibretroCore.CoreOption option)
+    {
+        var value = _coreValues.TryGetValue(option.Key, out var v) ? v : option.Default;
+        var label = option.Values.FirstOrDefault(p => p.Value == value).Label ?? value;
+        return label.Length > 0 ? char.ToUpperInvariant(label[0]) + label[1..] : label;
+    }
+
+    private async void ChangeCoreOption(int index, int step)
+    {
+        var shown = ShownCoreOptions();
+        var game = _session.Game;
+        if (index == 0)
+        {
+            // Reset: every option this game changed goes back to Kestrel Lab's choice or the core's default.
+            if (_prefs.OwnCoreOptions.Count == 0) return;
+            var reset = new Dictionary<string, string>();
+            foreach (var key in _prefs.OwnCoreOptions.Keys)
+                if (_coreOptions!.FirstOrDefault(o => o.Key == key) is { } option)
+                    reset[key] = LibretroCore.OptionOverrides.TryGetValue(key, out var preset) && option.Values.Any(p => p.Value == preset) ? preset : option.Default;
+            _prefs.OwnCoreOptions.Clear();
+            _prefs.Save(game.Id);
+            foreach (var (key, value) in reset) _coreValues[key] = value;
+            BuildPauseCard();
+            await _session.ApplyOptionsAsync(reset);
+            _app.Window.ShowToast("Core options reset. Some take effect after a restart.");
+            return;
+        }
+        if (index - 1 >= shown.Count) return;
+        var chosen = shown[index - 1];
+        var current = _coreValues.TryGetValue(chosen.Key, out var now) ? now : chosen.Default;
+        var at = Array.FindIndex(chosen.Values, p => p.Value == current);
+        var next = chosen.Values[((at < 0 ? 0 : at) + step + chosen.Values.Length) % chosen.Values.Length].Value;
+        _coreValues[chosen.Key] = next;
+        _prefs.OwnCoreOptions[chosen.Key] = next;
+        _prefs.Save(game.Id);
+        BuildPauseCard();
+        await _session.ApplyOptionsAsync(new Dictionary<string, string> { [chosen.Key] = next });
+    }
+
+    private Control CoreOptionsPanel()
+    {
+        var heading = KTheme.Display("Core options", 17, FontWeight.SemiBold);
+        var shown = ShownCoreOptions();
+        _coreIndex = Math.Clamp(_coreIndex, 0, shown.Count);
+        var rows = new List<Control>();
+        Control? focusedRow = null;
+        string? category = null;
+        for (var i = 0; i <= shown.Count; i++)
+        {
+            var index = i;
+            var focused = i == _coreIndex;
+            Control content;
+            if (i == 0)
+            {
+                content = UI.HStack(9, KTheme.Icon(Icons.Restart, 13), KTheme.Body(_prefs.OwnCoreOptions.Count == 0
+                    ? "All at their defaults" : $"Reset {_prefs.OwnCoreOptions.Count} changed option{(_prefs.OwnCoreOptions.Count == 1 ? "" : "s")}", 13.5, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+            }
+            else
+            {
+                var option = shown[i - 1];
+                if (option.Category != category)
+                {
+                    category = option.Category;
+                    if (category.Length > 0)
+                        rows.Add(KTheme.Body(_coreCategories.TryGetValue(category, out var title) ? title : category, 12, FontWeight.SemiBold, 0.55).Pad(4, 8, 0, 0));
+                }
+                var changed = _prefs.OwnCoreOptions.ContainsKey(option.Key);
+                var value = KTheme.Body((focused ? "‹ " : "") + CoreValueLabel(option) + (focused ? " ›" : ""), 13, FontWeight.SemiBold).With(t =>
+                    t.Foreground = changed ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.7));
+                DockPanel.SetDock(value, Dock.Right);
+                var name = KTheme.Body(option.Title, 13.5).With(t => { t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(0, 0, 10, 0); });
+                var line = new DockPanel();
+                line.Children.Add(value);
+                line.Children.Add(name);
+                content = line;
+            }
+            var border = new Border
+            {
+                Child = content, Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(10),
+                Background = KTheme.Tint(focused ? 0.12 : 0.045), BorderThickness = new Thickness(focused ? 2 : 1),
+                BorderBrush = focused ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.075),
+            };
+            border.Tap(() => { _coreIndex = index; ChangeCoreOption(index, 1); });
+            rows.Add(border);
+            if (focused) focusedRow = border;
+        }
+        var list = new ScrollViewer { MaxHeight = 360, Content = UI.VStack(5, rows.ToArray()) };
+        var saved = _coreScroll;
+        Dispatcher.UIThread.Post(() =>
+        {
+            list.Offset = saved;
+            list.ScrollChanged += (_, _) => _coreScroll = list.Offset;
+            focusedRow?.BringIntoView();
+        }, DispatcherPriority.Loaded);
+        var info = _coreIndex > 0 && _coreIndex <= shown.Count && shown[_coreIndex - 1].Info.Length > 0 ? shown[_coreIndex - 1].Info
+            : "This game's own choices of the emulator's options. Left and right or a click change one; Back, Esc or B returns. Some take effect after a restart.";
+        var help = KTheme.Body(info, 11.5, opacity: 0.5);
+        help.TextWrapping = TextWrapping.Wrap;
+        help.MaxHeight = 60;
+        var back = BackRow(CloseCoreOptions);
+        return UI.VStack(8, heading, list, back, help);
+    }
+
     // MARK: Cheats
 
     private Control CheatsPanel()
@@ -743,6 +882,7 @@ public sealed class PlayerWindow : Window
         if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
         if (TexturePacks.Option(system) != null) _settingRows.Add(SettingRow.hdTextures);
+        if (_session.Core.OptionList().Options.Count > 0) _settingRows.Add(SettingRow.coreOptions);
         AddMotionRows();
         _settingIndex = 0;
         BuildPauseCard();
@@ -771,6 +911,7 @@ public sealed class PlayerWindow : Window
         SettingRow.resolution => "Internal resolution",
         SettingRow.widescreen => "Widescreen",
         SettingRow.hdTextures => "HD textures",
+        SettingRow.coreOptions => "Core options",
         _ => "Swap screens",
     };
 
@@ -793,6 +934,7 @@ public sealed class PlayerWindow : Window
             SettingRow.sensitivity => $"{_prefs.MotionSensitivity:0.##}×",
             SettingRow.invert => OnOff(_prefs.MotionInvert),
             SettingRow.recenter => "Recenter",
+            SettingRow.coreOptions => _prefs.OwnCoreOptions.Count == 0 ? "Defaults" : $"{_prefs.OwnCoreOptions.Count} changed",
             _ => OnOff(_prefs.DsSwapScreens),
         };
     }
@@ -827,6 +969,9 @@ public sealed class PlayerWindow : Window
                 var level = Array.IndexOf(levels, _prefs.MotionSensitivity);
                 _prefs.MotionSensitivity = levels[(Math.Max(0, level < 0 ? 2 : level) + step + levels.Length) % levels.Length];
                 break;
+            case SettingRow.coreOptions:
+                await OpenCoreOptions();
+                return;
             case SettingRow.recenter:
                 WiiMotion.Recenter();
                 _app.Window.ShowToast("Recentered: where you point now is the middle of the screen");
@@ -905,6 +1050,21 @@ public sealed class PlayerWindow : Window
     private void HandlePaused(PadCommand command)
     {
         if (!_paused) return;
+        if (_coreOptions != null)
+        {
+            var count = 1 + ShownCoreOptions().Count;
+            switch (command)
+            {
+                case PadCommand.up: if (_coreIndex > 0) _coreIndex--; break;
+                case PadCommand.down: if (_coreIndex < count - 1) _coreIndex++; break;
+                case PadCommand.left: ChangeCoreOption(_coreIndex, -1); return;
+                case PadCommand.right or PadCommand.confirm: ChangeCoreOption(_coreIndex, 1); return;
+                case PadCommand.back or PadCommand.menu: CloseCoreOptions(); return;
+                default: return;
+            }
+            BuildPauseCard();
+            return;
+        }
         if (_cheats != null)
         {
             if (_cheatName != null) { if (command is PadCommand.back or PadCommand.menu) { _cheatName = _cheatCode = null; BuildPauseCard(); } return; }
