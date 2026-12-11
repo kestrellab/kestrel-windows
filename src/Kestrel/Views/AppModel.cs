@@ -319,6 +319,8 @@ public sealed class AppModel
         }
         // Games first, so saves and manuals in the same drop find the games they belong to.
         var gameFiles = files.Where(path => SystemFile.Recognise(path) == null && !Manuals.IsManual(path) && !SaveImport.Handles(path)).ToList();
+        if (gameFiles.Any(Emulation.Ps3Packages.IsPackage))
+            Window.ShowToast("Installing the PS3 package with RPCS3… this can take a few minutes");
         if (gameFiles.Count > 0)
         {
             var (count, notGames) = await Task.Run(() => Library.AddFiles(gameFiles));
@@ -341,6 +343,7 @@ public sealed class AppModel
         if (unknown.Count == 1) parts.Add($"can't tell which console {unknown[0]} is for");
         else if (unknown.Count > 1) parts.Add($"{unknown.Count} files not recognised");
         parts.AddRange(packNotes);
+        parts.AddRange(Library.Ps3InstallProblems);
         var text = string.Join("; ", parts) + extras;
         text = text.TrimStart(';', ' ');
         Window.ShowToast(text.Length > 0 ? char.ToUpperInvariant(text[0]) + text[1..] : "Nothing to add");

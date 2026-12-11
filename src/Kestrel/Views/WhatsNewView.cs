@@ -15,16 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Sliders, "Choose the emulator",
-            "Consoles with more than one emulator (NES, Super NES, Game Boy, GBA, PlayStation, DS, Saturn, PS2 and more) can use another: pick a default per console in Settings › Emulator cores, or one per game in Game settings › Core while paused. Includes Nestopia, FCEUmm, bsnes, SameBoy, Gambatte, gpSP, SwanStation, Beetle PSX, DeSmuME and Yabause."),
-        (Icons.Controller, "Every iPhone system, now on PC",
-            "Cassette Vision, IBM PC/XT, TI-83 (with your own ROM), Quake II and its mission packs, and game music (NSF, SPC, VGM and more)."),
-        (Icons.Keyboard, "Home computers",
-            "C64, Amiga, DOS, MSX, ZX Spectrum, Amstrad CPC, Atari 8-bit and ST, Mac, Apple II, PC-98, BBC Micro and more. They take your keyboard and mouse: hold Esc for the menu."),
-        (Icons.Controller, "Classic PC game engines",
-            "ScummVM, Doom, Doom 3, Quake, Wolfenstein 3D, Cave Story and RPG Maker play your own copies of those games."),
-        (Icons.Sparkle, "Add the free games",
-            "Settings › Add files › Add the free games puts Mr. Boom, Jump 'n Bump, Craft, 2048 and DICE's discrete-logic games (Pong, Breakout and more) in your library."),
+        (Icons.Tray, "PS3 packages",
+            "Add a PS3 .pkg (and its .rap licence) and Kestrel Lab installs it with RPCS3, then lists the game. Updates and DLC go in beside their game."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
