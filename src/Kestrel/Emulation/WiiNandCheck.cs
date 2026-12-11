@@ -236,14 +236,16 @@ public static partial class WiiNand
             // 1. Plain image, keys.bin beside it.
             var plainOut = Path.Combine(work, "plain");
             var (written, writeFailed) = BootMii.Extract(BuildImage(files, key, ecc: false, appendKeys: null), keys, plainOut, CancellationToken.None);
-            Check(written == included.Count && writeFailed == 0 && Matches(plainOut, out var plainDetail),
+            var plainMatches = Matches(plainOut, out var plainDetail);
+            Check(written == included.Count && writeFailed == 0 && plainMatches,
                 $"plain nand.bin + keys.bin: {written} files written, {writeFailed} failed {plainDetail}");
             Check(File.Exists(Path.Combine(plainOut, "shared2", "a__3a__b__5f____5f__c")), "names escaped as Dolphin does (a:b__c -> a__3a__b__5f____5f__c)");
 
             // 2. ECC image with the keys at its end.
             var eccOut = Path.Combine(work, "ecc");
             (written, writeFailed) = BootMii.Extract(BuildImage(files, key, ecc: true, appendKeys: keys), null, eccOut, CancellationToken.None);
-            Check(written == included.Count && writeFailed == 0 && Matches(eccOut, out var eccDetail),
+            var eccMatches = Matches(eccOut, out var eccDetail);
+            Check(written == included.Count && writeFailed == 0 && eccMatches,
                 $"ECC nand.bin with keys appended: {written} files written {eccDetail}");
 
             // 3. Another Wii's keys.
@@ -270,7 +272,8 @@ public static partial class WiiNand
             var backups = Path.Combine(work, "Wii import backups");
             var scratch = Path.Combine(work, "unpacking");
             var first = ImportInto(new[] { keysFile, nandFile }, new WiiNandImportOptions(), nand, backups, scratch, null, CancellationToken.None);
-            Check(first.Succeeded && first.Added == included.Count && first.Replaced == 0 && first.HasMiiChannel && Matches(nand, out var firstDetail),
+            var firstMatches = Matches(nand, out var firstDetail);
+            Check(first.Succeeded && first.Added == included.Count && first.Replaced == 0 && first.HasMiiChannel && firstMatches,
                 $"import into an empty NAND: {first.Summary} {string.Join(" ", first.Problems)} {firstDetail}");
             Check(!Directory.Exists(scratch), "the decrypted copy is removed afterwards");
             Check(File.Exists(nandFile), "the player's nand.bin is left where it was");
