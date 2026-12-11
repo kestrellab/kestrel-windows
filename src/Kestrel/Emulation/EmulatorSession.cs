@@ -44,6 +44,58 @@ public static class CoreCatalog
         [GameSystem.jaguar] = "virtualjaguar_libretro",
         // Saturn: the player's own BIOS (Settings > System files).
         [GameSystem.saturn] = "mednafen_saturn_libretro",
+        // The iPhone's later batches (LibretroCore.Kind.forSystem and ThirdBatch.swift), built by cores/build-core-more.sh.
+        [GameSystem.arcade] = "mame_libretro",
+        [GameSystem.neoGeo] = "geolith_libretro",
+        [GameSystem.neoGeoCD] = "geolith_libretro",
+        [GameSystem.atari7800] = "prosystem_libretro",
+        [GameSystem.atari5200] = "a5200_libretro",
+        [GameSystem.colecoVision] = "gearcoleco_libretro",
+        [GameSystem.intellivision] = "freeintv_libretro",
+        [GameSystem.pcfx] = "mednafen_pcfx_libretro",
+        [GameSystem.pokemonMini] = "pokemini_libretro",
+        [GameSystem.channelF] = "freechaf_libretro",
+        [GameSystem.odyssey2] = "o2em_libretro",
+        [GameSystem.gameAndWatch] = "gw_libretro",
+        [GameSystem.vectrex] = "vecx_libretro",
+        [GameSystem.superCassetteVision] = "emuscv_libretro",
+        [GameSystem.superGrafx] = "mednafen_supergrafx_libretro",
+        [GameSystem.supervision] = "potator_libretro",
+        [GameSystem.megaDuck] = "sameduck_libretro",
+        // NAOMI and Atomiswave boards run on Flycast, as on iPhone.
+        [GameSystem.naomi] = "flycast_libretro",
+        [GameSystem.atomiswave] = "flycast_libretro",
+        [GameSystem.pico8] = "fake08_libretro",
+        [GameSystem.tic80] = "tic80_libretro",
+        [GameSystem.wasm4] = "wasm4_libretro",
+        [GameSystem.lowResNX] = "lowresnx_libretro",
+        [GameSystem.arduboy] = "arduous_libretro",
+        [GameSystem.uzebox] = "uzem_libretro",
+        [GameSystem.vircon32] = "vircon32_libretro",
+        [GameSystem.lutro] = "lutro_libretro",
+        [GameSystem.chip8] = "jaxe_libretro",
+        [GameSystem.cdi] = "zcdi_libretro",
+        [GameSystem.creatiVision] = "jollycv_libretro",
+        [GameSystem.myVision] = "jollycv_libretro",
+        [GameSystem.vmu] = "vemulator_libretro",
+        [GameSystem.hyperScan] = "hyperscanemu_libretro",
+        [GameSystem.playdia] = "playdiaemu_libretro",
+        [GameSystem.microW8] = "uw8_libretro",
+        [GameSystem.gameTank] = "gametank_libretro",
+        [GameSystem.uxn] = "uxn_libretro",
+    };
+
+    /// Arcade sets: the zip is the game (its ROM chips, by name), opened by the core as it is, never unpacked.
+    public static bool IsRomSet(this GameSystem system) => system is GameSystem.arcade or GameSystem.naomi or GameSystem.atomiswave;
+
+    /// Cores that write files of their own beside a game (fake-08's cart data, Lutro's saves, Vircon32's memory card,
+    /// Uzebox EEPROM...) under fixed names: each game gets a save folder of its own so two games never share one
+    /// (the iPhone's thirdBatchSaveFolder).
+    public static readonly HashSet<string> SaveFolderCores = new()
+    {
+        "vircon32_libretro", "fake08_libretro", "lutro_libretro", "uzem_libretro", "tic80_libretro", "wasm4_libretro", "emuscv_libretro",
+        "sameduck_libretro", "o2em_libretro", "freechaf_libretro", "zcdi_libretro", "vemulator_libretro", "uw8_libretro", "gametank_libretro",
+        "uxn_libretro", "hyperscanemu_libretro", "playdiaemu_libretro",
     };
 
     /// PlayStation 2 has two cores, as on iPhone: PCSX2 (the more compatible and faster one) needs a BIOS from the
@@ -106,8 +158,8 @@ public sealed class EmulatorSession : IDisposable
     public int EffectiveSpeed => FastForwardHeld ? 4 : Math.Max(1, Speed);
 
     /// The consoles iOS rewinds (GameSystem.supportsRewind), plus Mega CD on a PC.
-    public bool SupportsRewind => Game.System is GameSystem.nes or GameSystem.snes or GameSystem.genesis or GameSystem.segaCD
-        or GameSystem.gb or GameSystem.gbc or GameSystem.gba or GameSystem.ps1 or GameSystem.nds;
+    /// The iPhone's list now also has the small-state consoles of the later batches (RewindsCheaply).
+    public bool SupportsRewind => Game.System == GameSystem.segaCD || Game.System.RewindsCheaply();
     public bool CanRewind => SupportsRewind && !_history.Unavailable;
 
     private readonly RewindHistory _history = new();
@@ -157,13 +209,16 @@ public sealed class EmulatorSession : IDisposable
             {
                 CoreAssets.Install(dll, AppPaths.SystemFiles);
                 WiiMotion.Configure(game, GamePreferences.For(game.Id));
-                var core = LibretroCore.Load(dll, AppPaths.SystemFiles, AppPaths.Saves);
+                var saves = CoreCatalog.SaveFolderCores.Contains(Path.GetFileNameWithoutExtension(dll))
+                    ? AppPaths.Ensure(Path.Combine(AppPaths.Saves, Path.GetFileNameWithoutExtension(dll), game.Id.ToString().ToUpperInvariant()))
+                    : AppPaths.Saves;
+                var core = LibretroCore.Load(dll, AppPaths.SystemFiles, saves);
                 core.GameOptions = GamePreferences.For(game.Id).CoreOptions(game);
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable };
                 core.Buttons = session.ButtonsFor;
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = pad.Axis;
-                core.Start(game.System == GameSystem.n3ds && N3dsDecryption.Ready(game) is string decrypted ? decrypted : Archives.Playable(game));
+                core.Start(game.System == GameSystem.n3ds && N3dsDecryption.Ready(game) is string decrypted ? decrypted : game.System.IsRomSet() ? game.Path : Archives.Playable(game));
                 // Azahar opens the game while setting up its graphics and can only say so in a message.
                 if (game.System == GameSystem.n3ds && core.ContextResetMessage is string failure)
                     throw new InvalidOperationException($"The 3DS core couldn't open this game ({failure.TrimEnd('!', '.', ' ')}). If it's encrypted, add your aes_keys.txt in Settings › System files.");

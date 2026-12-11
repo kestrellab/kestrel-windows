@@ -2,21 +2,39 @@ using System.Text.Json.Serialization;
 
 namespace Kestrel.Models;
 
-/// The consoles of the iOS app's first block (Texel/Models/GameSystem.swift), in the same order, which is release order
-/// and tab order. The JSON names are the Swift raw values, so the sync catalog and library files match the iPhone's.
-/// Later iOS batches (home computers, engines, fantasy consoles) come with their cores (PLAN.md).
+/// Every system of the iOS app (Texel/Models/GameSystem.swift), declared in the iPhone's order with the PC-only systems
+/// beside their neighbours. The JSON names are the Swift raw values, so the sync catalog and library files match the
+/// iPhone's. Systems are only ever added at the end (the enum is serialised by name, but the order is kept anyway); tab
+/// order is `GameSystems.TabOrder`. Everything the later batches need is in MoreSystems.cs.
 [JsonConverter(typeof(JsonStringEnumConverter<GameSystem>))]
 public enum GameSystem
 {
     atari2600, nes, sg1000, masterSystem, snes, pcEngine, genesis, segaCD, gb, lynx, jaguar, gameGear, virtualBoy, gbc, ngp,
     wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, xbox360, ps3, n3ds, vita, wiiu, dreamcast, nintendoSwitch, nintendoSwitch2,
     arcade, neoGeo, neoGeoCD,
+    // The second batch of consoles.
+    intellivision, colecoVision, atari5200, atari7800, pcfx, pokemonMini,
+    // Home computers, then the second set of them.
+    msx, c64, amiga, dos,
+    pet, appleII, atari8bit, vic20, zx81, zxSpectrum, x1, pc98, amstradCPC, plus4, mac, c128, atariST,
+    // The third batch, the fantasy consoles, the fourth batch and the fantasy consoles added with it (ThirdBatch.swift).
+    channelF, odyssey2, gameAndWatch, vectrex, superCassetteVision, superGrafx, supervision, megaDuck, cd32, naomi, atomiswave,
+    pico8, tic80, wasm4, lowResNX, arduboy, uzebox, vircon32, lutro, chip8,
+    cdi, creatiVision, myVision, vmu, hyperScan, playdia,
+    microW8, gameTank, uxn,
+    // Game engines.
+    scummvm, doom, quake, wolf3d, caveStory, rpgMaker,
+    // The extras batch (ExtrasBatch.swift): computers, consoles, then engines.
+    fmTowns, bbcMicro, commanderX16, pcXT, p2000t, bk, enterprise,
+    cassetteVision, ti83, dice,
+    doom3, quake2, freeGames, gameMusic,
 }
 
 public static class GameSystems
 {
-    /// Every system in tab order.
-    public static readonly GameSystem[] TabOrder = Enum.GetValues<GameSystem>();
+    /// Every system in tab order, as the iPhone's GameSystem.tabOrder: the later batches each moved to its place by
+    /// release (MoreSystems.BuildTabOrder).
+    public static readonly GameSystem[] TabOrder = MoreSystems.BuildTabOrder();
 
     public static string RawValue(this GameSystem system) => system.ToString();
 
@@ -60,7 +78,7 @@ public static class GameSystems
         GameSystem.arcade => "Arcade",
         GameSystem.neoGeo => "Neo Geo",
         GameSystem.neoGeoCD => "Neo Geo CD",
-        _ => system.ToString(),
+        _ => MoreSystems.Name(system) ?? system.ToString(),
     };
 
     /// Short tag for chips, tiles and the overlay.
@@ -102,7 +120,7 @@ public static class GameSystems
         GameSystem.arcade => "ARCADE",
         GameSystem.neoGeo => "NEO GEO",
         GameSystem.neoGeoCD => "NGCD",
-        _ => system.ToString().ToUpperInvariant(),
+        _ => MoreSystems.Tag(system) ?? system.ToString().ToUpperInvariant(),
     };
 
     /// Width over height of this system's retail box.
@@ -117,12 +135,67 @@ public static class GameSystems
         GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 => 600.0 / 900.0,
         GameSystem.neoGeoCD => 1.0,
         GameSystem.ps3 => 0.79,
-        _ => 0.71,
+        _ => MoreSystems.BoxAspect(system) ?? 0.71,
     };
 
+    /// GameSystem.supportsSaveStates, with the PC-only systems whose emulators run outside Kestrel Lab. The later
+    /// batches' engines that keep no states are listed in MoreSystems.WithoutStates.
     public static bool SupportsSaveStates(this GameSystem system) =>
         system != GameSystem.wiiu && system != GameSystem.vita && system != GameSystem.nintendoSwitch && system != GameSystem.nintendoSwitch2
-        && system != GameSystem.xbox360 && system != GameSystem.ps3;
+        && system != GameSystem.xbox360 && system != GameSystem.ps3 && !MoreSystems.WithoutStates.Contains(system);
+
+    /// Home computers: a keyboard, disks to change, and for some a mouse (GameSystem.isComputer).
+    public static bool IsComputer(this GameSystem system) => MoreSystems.FirstComputers.Contains(system) || MoreSystems.SecondComputers.Contains(system);
+
+    /// Game engines: the game is its own data files, played on a re-creation of its engine (GameSystem.isEngine).
+    public static bool IsEngine(this GameSystem system) => MoreSystems.FirstEngines.Contains(system) || MoreSystems.ExtrasEngines.Contains(system);
+
+    /// Machines made for new games (GameSystem.isFantasy).
+    public static bool IsFantasy(this GameSystem system) => MoreSystems.FantasyConsoles.Contains(system);
+
+    /// Computers whose games are played with a mouse as often as a joystick (GameSystem.usesMouse).
+    public static bool UsesMouse(this GameSystem system) => system is GameSystem.amiga or GameSystem.dos or GameSystem.atariST or GameSystem.mac
+        or GameSystem.pc98 or GameSystem.fmTowns;
+
+    /// Systems with a keyboard: the computers, and ScummVM, whose games ask for names and take keys of their own
+    /// (GameSystem.hasKeyboard).
+    public static bool HasKeyboard(this GameSystem system) => system.IsComputer() || system == GameSystem.scummvm;
+
+    /// How many players' pads the core reads (GameSystem.controllerPortCount). The PC-only systems take four.
+    public static int ControllerPortCount(this GameSystem system) => system switch
+    {
+        GameSystem.wiiu => 5, // One Wii U GamePad and up to four Pro Controllers.
+        GameSystem.dreamcast or GameSystem.gamecube or GameSystem.wii or GameSystem.n64 => 4,
+        GameSystem.xbox360 or GameSystem.ps3 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 => 4,
+        GameSystem.atari2600 or GameSystem.nes or GameSystem.sg1000 or GameSystem.masterSystem or GameSystem.snes or GameSystem.pcEngine or GameSystem.genesis
+            or GameSystem.segaCD or GameSystem.jaguar or GameSystem.saturn or GameSystem.ps1 or GameSystem.ps2 or GameSystem.arcade or GameSystem.neoGeo
+            or GameSystem.neoGeoCD => 2,
+        GameSystem.intellivision or GameSystem.colecoVision or GameSystem.atari5200 or GameSystem.atari7800 or GameSystem.pcfx => 2,
+        // Two joystick ports; DOS games read one pad through DOSBox Pure's mapper.
+        GameSystem.msx or GameSystem.c64 or GameSystem.amiga => 2,
+        GameSystem.atari8bit or GameSystem.zxSpectrum or GameSystem.x1 or GameSystem.amstradCPC or GameSystem.plus4 or GameSystem.c128 or GameSystem.atariST => 2,
+        GameSystem.channelF or GameSystem.odyssey2 or GameSystem.vectrex or GameSystem.superCassetteVision or GameSystem.superGrafx or GameSystem.cd32
+            or GameSystem.naomi or GameSystem.atomiswave or GameSystem.uzebox or GameSystem.pico8 or GameSystem.lutro => 2,
+        GameSystem.tic80 or GameSystem.wasm4 or GameSystem.vircon32 => 4,
+        GameSystem.cdi or GameSystem.creatiVision or GameSystem.hyperScan or GameSystem.microW8 or GameSystem.gameTank => 2,
+        GameSystem.cassetteVision or GameSystem.dice or GameSystem.commanderX16 or GameSystem.enterprise or GameSystem.bbcMicro or GameSystem.fmTowns => 2,
+        GameSystem.freeGames => 4,
+        _ => 1,
+    };
+
+    /// The systems whose cores keep states small enough for continuous capture (the iPhone's GameSystem.supportsRewind):
+    /// the cartridge consoles and 8-bit computers with states of a few to a few hundred kilobytes.
+    public static bool RewindsCheaply(this GameSystem system) => system is
+        GameSystem.nes or GameSystem.snes or GameSystem.genesis or GameSystem.gb or GameSystem.gbc or GameSystem.gba or GameSystem.ps1 or GameSystem.nds
+        or GameSystem.sg1000 or GameSystem.masterSystem or GameSystem.gameGear or GameSystem.pcEngine
+        or GameSystem.atari2600 or GameSystem.lynx or GameSystem.ngp or GameSystem.wonderSwan or GameSystem.virtualBoy or GameSystem.neoGeo
+        or GameSystem.atari7800 or GameSystem.atari5200 or GameSystem.colecoVision or GameSystem.intellivision or GameSystem.pokemonMini
+        or GameSystem.msx or GameSystem.c64
+        or GameSystem.pet or GameSystem.vic20 or GameSystem.zx81 or GameSystem.zxSpectrum or GameSystem.amstradCPC or GameSystem.atari8bit or GameSystem.plus4
+        or GameSystem.c128
+        or GameSystem.channelF or GameSystem.odyssey2 or GameSystem.vectrex or GameSystem.supervision or GameSystem.megaDuck or GameSystem.superGrafx
+        or GameSystem.chip8
+        or GameSystem.creatiVision or GameSystem.myVision or GameSystem.gameTank;
 
     // MARK: Colours
 
@@ -134,7 +207,9 @@ public static class GameSystems
         GameSystem.vita, GameSystem.wiiu, GameSystem.dreamcast, GameSystem.nintendoSwitch,
     };
 
-    /// Each console's place on the arc, computed exactly as GameSystem.hueIndex does for this block.
+    /// Each console's place on the arc, computed exactly as GameSystem.hueIndex does: a walk over the systems in
+    /// declaration order (allCases) for the first block, then the later consoles placed by hand between their neighbours
+    /// (MoreSystems.PlaceHues).
     private static readonly Dictionary<GameSystem, double> HueIndex = BuildHueIndex();
 
     private static Dictionary<GameSystem, double> BuildHueIndex()
@@ -148,9 +223,11 @@ public static class GameSystems
                 result[waiting[i]] = previous + (next - previous) * (i + 1) / (waiting.Count + 1);
             waiting.Clear();
         }
-        foreach (var system in TabOrder)
+        foreach (var system in Enum.GetValues<GameSystem>())
         {
-            if (system is GameSystem.jaguar or GameSystem.nintendoSwitch2) continue;
+            // Placed by hand below, so adding them moved no other console's colour. The computers, fantasy consoles and
+            // engines have hues of their own, off the consoles' arc.
+            if (system is GameSystem.jaguar or GameSystem.nintendoSwitch2 || MoreSystems.HasOwnHue(system)) continue;
             var index = Array.IndexOf(FirstConsoles, system);
             if (index < 0) { waiting.Add(system); continue; }
             Spread(index);
@@ -161,13 +238,18 @@ public static class GameSystems
         result[GameSystem.jaguar] = (result[GameSystem.lynx] + result[GameSystem.gameGear]) / 2;
         // Switch 2 sits just past the Switch, so the consoles after it keep their colours.
         result[GameSystem.nintendoSwitch2] = result[GameSystem.nintendoSwitch] + 0.25;
+        // The second, third, fourth and extras batches, each between the consoles around it in the tabs.
+        MoreSystems.PlaceHues(result);
         return result;
     }
 
-    /// Two-stop gradient on the brand's own arc of the hue wheel (teal through blue and violet to rose).
+    /// Two-stop gradient on the brand's own arc of the hue wheel (teal through blue and violet to rose). The engines are
+    /// one muted family of their own; the computers and fantasy consoles have their own hues off the arc.
     public static (Color top, Color bottom) Colors(this GameSystem system)
     {
-        var hue = 0.47 + 0.48 * HueIndex.GetValueOrDefault(system) / (FirstConsoles.Length - 1);
+        if (MoreSystems.EngineHue(system) is double engine)
+            return (Hsb(engine, 0.30, 0.92), Hsb(Math.Min(engine + 0.05, 1), 0.50, 0.42));
+        var hue = MoreSystems.FamilyHue(system) ?? 0.47 + 0.48 * HueIndex.GetValueOrDefault(system) / (FirstConsoles.Length - 1);
         return (Hsb(hue, 0.62, 1.0), Hsb(Math.Min(hue + 0.07, 1), 0.86, 0.50));
     }
 

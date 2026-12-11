@@ -203,8 +203,8 @@ public static class CoverArt
         GameSystem.atari2600 => "Atari_-_2600",
         GameSystem.lynx => "Atari_-_Lynx",
         GameSystem.wonderSwan => "Bandai_-_WonderSwan",
-        // No Switch collection in the database (as on iOS).
-        _ => null,
+        // The later batches' collections (MoreSystems.CoverRepository). No Switch collection in the database (as on iOS).
+        _ => MoreSystems.CoverRepository(system),
     };
 
     private static readonly Dictionary<GameSystem, List<string>> Listings = new();

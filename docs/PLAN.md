@@ -38,9 +38,9 @@ large ones, with the CI-heavy ones (new native builds) started early so their bu
 | 6 | Screen effects. **Written 2026-12-11** (Models/ScreenEffect.cs, Views/ScreenEffectOverlay.cs: drawn by the window's compositor over either picture, cached as one bitmap, so no core is slowed; no CRT curve) | The iPhone's CRT, scanline and LCD effects as shaders on the GPU presenter (and the software picture), per game | |
 | 7 | Game page and pause card extras. **Frame rate and game language written 2026-12-11** (play sessions are the iPhone's App Store rating prompt: not for the PC; PS1 memory cards and other in-game saves export and import from the game page) | Frame-rate display, play sessions (time played per day), game language (the cores' language options), PS1 memory cards (view, import, export) | |
 | 8 | RetroAchievements | rcheevos built in CI at the iPhone's pin, memory maps from each core, sign-in with the player's own account (token kept with Windows DPAPI), hardcore mode, the achievement list per game | The owner's account |
-| 9 | Wii U and PS Vita | External emulators like Xbox 360 and PS3: Cemu (Wii U, MPL-2.0) and Vita3K (Vita, GPL-2.0), built from source in CI at pinned revisions, the player's own keys and firmware | Their games and firmware |
+| 9 | Wii U and PS Vita. **Started 2026-12-11** (emulators/build-cemu.ps1, build-vita3k.sh on branch emu-dev/cemu-vita) | Hosted emulators like Xbox 360 and PS3: Cemu (Wii U, MPL-2.0; its data kept in Kestrel Lab's data folder by cemu-0001) and Vita3K (Vita, GPL-2.0; its SDL frontend, MSYS2 Qt), built from source in CI at pinned revisions, the player's own keys and firmware | Their games and firmware |
 | 10 | PS3 `.pkg` install | RPCS3's own installer, run windowless from Kestrel Lab like Ryujinx's firmware install | A PS3 .pkg and its .rap |
-| 11 | Arcade | FBNeo (and MAME at the iPhone's pin) as libretro cores; sets from the player's own collection, identified by zip name | Their arcade sets |
+| 11 | Arcade, and every other iPhone system. **Started 2026-12-11** (cores/build-core-more.sh, Models/MoreSystems.cs) | All of the iPhone's systems in the library (same names, colours and tab order). Cores at the iPhone's pins: MAME 0.289 with its drivers (cores/mame-sources.txt), Geolith (Neo Geo AES/MVS/CD), the second batch (Intellivision, ColecoVision, 5200, 7800, PC-FX, Pokémon Mini), the third and fourth (Channel F to Playdia, NAOMI and Atomiswave on Flycast) and the fantasy consoles. Next, in order: the home computers (needs the libretro keyboard in the host), the game engines, the extras, the alternative cores with a per-game choice | Their arcade sets and BIOS |
 | 12 | Real Wii Remotes | Dolphin's own Bluetooth passthrough / hidapi remotes, a "Wii Remote" source per player, a pairing guide | Their remotes and sensor bar |
 | 13 | Vulkan for Dolphin, PPSSPP, Azahar | `retro_hw_render_interface_vulkan` in the host, presented through the same shared-texture path | Speed on their GPU |
 | 14 | Installer and updates | Inno Setup installer from CI, opt-in update check against this repo's releases | Install and uninstall |
@@ -85,7 +85,8 @@ In order of value and effort. Each gets its row in `cores/build-core.sh`, a self
 | Atari 2600, Lynx, Jaguar | Stella, Handy, Virtual Jaguar | Done (not on iPhone); 2600 self-tested; Lynx boot ROM optional |
 | Virtual Boy, Neo Geo Pocket, WonderSwan | Beetle VB, NGP, WonderSwan | Done (not on iPhone); load-checked in CI |
 | Saturn | Beetle Saturn | Built (not on iPhone; SH-2 JIT for x86-64); needs the player's BIOS |
-| Arcade | MAME (the iPhone's pin) and FBNeo | Later; sets from the player's own collection |
+| Arcade, Neo Geo | MAME 0.289 (the iPhone's drivers), Geolith | Started 2026-12-11: sets and BIOS zips from the player's own collection |
+| The iPhone's later consoles and fantasy consoles | ProSystem, a5200, Gearcoleco, FreeIntv, Beetle PC-FX and SuperGrafx, PokeMini, FreeChaF, O2EM, gw, vecx, EmuSCV, Potator, SameDuck, zcdi, JollyCV, VeMUlator, HyperScanEmu, PlaydiaEmu; fake-08, TIC-80, WASM-4, LowRes NX, Arduous, Uzem, Vircon32, Lutro, JAXE, MicroW8, GameTank, Uxn | Started 2026-12-11 (cores/build-core-more.sh) |
 
 Host work this needs:
 

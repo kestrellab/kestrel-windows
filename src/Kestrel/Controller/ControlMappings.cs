@@ -49,6 +49,15 @@ public static class ControlMappings
         or GameSystem.ps2 or GameSystem.psp or GameSystem.gamecube or GameSystem.wii or GameSystem.wiiu or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2
         or GameSystem.n3ds or GameSystem.xbox360 or GameSystem.ps3;
 
+    /// Consoles without sticks whose cores still need L2, R2, L3 and R3 apart from L and R (iOS keepsTriggersApart: the
+    /// 2600's switches, the WonderSwan's Y pad, the Virtual Boy's right-hand d-pad, keypads). On a PC also every console
+    /// whose own buttons include them (the Odyssey²'s number keys, NAOMI's test and service buttons, CHIP-8's keypad),
+    /// so each of its buttons is on the pad without remapping.
+    public static bool KeepsTriggersApart(this GameSystem system) => system.HasExtendedPad()
+        || system is GameSystem.atari2600 or GameSystem.wonderSwan or GameSystem.virtualBoy or GameSystem.jaguar or GameSystem.intellivision
+            or GameSystem.colecoVision or GameSystem.atari5200 or GameSystem.pcfx
+        || system.PadButtons().Any(button => button.id is ControllerManager.RetroL2 or ControllerManager.RetroR2 or ControllerManager.RetroL3 or ControllerManager.RetroR3);
+
     /// What the button does with no profile (iOS PadSource.standardTarget): by position; consoles without a second
     /// pair of triggers fold L2 and R2 into L and R. Null: nothing.
     public static int? StandardTarget(this PadSource source, GameSystem system)
@@ -62,7 +71,7 @@ public static class ControlMappings
                 case PadSource.options: return ControllerManager.RetroStart;
             }
         }
-        var extended = system.HasExtendedPad();
+        var extended = system.KeepsTriggersApart();
         return source switch
         {
             PadSource.l2 => extended ? ControllerManager.RetroL2 : ControllerManager.RetroL,
@@ -93,11 +102,52 @@ public static class ControlMappings
             GameSystem.gamecube => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l2, "L"), (r2, "R"), (r, "Z"), (start, "Start") },
             GameSystem.wii => new[] { (a, "A"), (b, "B"), (x, "C"), (y, "Z"), (l, "Minus"), (r, "Plus"), (start, "1"), (select, "2"), (r2, "Shake Remote"), (l2, "Shake Nunchuk"), (l3, "Hold for Nunchuk swing") },
             GameSystem.wiiu or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l, "L"), (r, "R"), (l2, "ZL"), (r2, "ZR"), (l3, "Left stick button"), (r3, "Right stick button"), (select, "Minus"), (start, "Plus") },
-            GameSystem.masterSystem or GameSystem.gameGear or GameSystem.sg1000 => new[] { (b, "1"), (a, "2"), (start, "Start · Pause") },
+            // Gearsystem: button 1 is libretro B, 2 is A; Start is the console's Pause button and Select its Reset.
+            GameSystem.sg1000 => new[] { (b, "1"), (a, "2"), (start, "Pause") },
+            GameSystem.masterSystem => new[] { (b, "1"), (a, "2"), (start, "Pause"), (select, "Reset") },
+            GameSystem.gameGear => new[] { (b, "1"), (a, "2"), (start, "Start") },
             GameSystem.pcEngine => new[] { (a, "I"), (b, "II"), (select, "Select"), (start, "Run") },
+            // Stella: the joystick's button, the console's switches (difficulty A and B for each player, colour and B&W).
+            GameSystem.atari2600 => new[] { (b, "Fire"), (select, "Select"), (start, "Reset"), (l, "Left difficulty A"), (l2, "Left difficulty B"),
+                (r, "Right difficulty A"), (r2, "Right difficulty B"), (l3, "Color"), (r3, "Black and white") },
+            // Beetle VB: the right-hand d-pad on L2 (up), R3 (right), L3 (down) and R2 (left).
+            GameSystem.virtualBoy => new[] { (a, "A"), (b, "B"), (l, "L"), (r, "R"), (select, "Select"), (start, "Start"),
+                (l2, "Right pad up"), (r3, "Right pad right"), (l3, "Right pad down"), (r2, "Right pad left") },
+            GameSystem.lynx => new[] { (a, "A"), (b, "B"), (l, "Option 1"), (r, "Option 2"), (start, "Pause") },
+            // Virtual Jaguar: A, B and C on A, B and Y; Select is Pause and Start Option; X to R3 are keypad 0 to 6.
+            GameSystem.jaguar => new[] { (a, "A"), (b, "B"), (y, "C"), (select, "Pause"), (start, "Option"), (x, "Keypad 0"), (l, "Keypad 1"),
+                (r, "Keypad 2"), (l2, "Keypad 3"), (r2, "Keypad 4"), (l3, "Keypad 5"), (r3, "Keypad 6") },
+            GameSystem.ngp => new[] { (b, "A"), (a, "B"), (start, "Option") },
+            // Beetle WonderSwan: the d-pad is the X pad, the Y pad on L, R2, R and L2; Select turns the picture.
+            GameSystem.wonderSwan => new[] { (a, "A"), (b, "B"), (start, "Start"), (r2, "Y1 (up)"), (r, "Y2 (right)"), (l2, "Y3 (down)"), (l, "Y4 (left)"),
+                (select, "Rotate") },
+            // MAME (input_retro.cpp): buttons 1 to 6 on B, A, Y, X, L, R; Select drops a coin.
+            GameSystem.arcade => new[] { (b, "Button 1"), (a, "Button 2"), (y, "Button 3"), (x, "Button 4"), (l, "Button 5"), (r, "Button 6"),
+                (select, "Coin"), (start, "Start") },
+            // Geolith: A to D on B, A, Y, X; Select drops a coin on the MVS; L and R press C+D and A+B together.
+            GameSystem.neoGeo or GameSystem.neoGeoCD => new[] { (b, "A"), (a, "B"), (y, "C"), (x, "D"), (select, "Select / Coin"), (start, "Start"),
+                (l, "C+D"), (r, "A+B") },
+            // FreeIntv: three action buttons; the keypad's Clear, Enter, 0 and 5 on L2, R2, L3, R3; X repeats the last key.
+            GameSystem.intellivision => new[] { (a, "Left action"), (b, "Right action"), (y, "Top action"), (x, "Last keypad key"), (l2, "Keypad Clear"),
+                (r2, "Keypad Enter"), (l3, "Keypad 0"), (r3, "Keypad 5"), (start, "Pause"), (select, "Swap controllers") },
+            // Gearcoleco: B the left button, A the right; keypad 1 to 8 on Y to R3, * on Start and # on Select.
+            GameSystem.colecoVision => new[] { (b, "Left button"), (a, "Right button"), (y, "Keypad 1"), (x, "Keypad 2"), (l, "Keypad 3"), (r, "Keypad 4"),
+                (l2, "Keypad 5"), (r2, "Keypad 6"), (l3, "Keypad 7"), (r3, "Keypad 8"), (start, "Keypad *"), (select, "Keypad #") },
+            // a5200: the fire buttons on A and B, * and # on Y and X, 0, 1, 5, 3 and 7 on R, R2, R3, L2 and L3.
+            GameSystem.atari5200 => new[] { (a, "Fire 1"), (b, "Fire 2"), (y, "Keypad *"), (x, "Keypad #"), (r, "Keypad 0"), (r2, "Keypad 1"),
+                (r3, "Keypad 5"), (l2, "Keypad 3"), (l3, "Keypad 7"), (select, "Pause"), (start, "Start") },
+            // ProSystem: button 1 is B, 2 is A; the console's switches on X, Select, Start, L and R.
+            GameSystem.atari7800 => new[] { (b, "1"), (a, "2"), (x, "Reset"), (select, "Select"), (start, "Pause"), (l, "Left difficulty"),
+                (r, "Right difficulty") },
+            // Beetle PC-FX: I to VI on A, B, X, Y, L, R; the two mode switches on L2 and R2.
+            GameSystem.pcfx => new[] { (a, "I"), (b, "II"), (x, "III"), (y, "IV"), (l, "V"), (r, "VI"), (l2, "Mode 1"), (r2, "Mode 2"),
+                (select, "Select"), (start, "Run") },
+            // PokeMini: C on R, the shake sensor on L, the power button on Select.
+            GameSystem.pokemonMini => new[] { (a, "A"), (b, "B"), (r, "C"), (l, "Shake"), (select, "Power") },
             GameSystem.xbox360 => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l, "LB"), (r, "RB"), (l2, "LT"), (r2, "RT"), (l3, "Left stick button"), (r3, "Right stick button"), (select, "Back"), (start, "Start") },
             GameSystem.saturn => new[] { (b, "A"), (a, "B"), (r, "C"), (y, "X"), (x, "Y"), (l, "Z"), (l2, "L"), (r2, "R"), (start, "Start") },
-            _ => Array.Empty<(int, string)>(),
+            // The third and fourth batches and the fantasy consoles (iOS thirdBatchPadButtons).
+            _ => MoreSystems.PadButtons(system),
         };
     }
 

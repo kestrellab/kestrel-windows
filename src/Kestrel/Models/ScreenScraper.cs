@@ -92,7 +92,8 @@ public static class ScreenScraper
         GameSystem.sg1000 => 109,
         GameSystem.neoGeo => 142,
         GameSystem.nintendoSwitch => 225,
-            _ => null,
+            // The later batches (MoreSystems.ScreenScraperId); null for a system ScreenScraper has no list for.
+            _ => MoreSystems.ScreenScraperId(system),
         };
     }
 
