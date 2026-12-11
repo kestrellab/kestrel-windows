@@ -72,13 +72,13 @@ step. "Emu" steps are the emulators session's (cores, Emulation/*, hosted emulat
 | Q4 | Confirm leaving a game | App | As on the iPhone, when leaving with a controller |
 | Q5 | Play time and recently played | App | Time per game on its page, a recently played row |
 | Q6 | Search in Settings | App | Type to find any setting |
-| Q7 | Discord "now playing" | Emu (App: the switch) | Opt-in, through Discord's local pipe; game and console, no file names |
+| Q7 | Discord "now playing". **Done 2026-12-11** (application 1581065741187293307; tested: Discord accepted the connection and the activity) | Emu (App: the switch) | Opt-in, through Discord's local pipe; game and console, no file names |
 | Q8 | Desktop and Steam shortcuts | App | A shortcut that starts the game (`--play`), and an entry for Steam |
 | B1 | TV mode | App | An on-screen keyboard for every text box, controller file pickers, a big-screen home: no mouse or keyboard needed |
 | B2 | One in-game menu for every emulator | Emu | The pause menu (save, load, screenshot, settings, quit) over Xenia, RPCS3, Cemu, Vita3K, Ryujinx and Lichii |
 | B3 | Controls set once for every emulator | Emu | The player's mapping written into each hosted emulator's own config before it starts |
 | B4 | Save vault | App (Emu: hosted save paths) | Backups when a game closes, named versions, one-click restore, hosted emulators' saves included |
-| B5 | Verified games | Emu (App: the badge) | Checksums against No-Intro and Redump; a "verified" mark and a note on bad dumps |
+| B5 | Verified games. **Done 2026-12-11** (Models/GameVerification.cs; tested on the owner's games: Super Mario Bros. and Road Rash 64 verified, Choplifter! verified as 7800, a .chd reported as unchecked) | Emu (App: the badge) | Checksums against No-Intro and Redump; a "verified" mark and a note on bad dumps |
 | B6 | One entry per game | App (Emu: shared memory card) | Multi-disc games as one entry with one memory card; regions and revisions grouped as versions |
 | B7 | Shaders and bezels | Emu (App: the picker) | CRT and LCD shader presets run on the GPU path, and bezel artwork around the picture |
 | B8 | Recording | Emu (App: video previews) | Clips and video of play; short videos in the library |
