@@ -128,6 +128,15 @@ public sealed class AppSettings
     public GameLanguage? GameLanguage { get; set; }
     /// A frame counter in the corner while playing.
     public bool ShowFrameRate { get; set; }
+    /// The time of day in the corner while playing (iOS showClockInGame).
+    public bool ShowClock { get; set; }
+    /// Controller rumble (on by default) and its strength, 0.1 to 1 (iOS controllerRumble and its strength).
+    public bool Rumble { get; set; } = true;
+    public double RumbleStrength { get; set; } = 1;
+    /// The library's order: title, recentlyPlayed, playtime or recentlyAdded (iOS library.sort).
+    public string LibrarySort { get; set; } = "title";
+    /// Settings › Save backup: put save states in the backup too (iOS saveBackup.includeStates).
+    public bool BackupIncludesStates { get; set; }
     /// The welcome tour has been shown (or skipped), or the library already had games when it was added.
     public bool OnboardingDone { get; set; }
     /// The version whose What's New was last shown (or recorded silently on a fresh install).
@@ -260,9 +269,24 @@ public sealed class LibraryStore
     public IReadOnlyList<GameSystem> SystemsInLibrary =>
         GameSystems.TabOrder.Where(system => Games.Any(game => game.System == system)).ToList();
 
-    public IEnumerable<Game> GamesIn(GameSystem? system) =>
-        Games.Where(game => system == null || game.System == system)
-            .OrderBy(game => game.DisplayTitle, StringComparer.CurrentCultureIgnoreCase);
+    /// The library's order (AppSettings.LibrarySort), set by the app.
+    public static string SortOrder = "title";
+
+    public IEnumerable<Game> GamesIn(GameSystem? system)
+    {
+        var games = Games.Where(game => system == null || game.System == system);
+        var byTitle = StringComparer.CurrentCultureIgnoreCase;
+        return SortOrder switch
+        {
+            "recentlyPlayed" => games.OrderByDescending(game => game.LastPlayedAt ?? DateTime.MinValue).ThenBy(game => game.DisplayTitle, byTitle),
+            "playtime" => games.OrderByDescending(game => game.PlaySeconds).ThenBy(game => game.DisplayTitle, byTitle),
+            "recentlyAdded" => games.OrderByDescending(game => game.AddedAt).ThenBy(game => game.DisplayTitle, byTitle),
+            _ => games.OrderBy(game => game.DisplayTitle, byTitle),
+        };
+    }
+
+    public static readonly (string Value, string Label)[] Sorts =
+        { ("title", "Title"), ("recentlyPlayed", "Recently played"), ("playtime", "Most played"), ("recentlyAdded", "Recently added") };
 
     /// The games added most recently, newest first (the Newly added tab).
     public IReadOnlyList<Game> NewlyAdded => Games.OrderByDescending(game => game.AddedAt).Take(40).ToList();

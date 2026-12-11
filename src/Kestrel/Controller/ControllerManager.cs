@@ -30,9 +30,13 @@ public sealed class ControllerManager
     private readonly int[] _rumbleStrong = new int[MaxPlayers], _rumbleWeak = new int[MaxPlayers];
     private readonly int[] _rumbleSent = new int[MaxPlayers];
 
+    /// Settings › Controller rumble: 0 is off, else the strength (0.1 to 1) every motor is scaled by.
+    public static double RumbleScale = 1;
+
     public void SetRumble(int port, bool strong, ushort strength)
     {
         if (port is < 0 or >= MaxPlayers) return;
+        strength = (ushort)Math.Clamp(strength * RumbleScale, 0, 65535);
         if (strong) Volatile.Write(ref _rumbleStrong[port], strength); else Volatile.Write(ref _rumbleWeak[port], strength);
     }
 

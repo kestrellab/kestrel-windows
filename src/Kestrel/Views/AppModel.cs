@@ -18,12 +18,20 @@ public sealed class AppModel
     public MenuAudio Audio { get; }
     public MainWindow Window { get; }
 
+    /// Rumble and the library's order, from Settings.
+    public void ApplyPlaySettings()
+    {
+        ControllerManager.RumbleScale = Settings.Rumble ? Math.Clamp(Settings.RumbleStrength, 0.1, 1) : 0;
+        Models.LibraryStore.SortOrder = Settings.LibrarySort;
+    }
+
     /// Wii motion's DSU server and Recenter buttons, from Settings.
     public void ApplyMotionSettings()
     {
         Emulation.DsuClient.Host = Settings.DsuHost;
         Emulation.DsuClient.Port = Settings.DsuPort;
         Emulation.EmulatorSession.RecenterButtons = Settings.RecenterCombo;
+        ApplyPlaySettings();
         Emulation.DsuClient.Restart();
     }
 

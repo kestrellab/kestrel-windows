@@ -262,10 +262,14 @@ public sealed class PlayerWindow : Window
 
     private void FrameRateTick()
     {
-        var shown = _app.Settings.ShowFrameRate && !_paused;
+        var rate = _app.Settings.ShowFrameRate && !_paused && _fpsFrames >= 0;
+        var clock = _app.Settings.ShowClock && !_paused;
         var frames = _session.FramesRun;
-        if (shown && _fpsFrames >= 0) _fpsText.Text = $"{frames - _fpsFrames} fps";
-        _fps.IsVisible = shown && _fpsFrames >= 0;
+        var parts = new List<string>();
+        if (clock) parts.Add(DateTime.Now.ToShortTimeString());
+        if (rate) parts.Add($"{frames - _fpsFrames} fps");
+        if (parts.Count > 0) _fpsText.Text = string.Join("  ·  ", parts);
+        _fps.IsVisible = parts.Count > 0;
         _fpsFrames = frames;
     }
 

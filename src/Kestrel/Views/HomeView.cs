@@ -201,7 +201,24 @@ public sealed class HomeView : IPage
         var library = _app.Library;
         var subtitle = $"{library.Games.Count} across {library.SystemsInLibrary.Count} systems";
         var section = new StackPanel { Spacing = 14 };
-        section.Children.Add(Header("Your games", subtitle));
+        var sort = new ComboBox
+        {
+            ItemsSource = LibraryStore.Sorts.Select(s => "Sort: " + s.Label).ToList(), MinWidth = 170,
+            SelectedIndex = Math.Max(0, Array.FindIndex(LibraryStore.Sorts, s => s.Value == _app.Settings.LibrarySort)),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20, 0),
+        };
+        sort.SelectionChanged += (_, _) =>
+        {
+            if (sort.SelectedIndex < 0 || LibraryStore.Sorts[sort.SelectedIndex].Value == _app.Settings.LibrarySort) return;
+            _app.Settings.LibrarySort = LibraryStore.Sorts[sort.SelectedIndex].Value;
+            _app.Settings.Save();
+            _app.ApplyPlaySettings();
+            Refresh();
+        };
+        var heading = new Grid();
+        heading.Children.Add(Header("Your games", subtitle));
+        if (!_newly) heading.Children.Add(sort);
+        section.Children.Add(heading);
 
         var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(20, 0) };
         chips.Children.Add(Chip("All", _system == null && !_newly, () => { _system = null; _newly = false; _quickIndex = 0; Refresh(); }));

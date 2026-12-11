@@ -222,10 +222,13 @@ public sealed class SettingsView : IPage
         };
         var fps = new ToggleSwitch { IsChecked = settings.ShowFrameRate, OnContent = null, OffContent = null };
         fps.IsCheckedChanged += (_, _) => { settings.ShowFrameRate = fps.IsChecked == true; settings.Save(); };
+        var clock = new ToggleSwitch { IsChecked = settings.ShowClock, OnContent = null, OffContent = null };
+        clock.IsCheckedChanged += (_, _) => { settings.ShowClock = clock.IsChecked == true; settings.Save(); };
         if (Shows("Playing")) form.Children.Add(Section("Playing",
             "Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings.",
             Row("Game language", language, () => language.SelectedIndex = (language.SelectedIndex + 1) % (languages.Length + 1)),
-            Row("Show the frame rate while playing", fps, () => fps.IsChecked = !(fps.IsChecked == true))));
+            Row("Show the frame rate while playing", fps, () => fps.IsChecked = !(fps.IsChecked == true)),
+            Row("Show the time while playing", clock, () => clock.IsChecked = !(clock.IsChecked == true))));
 
         if (Shows("Library")) form.Children.Add(Section("Box art",
             "Covers are looked up by the game's name in the libretro-thumbnails collection on GitHub; only the name is sent. Your own picture wins: put a PNG or JPG with the same name beside the game, or in the Covers folder in the data folder.",
@@ -283,6 +286,15 @@ public sealed class SettingsView : IPage
             Row("Data folder", Chevron(ShortPath(AppPaths.Root)), () => _ = ChooseDataFolder(), Icons.Drive),
             Row("Show data folder", Chevron(""), () => OpenFolder(AppPaths.Root), Icons.Folder)));
 
+        var withStates = new ToggleSwitch { IsChecked = settings.BackupIncludesStates, OnContent = null, OffContent = null };
+        withStates.IsCheckedChanged += (_, _) => { settings.BackupIncludesStates = withStates.IsChecked == true; settings.Save(); };
+        if (Shows("Data")) form.Children.Add(Section("Save backup",
+            "One ZIP file with the saves of every game and console, Switch included. Games, BIOS, firmware and keys are never in it. It restores on another PC or on your iPhone (game saves; console memory cards stay on PCs). Restoring replaces the same saves here; your current saves are backed up first, as \"Before restore\". Save states can make the file much larger.",
+            Row("Include save states", withStates, () => withStates.IsChecked = !(withStates.IsChecked == true)),
+            Row(_backingUp ? "Backing up…" : "Back up all saves", null, () => _ = BackUpAsync(), Icons.Tray),
+            Row("Restore from a backup…", null, () => _ = RestoreBackupAsync(), Icons.Folder),
+            Row("Show backups", Chevron(SaveBackup.Existing().Count is var n && n > 0 ? $"{n}" : ""), () => OpenFolder(SaveBackup.Folder), Icons.Folder)));
+
         var padKind = _app.Pad.IsConnected ? _app.Pad.Kind : PadKind.xbox;
         if (Shows("Controls")) form.Children.Add(Section("Controller",
             _app.Pad.IsConnected ? $"{_app.Pad.Name}, read as a {padKind.Title()}." : "No controller connected; shown for an Xbox controller.",
@@ -290,6 +302,14 @@ public sealed class SettingsView : IPage
             Labeled("Favorite", padKind.Name(PadAction.favorite)),
             Labeled("Switch tab", padKind.Has(PadAction.tabs) ? padKind.Name(PadAction.tabs) : "Not on this controller"),
             Labeled("Quick menu", padKind.Name(PadAction.menu)), Labeled("Pause a game", $"Hold {padKind.Name(PadAction.menu)}, or Home")));
+        var rumble = new ToggleSwitch { IsChecked = settings.Rumble, OnContent = null, OffContent = null };
+        var strength = new Slider { Minimum = 0.1, Maximum = 1, Value = Math.Clamp(settings.RumbleStrength, 0.1, 1), Width = 180, IsEnabled = settings.Rumble };
+        rumble.IsCheckedChanged += (_, _) => { settings.Rumble = rumble.IsChecked == true; strength.IsEnabled = settings.Rumble; settings.Save(); _app.ApplyPlaySettings(); };
+        strength.ValueChanged += (_, _) => { settings.RumbleStrength = Math.Round(strength.Value, 2); settings.Save(); _app.ApplyPlaySettings(); };
+        if (Shows("Controls")) form.Children.Add(Section("Rumble",
+            "Games that rumble (Nintendo 64, PlayStation, GameCube, Wii, Dreamcast, Switch and others) shake your controller. Strength scales every motor.",
+            Row("Controller rumble", rumble, () => rumble.IsChecked = !(rumble.IsChecked == true)),
+            Row("Strength", strength, () => { })));
 
         // Wii motion: each Wii game turns it on in its pause card (Game settings > Motion controls).
         var combo = new ComboBox { ItemsSource = AppSettings.RecenterCombos, SelectedIndex = Math.Max(0, Array.IndexOf(AppSettings.RecenterCombos, settings.RecenterCombo)), MinWidth = 140 };
@@ -876,6 +896,45 @@ public sealed class SettingsView : IPage
 
     private readonly HashSet<string> _cloudPicked = new(StringComparer.Ordinal);
     private string _cloudQuery = "";
+    private bool _backingUp;
+
+    private async Task BackUpAsync()
+    {
+        if (_backingUp) return;
+        _backingUp = true;
+        Build();
+        try
+        {
+            var games = _app.Library.Games.ToList();
+            var states = _app.Settings.BackupIncludesStates;
+            var path = await Task.Run(() => SaveBackup.Create(games, states));
+            _app.Window.ShowToast("Saved " + Path.GetFileName(path) + " in Save Backups");
+        }
+        catch (Exception error) { Log.Write("save backup: " + error); _app.Window.ShowToast(error is SaveBackup.Problem ? error.Message : "The backup couldn't be written: " + error.Message); }
+        finally { _backingUp = false; Build(); }
+    }
+
+    private async Task RestoreBackupAsync()
+    {
+        if (_app.Playing != null) { _app.Window.ShowToast("Close the game first: it writes its save when it closes"); return; }
+        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = "Restore saves from a backup",
+            SuggestedStartLocation = await _app.Window.StorageProvider.TryGetFolderFromPathAsync(SaveBackup.Folder),
+            FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("Save backup") { Patterns = new[] { "*.zip" } } },
+        });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
+        try
+        {
+            var games = _app.Library.Games.ToList();
+            var result = await Task.Run(() => SaveBackup.Restore(path, games));
+            var note = result.Games == 1 ? "Restored the saves of 1 game" : $"Restored the saves of {result.Games} games";
+            if (result.SkippedGames.Count > 0) note += $"; {result.SkippedGames.Count} not in your library were left out";
+            _app.Window.ShowToast(note);
+        }
+        catch (Exception error) { Log.Write("save restore: " + error); _app.Window.ShowToast(error is SaveBackup.Problem ? error.Message : "The backup couldn't be restored: " + error.Message); }
+        Build();
+    }
     private TextBox? _cloudSearchBox;
     private IDisposable? _cloudSearchTimer;
     private TextBlock? _cloudDownloadText;

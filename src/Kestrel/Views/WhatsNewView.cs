@@ -27,6 +27,14 @@ public sealed class WhatsNewView : IPage
             "Settings › Cloud Sync has a search box over the cloud's games, by name or console, so every game can be found, not only the first 200."),
         (Icons.Check, "Check boxes tick on the first click",
             "Ticking a game in the cloud library, or any check box in Settings, works with one click."),
+        (Icons.Tray, "Save backup",
+            "Settings › Data › Save backup puts the saves of every game and console in one ZIP file, save states too if you like, and restores from one. Game saves restore on your iPhone as well. Games, BIOS, firmware and keys are never in it."),
+        (Icons.Controller, "Rumble settings",
+            "Settings › Controls › Rumble turns controller rumble off, or makes it gentler."),
+        (Icons.Clock, "The time while playing",
+            "Settings › Playing › Show the time while playing puts the clock in the corner of the game."),
+        (Icons.Sliders, "Sort your library",
+            "The library sorts by title, recently played, most played or recently added."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
