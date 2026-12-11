@@ -16,3 +16,17 @@ index 6fa52fd..5b75580 100644
  #elif defined(__APPLE__)
      // On Apple platforms, exe_path is "Contents/Resources/" inside the app bundle.
      // An extra parent_path is apparently needed because of the trailing slash.
+diff --git a/vita3k/config/src/config.cpp b/vita3k/config/src/config.cpp
+index 51965c1..3e822f4 100644
+--- a/vita3k/config/src/config.cpp
++++ b/vita3k/config/src/config.cpp
+@@ -279,6 +279,9 @@ static std::string transform_installed_app_id(std::string &value, const fs::path
+ }
+ 
+ static fs::path check_path(const fs::path &output_path) {
++    // Kestrel Lab: a folder is a folder even when its name has a dot in it (such as a data folder named by Kestrel Lab)
++    if (fs::is_directory(output_path))
++        return output_path / "config.yml";
+     if (output_path.filename() != "config.yml") {
+         if (!output_path.has_extension()) // assume it is a folder
+             return output_path / "config.yml";
