@@ -15,22 +15,12 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Wii and GameCube pictures fixed",
-            "\"Are You Smarter Than a 5th Grader\" no longer flickers or shows a smeared picture, and its logo isn't cut off. Wii and GameCube games keep one picture shape instead of jumping between 4:3 and 16:9."),
-        (Icons.Photo, "Blurred loading screen",
-            "While a game starts, its artwork fills the screen blurred behind the Kestrel mark, as on iPhone, for every game, with or without box art."),
-        (Icons.Cloud, "Saves sync both ways",
-            "Turn on Settings › Cloud Sync › Sync saves both ways and your battery saves and save states go between this PC and your iPhone, for games on both, matched by the game file. If both changed the same save, you choose which to keep. Games only on your iPhone can be downloaded from the same page."),
-        (Icons.Cloud, "Cloud folders kept off C:",
-            "Settings › Cloud Sync lists OneDrive, Dropbox, Google Drive and iCloud Drive on this PC, which drive each is on, and how to move one off C:. A game added from iCloud Drive is copied into your data folder and its iCloud copy freed, and every file sync reads or writes in a cloud folder on C: is freed again afterwards, so C: keeps only names."),
-        (Icons.Cloud, "Readable sync folder",
-            "The sync folder can now be laid out in folders you can read (Games, Saves, BIOS, Manuals, Devices), each file's name ending in its [fingerprint]. This version reads both layouts; the iPhone update that writes it is on its way."),
-        (Icons.Cloud, "Wi-Fi sync with iPhone",
-            "Settings › Cloud Sync › Wi-Fi sync lets the iPhone app sync with this PC over your home network, with no cloud account. Pair once with a code shown on the PC. Needs the iPhone update that adds it."),
-        (Icons.Code, "Cheats keep your place",
-            "Turning a cheat on or off no longer jumps the list back to the top."),
-        (Icons.Controller, "Switch 2 (Lichii) build",
-            "The Switch 2 emulator now builds from source and comes in the package. It is new: tell me how your Switch 2 games run."),
+        (Icons.Controller, "Switch 2 .nup games",
+            "Kestrel Lab now opens .nup files (a Switch 2 game with its updates and DLC in one file) and plays them in Lichii."),
+        (Icons.Controller, "Switch updates and DLC go with their game",
+            "An update or DLC file you add is no longer listed as a game of its own: Kestrel Lab reads which game it belongs to from inside the file and gives it to the game when it starts. Ones already listed as games are moved back to their game."),
+        (Icons.Cloud, "Cloud folders stay off C:",
+            "Every file Cloud Sync reads from or writes to iCloud Drive (or another cloud folder on C:) is freed again afterwards, so only the names stay on C:."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

@@ -201,6 +201,7 @@ public sealed class AppModel
         var files = paths.Where(File.Exists).ToList();
         var added = 0;
         var unknown = new List<string>();
+        var addOnCount = 0;
         // HD texture packs (GameCube and Wii) are linked for Dolphin, not added as game folders.
         var packs = await Task.Run(() => folders.Where(TexturePacks.IsPack).Concat(files.Where(TexturePacks.IsPackArchive)).ToList());
         folders = folders.Except(packs).ToList();
@@ -225,6 +226,7 @@ public sealed class AppModel
         if (gameFiles.Count > 0)
         {
             var (count, notGames) = await Task.Run(() => Library.AddFiles(gameFiles));
+            addOnCount = Library.AddOnsAdded;
             added += count;
             unknown.AddRange(notGames);
         }
@@ -239,6 +241,7 @@ public sealed class AppModel
         var parts = new List<string>();
         if (gameFiles.Count > 0 || folders.Count > 0)
             parts.Add(added == 0 ? (folders.Count > 0 ? "no new games" : "already in your library") : added == 1 ? "added 1 game" : $"added {added} games");
+        if (addOnCount > 0) parts.Add(addOnCount == 1 ? "kept the update or DLC with its game" : $"kept {addOnCount} updates and DLC with their games");
         if (unknown.Count == 1) parts.Add($"can't tell which console {unknown[0]} is for");
         else if (unknown.Count > 1) parts.Add($"{unknown.Count} files not recognised");
         parts.AddRange(packNotes);

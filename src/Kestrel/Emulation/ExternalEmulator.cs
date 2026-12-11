@@ -61,6 +61,7 @@ public sealed class ExternalEmulator
             ? "PS3 games need the PS3 system software from your own console's update file (PS3UPDAT.PUP). Add it in Settings › System files › PlayStation 3."
             // Homebrew (.nro) runs without keys, as on the iPhone.
             : System is GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 && !File.Exists(SwitchKeysFile) && !(game?.Path.EndsWith(".nro", StringComparison.OrdinalIgnoreCase) ?? false)
+                && !(game?.Path.EndsWith(".nup", StringComparison.OrdinalIgnoreCase) ?? false) // NUP holds its programs decrypted
                 ? "Switch games need the keys from your own Switch (prod.keys). Add them in Settings › System files › Nintendo Switch."
                 : null;
 
@@ -79,6 +80,7 @@ public sealed class ExternalEmulator
         else if (System == GameSystem.nintendoSwitch)
         {
             OfferSwitchUpdate(game);
+            OfferSwitchDlc(game);
             info.ArgumentList.Add("-r");
             info.ArgumentList.Add(DataFolder);
             info.ArgumentList.Add("--fullscreen");
@@ -138,6 +140,44 @@ public sealed class ExternalEmulator
 
     /// Hands Ryujinx the newest update file found beside the game (games\<title id>\updates.json, as its own Manage
     /// Updates writes it), unless the player already chose one there.
+    /// DLC beside the game or added by hand, for Ryujinx (games\<id>\dlc.json, as its DLC manager writes it). Each DLC
+    /// file is listed with its content NCA and the DLC's ID from its ticket; a file of several DLC can't be split without
+    /// decrypting it, so it is left for Ryujinx's own DLC manager. Entries the player already has are kept.
+    private void OfferSwitchDlc(Game game)
+    {
+        try
+        {
+            var files = SwitchContent.DlcFor(game.Path);
+            if (files.Count == 0 || SwitchContent.TitleId(game.Path) is not ulong id) return;
+            var file = Path.Combine(DataFolder, "games", id.ToString("x16"), "dlc.json");
+            var list = File.Exists(file)
+                ? global::System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file)) as global::System.Text.Json.Nodes.JsonArray ?? new()
+                : new global::System.Text.Json.Nodes.JsonArray();
+            var known = list.Select(entry => entry?["path"]?.GetValue<string>()).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var added = 0;
+            foreach (var dlc in files.Where(f => !known.Contains(f)))
+            {
+                var ids = SwitchContent.TitleIds(dlc);
+                var ncas = SwitchContent.Entries(dlc).Where(n => n.EndsWith(".nca", StringComparison.OrdinalIgnoreCase) && !n.EndsWith(".cnmt.nca", StringComparison.OrdinalIgnoreCase)).ToList();
+                if (ids.Count != 1 || ncas.Count != 1) { Log.Write($"Switch DLC: {Path.GetFileName(dlc)} holds {ids.Count} DLC in {ncas.Count} files; add it in Ryujinx's DLC manager"); continue; }
+                list.Add(new global::System.Text.Json.Nodes.JsonObject
+                {
+                    ["path"] = dlc,
+                    ["dlc_nca_list"] = new global::System.Text.Json.Nodes.JsonArray(new global::System.Text.Json.Nodes.JsonObject
+                    {
+                        ["path"] = "/" + ncas[0], ["title_id"] = ids[0], ["is_enabled"] = true,
+                    }),
+                });
+                added++;
+            }
+            if (added == 0) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, list.ToJsonString());
+            Log.Write($"Ryujinx DLC for {game.Title}: {added} added");
+        }
+        catch (Exception error) { Log.Write("Switch DLC: " + error.Message); }
+    }
+
     private void OfferSwitchUpdate(Game game)
     {
         try

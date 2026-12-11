@@ -35,6 +35,8 @@ public static class RomIdentifier
         ["cdi"] = GameSystem.dreamcast, ["gdi"] = GameSystem.dreamcast,
         ["wud"] = GameSystem.wiiu, ["wux"] = GameSystem.wiiu, ["wua"] = GameSystem.wiiu, ["rpx"] = GameSystem.wiiu, ["tmd"] = GameSystem.wiiu,
         ["nsp"] = GameSystem.nintendoSwitch, ["nro"] = GameSystem.nintendoSwitch, ["xci"] = GameSystem.nintendoSwitch,
+        // NUP ("NX Package"): a Switch 2 game with its updates and DLC in one file, which Lichii opens.
+        ["nup"] = GameSystem.nintendoSwitch2,
         ["cbn"] = GameSystem.ps1, ["pbp"] = GameSystem.ps1,
         ["cso"] = GameSystem.psp,
         ["wad"] = GameSystem.wii,
@@ -61,6 +63,18 @@ public static class RomIdentifier
         [GameSystem.nds] = new[] { "nds", "dsi" },
     };
 
+    /// A NUP container starts "NUP" 0x01 (Lichii's file_sys/nup_container.h).
+    private static bool IsNup(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var magic = new byte[4];
+            return stream.Read(magic, 0, 4) == 4 && magic[0] == 'N' && magic[1] == 'U' && magic[2] == 'P' && magic[3] == 1;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     public static GameSystem? Classify(string path, bool strict = false)
     {
         var ext = System.IO.Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
@@ -72,6 +86,7 @@ public static class RomIdentifier
         if (strict && Ambiguous.Contains(ext)) return null;
         // Switch updates and DLC go with their game rather than being listed (SwitchContent).
         if (ext == "nsp" && SwitchContent.IsAddOn(path)) return null;
+        if (ext == "nup") return IsNup(path) ? GameSystem.nintendoSwitch2 : null;
         // Switch 2 games carry a program ID starting 04 (Switch games 01); the name tells when it has the ID in it.
         if (ext is "nsp" or "xci" && SwitchContent.IsSwitch2(path)) return GameSystem.nintendoSwitch2;
         switch (ext)

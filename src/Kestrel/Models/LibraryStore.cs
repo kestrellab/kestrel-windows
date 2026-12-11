@@ -215,6 +215,14 @@ public sealed class LibraryStore
         {
             if (File.Exists(AppPaths.LibraryFile))
                 store.Games = JsonSerializer.Deserialize<List<Game>>(File.ReadAllText(AppPaths.LibraryFile), Options) ?? new();
+            // Switch updates and DLC listed as games by earlier versions go with their games instead.
+            var addOns = store.Games.Where(g => g.System is GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 && SwitchContent.IsAddOn(g.Path)).ToList();
+            if (addOns.Count > 0)
+            {
+                SwitchContent.Remember(addOns.Select(g => g.Path));
+                store.Games.RemoveAll(addOns.Contains);
+                store.Save();
+            }
         }
         catch (Exception error) { Log.Write("library: " + error.Message); }
         return store;
@@ -269,15 +277,21 @@ public sealed class LibraryStore
     public static List<Game> ScanDrive(string root, IEnumerable<string> known, Action<string, int, long>? progress, CancellationToken cancel) =>
         Walk(root, strict: true, known, progress, cancel);
 
+    /// How many Switch updates and DLC the last AddFiles kept for their games.
+    public int AddOnsAdded { get; private set; }
+
     /// Adds files the player picked one by one. Returns how many were added and the names Kestrel Lab couldn't place.
     public (int added, List<string> unknown) AddFiles(IEnumerable<string> files)
     {
         var known = new HashSet<string>(KnownPaths, StringComparer.OrdinalIgnoreCase);
         var added = 0;
         var unknown = new List<string>();
+        var addOns = new List<string>();
         foreach (var file in files)
         {
             if (known.Contains(file) || !File.Exists(file)) continue;
+            // A Switch update or DLC goes with its game, wherever the file is: it's remembered, not listed.
+            if (SwitchContent.IsAddOn(file)) { addOns.Add(file); continue; }
             if (RomIdentifier.Classify(file) is not GameSystem system)
             {
                 unknown.Add(Path.GetFileName(file));
@@ -291,6 +305,8 @@ public sealed class LibraryStore
             known.Add(file);
             added++;
         }
+        if (addOns.Count > 0) SwitchContent.Remember(addOns);
+        AddOnsAdded = addOns.Count;
         return (added, unknown);
     }
 
