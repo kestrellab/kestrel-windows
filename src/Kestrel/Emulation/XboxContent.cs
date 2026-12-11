@@ -139,12 +139,12 @@ public static class XboxContent
         if (partition < 0) return found;
         var root = new byte[8];
         file.Read(root, 0, 8);
-        var entries = Directory(file, partition, BinaryPrimitives.ReadUInt32LittleEndian(root), BinaryPrimitives.ReadUInt32LittleEndian(root.AsSpan(4)));
+        var entries = ReadFolder(file, partition, BinaryPrimitives.ReadUInt32LittleEndian(root), BinaryPrimitives.ReadUInt32LittleEndian(root.AsSpan(4)));
         if (Find(entries, "content") is not { } content || !content.folder) return found;
         // content/<profile>/<title>/<type>/<package>
         void Walk((uint sector, uint size) folder, int depth)
         {
-            foreach (var entry in Directory(file, partition, folder.sector, folder.size))
+            foreach (var entry in ReadFolder(file, partition, folder.sector, folder.size))
             {
                 if (entry.folder && depth < 3) Walk((entry.sector, entry.size), depth + 1);
                 else if (!entry.folder && depth == 3) found.Add((entry.name, partition + entry.sector * 2048L, entry.size));
@@ -158,7 +158,7 @@ public static class XboxContent
         entries.FirstOrDefault(e => e.name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { name: not null } hit ? hit : null;
 
     /// A directory's entries: a binary tree of records (left, right, sector, size, attributes, name).
-    private static List<(string name, uint sector, uint size, bool folder)> Directory(Stream file, long partition, uint sector, uint size)
+    private static List<(string name, uint sector, uint size, bool folder)> ReadFolder(Stream file, long partition, uint sector, uint size)
     {
         var entries = new List<(string, uint, uint, bool)>();
         if (size == 0 || size > 64 << 20) return entries;
