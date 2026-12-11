@@ -83,6 +83,51 @@ public static class CoreCatalog
         [GameSystem.microW8] = "uw8_libretro",
         [GameSystem.gameTank] = "gametank_libretro",
         [GameSystem.uxn] = "uxn_libretro",
+        // Home computers (LibretroCore.Kind.forSystem and ExtrasBatch.swift), built by cores/build-core-computers.sh. The
+        // CD32 runs on PUAE, as on iPhone (ThirdBatch.swift).
+        [GameSystem.msx] = "bluemsx_libretro",
+        [GameSystem.c64] = "vice_x64sc_libretro",
+        [GameSystem.amiga] = "puae_libretro",
+        [GameSystem.cd32] = "puae_libretro",
+        [GameSystem.dos] = "dosbox_pure_libretro",
+        [GameSystem.zxSpectrum] = "fuse_libretro",
+        [GameSystem.amstradCPC] = "cap32_libretro",
+        [GameSystem.atari8bit] = "atari800_libretro",
+        [GameSystem.atariST] = "hatari_libretro",
+        [GameSystem.vic20] = "vice_xvic_libretro",
+        [GameSystem.c128] = "vice_x128_libretro",
+        [GameSystem.plus4] = "vice_xplus4_libretro",
+        [GameSystem.pet] = "vice_xpet_libretro",
+        [GameSystem.zx81] = "81_libretro",
+        [GameSystem.mac] = "minivmac_libretro",
+        [GameSystem.x1] = "x1_libretro",
+        [GameSystem.pc98] = "np2kai_libretro",
+        [GameSystem.appleII] = "applewin_libretro",
+        [GameSystem.fmTowns] = "geartowns_libretro",
+        [GameSystem.bbcMicro] = "b2_libretro",
+        [GameSystem.commanderX16] = "x16emu_libretro",
+        [GameSystem.p2000t] = "m2000_libretro",
+        [GameSystem.bk] = "bk_libretro",
+        [GameSystem.enterprise] = "ep128emu_core_libretro",
+        // Game engines, and DICE's discrete-logic arcade games. A free game's engine follows its launcher (FreeGameCore).
+        [GameSystem.scummvm] = "scummvm_libretro",
+        [GameSystem.doom] = "prboom_libretro",
+        [GameSystem.quake] = "tyrquake_libretro",
+        [GameSystem.wolf3d] = "ecwolf_libretro",
+        [GameSystem.caveStory] = "nxengine_libretro",
+        [GameSystem.rpgMaker] = "easyrpg_libretro",
+        [GameSystem.doom3] = "boom3_libretro",
+        [GameSystem.dice] = "dice_libretro",
+        [GameSystem.freeGames] = "mrboom_libretro",
+    };
+
+    /// The free games are each built into their own engine; the library's launcher file says which (FreeGames.kind).
+    private static string FreeGameCore(string path) => Path.GetExtension(path).TrimStart('.').ToLowerInvariant() switch
+    {
+        "jnb" => "jumpnbump_libretro",
+        "craft" => "craft_libretro",
+        "2048" => "2048_libretro",
+        _ => "mrboom_libretro",
     };
 
     /// Arcade sets: the zip is the game (its ROM chips, by name), opened by the core as it is, never unpacked.
@@ -98,14 +143,25 @@ public static class CoreCatalog
         "uxn_libretro", "hyperscanemu_libretro", "playdiaemu_libretro",
     };
 
+    /// A core that keeps each game's files in a save folder of its own: the cores above, the home computers and the
+    /// engines (Computers.Cores, Engines.Cores).
+    public static bool OwnSaveFolder(string core) => SaveFolderCores.Contains(core) || Computers.Cores.Contains(core) || Engines.Cores.Contains(core);
+
     /// PlayStation 2 has two cores, as on iPhone: PCSX2 (the more compatible and faster one) needs a BIOS from the
     /// player's own console in System\pcsx2\bios; Play! needs none, so it runs when there is no BIOS.
     public static string? CoreName(GameSystem system) =>
         system == GameSystem.ps2 && SystemFile.Ps2Bios.Installed.Count > 0 && File.Exists(Path.Combine(AppPaths.Cores, "pcsx2_libretro.dll"))
             ? "pcsx2_libretro" : Cores.GetValueOrDefault(system);
 
-    public static string? CorePath(GameSystem system) =>
-        CoreName(system) is string name && File.Exists(Path.Combine(AppPaths.Cores, name + ".dll")) ? Path.Combine(AppPaths.Cores, name + ".dll") : null;
+    /// The core for this game: its console's, or for a free game the engine its launcher names.
+    public static string? CoreName(Game game) => game.System == GameSystem.freeGames ? FreeGameCore(game.Path) : CoreName(game.System);
+
+    public static string? CorePath(GameSystem system) => Installed(CoreName(system));
+
+    public static string? CorePath(Game game) => Installed(CoreName(game));
+
+    private static string? Installed(string? name) =>
+        name != null && File.Exists(Path.Combine(AppPaths.Cores, name + ".dll")) ? Path.Combine(AppPaths.Cores, name + ".dll") : null;
 
     /// Xbox 360, PS3 and Switch are played by whole emulators (ExternalEmulator) when this copy has them.
     public static bool CanPlay(GameSystem system) => CorePath(system) != null || ExternalEmulator.For(system) is { Available: true };
@@ -199,21 +255,32 @@ public sealed class EmulatorSession : IDisposable
     private static readonly HashSet<GameSystem> BiosForEveryGame = new()
     {
         GameSystem.intellivision, GameSystem.colecoVision, GameSystem.pcfx, GameSystem.odyssey2, GameSystem.channelF,
-        GameSystem.superCassetteVision, GameSystem.cdi, GameSystem.creatiVision,
+        GameSystem.superCassetteVision, GameSystem.cdi, GameSystem.creatiVision, GameSystem.cd32,
     };
 
-    public static string? MissingSystemFile(Game game) =>
-        BiosForEveryGame.Contains(game.System)
-        && SystemFile.All.FirstOrDefault(file => file.System == game.System && file.Required && file.Installed.Count == 0) is SystemFile file
-            ? $"{game.System.Name()} games need the {file.Title} from your own console. Add it in Settings › System files."
-            : null;
+    /// What a game still needs before it can start: a console's BIOS, a computer's ROMs for this game (and the model its
+    /// core options choose), an engine game's missing data (Computers.LoadProblem, Engines.LoadProblem).
+    public static string? MissingSystemFile(Game game)
+    {
+        if (BiosForEveryGame.Contains(game.System)
+            && SystemFile.All.FirstOrDefault(file => file.System == game.System && file.Required && file.Installed.Count == 0) is SystemFile file)
+            return $"{game.System.Name()} games need the {file.Title} from your own console. Add it in Settings › System files.";
+        if (CoreCatalog.CoreName(game) is not string core) return null;
+        // A zipped game is judged by the file inside, which is what plays.
+        var path = Archives.IsArchive(game.Path) && game.System != GameSystem.dos && Archives.GameInside(game.Path) is { } inside
+            ? Path.Combine(Path.GetDirectoryName(game.Path) ?? "", Path.GetFileName(inside.entry)) : game.Path;
+        var options = GamePreferences.For(game.Id).OwnCoreOptions;
+        return Computers.LoadProblem(game.System, core, path, options) ?? Engines.LoadProblem(core, path);
+    }
 
     /// Loads the core and the game on the session's own thread. Throws with a message for the player.
     public static Task<EmulatorSession> StartAsync(Game game, ControllerManager pad, int[] padTable)
     {
-        var dll = CoreCatalog.CorePath(game.System) ?? throw new InvalidOperationException(CoreCatalog.Unplayable(game.System));
+        var dll = CoreCatalog.CorePath(game) ?? throw new InvalidOperationException(CoreCatalog.Unplayable(game.System));
         if (MissingSystemFile(game) is string missing) throw new InvalidOperationException(missing);
-        if (!File.Exists(game.Path)) throw new FileNotFoundException("The game's file isn't where it was added from.", game.Path);
+        // DOSBox Pure also opens a DOS game's folder.
+        if (!File.Exists(game.Path) && !(game.System == GameSystem.dos && Directory.Exists(game.Path)))
+            throw new FileNotFoundException("The game's file isn't where it was added from.", game.Path);
         var ready = new TaskCompletionSource<EmulatorSession>();
         EmulatorSession? session = null;
         Thread? thread = null;
@@ -224,18 +291,35 @@ public sealed class EmulatorSession : IDisposable
             {
                 CoreAssets.Install(dll, AppPaths.SystemFiles);
                 WiiMotion.Configure(game, GamePreferences.For(game.Id));
-                var saves = CoreCatalog.SaveFolderCores.Contains(Path.GetFileNameWithoutExtension(dll))
-                    ? AppPaths.Ensure(Path.Combine(AppPaths.Saves, Path.GetFileNameWithoutExtension(dll), game.Id.ToString().ToUpperInvariant()))
+                var coreName = Path.GetFileNameWithoutExtension(dll);
+                var saves = CoreCatalog.OwnSaveFolder(coreName)
+                    ? AppPaths.Ensure(Path.Combine(AppPaths.Saves, coreName, game.Id.ToString().ToUpperInvariant()))
                     : AppPaths.Saves;
-                var core = LibretroCore.Load(dll, AppPaths.SystemFiles, saves);
-                core.GameOptions = GamePreferences.For(game.Id).CoreOptions(game);
+                // The computers' and engines' support files, and the folder of their own some read as their system
+                // directory (blueMSX, Atari800, Hatari, Mini vMac, ScummVM).
+                Computers.Prepare(coreName);
+                Engines.Prepare(coreName);
+                var systemFolder = Computers.SystemFolder(coreName) ?? Engines.SystemFolder(coreName);
+                var content = game.System == GameSystem.n3ds && N3dsDecryption.Ready(game) is string decrypted ? decrypted
+                    : game.System.IsRomSet() ? game.Path : Archives.Playable(game);
+                // Options that follow the game file (a computer's model, PUAE's Kickstart) under the game's own.
+                var options = Computers.FileOptions(game.System, coreName, content);
+                foreach (var (key, value) in GamePreferences.For(game.Id).CoreOptions(game)) options[key] = value;
+                // A computer that writes to its disks plays the game's own copy of them; an engine may open its game
+                // through a layout of its own (Computers.LaunchFile, Engines.LaunchFile).
+                content = Computers.Cores.Contains(coreName) ? Computers.LaunchFile(coreName, content, saves) : Engines.LaunchFile(coreName, content);
+                var core = LibretroCore.Load(dll, systemFolder != null ? AppPaths.Ensure(systemFolder) : AppPaths.SystemFiles, saves);
+                core.GameOptions = options;
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable };
                 core.Buttons = session.ButtonsFor;
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = pad.Axis;
                 core.UsesComputerInput = game.System.HasKeyboard() || game.System.UsesMouse();
                 LibretroCore.Computer.ReleaseAll();
-                core.Start(game.System == GameSystem.n3ds && N3dsDecryption.Ready(game) is string decrypted ? decrypted : game.System.IsRomSet() ? game.Path : Archives.Playable(game));
+                core.Start(content);
+                // Ports that take another device than the joypad, and the keyboards on ports of their own (Fuse, 81),
+                // plugged in after the load.
+                foreach (var (port, device) in Computers.PortDevices(coreName).Concat(Engines.PortDevices(coreName))) core.SetPortDevice(port, device);
                 // Azahar opens the game while setting up its graphics and can only say so in a message.
                 if (game.System == GameSystem.n3ds && core.ContextResetMessage is string failure)
                     throw new InvalidOperationException($"The 3DS core couldn't open this game ({failure.TrimEnd('!', '.', ' ')}). If it's encrypted, add your aes_keys.txt in Settings › System files.");

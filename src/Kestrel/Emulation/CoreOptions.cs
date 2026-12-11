@@ -60,5 +60,98 @@ public static class CoreOptions
         ["citra_large_screen_proportion"] = "2.00",
         ["citra_use_disk_shader_cache"] = "enabled",
         ["citra_analog_function"] = "c_stick",
+
+        // Home computers (iOS Computers.optionDefaults and secondSetOptionDefaults). Each core's keys are its own, so these
+        // reach no other core. What a player would hit by accident is off: the cores' own on-screen keyboards, status
+        // bars and hotkeys; tapes and disks start by themselves. Options that follow the game file are
+        // Computers.FileOptions.
+        // MSX (blueMSX): the machine follows the file: MSX2+ with the player's BIOS, otherwise C-BIOS for cartridges.
+        ["bluemsx_msxtype"] = "Auto",
+        // Commodore machines (VICE): keys type what the keyboard shows (symbolic); no vicerc from an earlier session, no
+        // status bar; End (reset), F12 (status bar) and Select (VICE's keyboard) are off: Select is F1 and Start is
+        // Return, which most games start with. Joystick in port 2. The machines stay PAL, so one set of ROMs runs every
+        // game; the VIC-20 takes the memory expansion a program asks for.
+        ["vice_keyboard_keymap"] = "symbolic",
+        ["vice_read_vicerc"] = "disabled",
+        ["vice_statusbar_startup"] = "disabled",
+        ["vice_mapper_reset"] = "---",
+        ["vice_mapper_statusbar"] = "---",
+        ["vice_mapper_vkbd"] = "---",
+        ["vice_mapper_select"] = "RETROK_F1",
+        ["vice_mapper_start"] = "RETROK_RETURN",
+        ["vice_floppy_write_protection"] = "disabled",
+        ["vice_joyport"] = "2",
+        ["vice_vic20_model"] = "VIC20 PAL",
+        ["vice_vic20_memory_expansions"] = "auto",
+        ["vice_c128_model"] = "C128 PAL",
+        ["vice_plus4_model"] = "PLUS4 PAL",
+        ["vice_pet_model"] = "8032",
+        // Amiga (PUAE): disk writes go to a copy in the game's save folder, never into the game's own file. The mouse/
+        // joystick toggle, the status bar and PUAE's own keyboard are off; Select is Escape and Start is Return.
+        ["puae_floppy_write_redirect"] = "enabled",
+        ["puae_use_whdload"] = "enabled",
+        ["puae_mapper_mouse_toggle"] = "---",
+        ["puae_mapper_statusbar"] = "---",
+        ["puae_mapper_select"] = "RETROK_ESCAPE",
+        ["puae_mapper_start"] = "RETROK_RETURN",
+        ["puae_physicalmouse"] = "enabled",
+        ["puae_statusbar_startup"] = "disabled",
+        // DOS (DOSBox Pure): the mouse moves by relative steps; 3dfx Voodoo drawn in software on several threads, as on
+        // iPhone; save states on; the pad mapped from DOSBox Pure's own database of games. A PC keeps the recompiler
+        // (the core's own default).
+        ["dosbox_pure_mouse_input"] = "virtual",
+        ["dosbox_pure_voodoo_perf"] = "1",
+        ["dosbox_pure_savestate"] = "on",
+        ["dosbox_pure_auto_mapping"] = "true",
+        // ZX Spectrum (Fuse): 128K tapes start on a 128K; no joystick or speed notices over the picture.
+        ["fuse_auto_machine"] = "enabled",
+        ["fuse_auto_load"] = "enabled",
+        ["fuse_fast_load"] = "enabled",
+        ["fuse_display_joystick_type"] = "disabled",
+        ["fuse_display_emulation_speed"] = "disabled",
+        // Amstrad CPC (Caprice32): the combo key and status bar are off; disks start by themselves.
+        ["cap32_combokey"] = "disabled",
+        ["cap32_statusbar"] = "disabled",
+        ["cap32_autorun"] = "enabled",
+        ["cap32_model"] = "6128",
+        // Atari 8-bit (Atari800): the video standard is set (the core's own default isn't a valid choice); the keyboard
+        // is polled.
+        ["atari800_ntscpal"] = "NTSC",
+        ["atari800_system"] = "130XE (128K)",
+        ["atari800_keyboard"] = "poll",
+        ["atari800_vkbd_enabled"] = "disabled",
+        ["atari800_sioaccel"] = "enabled",
+        ["atari800_cassboot"] = "enabled",
+        // Atari ST (Hatari).
+        ["hatari_vkbd"] = "disabled",
+        ["hatari_machinetype"] = "st",
+        ["hatari_floppy_write_protection"] = "off",
+        ["hatari_patch_tos"] = "enabled",
+        ["hatari_fastboot"] = "enabled",
+        ["hatari_drive_leds"] = "disabled",
+        // ZX81 (81).
+        ["81_fast_load"] = "enabled",
+        // Macintosh (Mini vMac).
+        ["minivmac_kbdtype"] = "Callback",
+        ["minivmac_Statusbar"] = "disabled",
+        // PC-98 (Neko Project II Kai): F12 opens its own menu; the pad's Select stays the joystick's.
+        ["np2kai_joynp2menu"] = "OFF",
+        // Apple II (AppleWin).
+        ["applewin_machine"] = "Apple //e (enhanced)",
+        // BBC Micro (b2): discs start by themselves.
+        ["b2_autoboot"] = "true",
+
+        // Game engines (iOS Engines.optionDefaults). ScummVM: the mouse over the picture is ScummVM's pointer. The pad: A
+        // left click, B right click, X ScummVM's game menu key (F5), Y Escape (skips cutscenes), Select skips a line of
+        // dialogue (period), Start opens ScummVM's own menu (save, load, options), L F1, R Space.
+        ["scummvm_pointer_device"] = "pointer",
+        ["scummvm_mapper_a"] = "RETROKE_LEFT_BUTTON",
+        ["scummvm_mapper_b"] = "RETROKE_RIGHT_BUTTON",
+        ["scummvm_mapper_x"] = "RETROK_F5",
+        ["scummvm_mapper_y"] = "RETROK_ESCAPE",
+        ["scummvm_mapper_select"] = "RETROK_PERIOD",
+        ["scummvm_mapper_start"] = "RETROKE_SCUMMVM_GUI",
+        ["scummvm_mapper_l"] = "RETROK_F1",
+        ["scummvm_mapper_r"] = "RETROK_SPACE",
     };
 }

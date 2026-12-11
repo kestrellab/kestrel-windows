@@ -81,8 +81,9 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         "Only for TR-DOS disks (.trd, .scl), which run on a Pentagon 128: 128p-0.rom, 128p-1.rom and trdos.rom. Every other Spectrum game runs on the ROMs built in, which Amstrad lets anyone share.");
     public static readonly SystemFile Atari8bitRoms = new("atari8bitROMs", GameSystem.atari8bit, "OS and BASIC ROMs",
         "Not needed: games start on Altirra's free OS and BASIC, included. Atari's own from your computer (ATARIXL.ROM, 16 KB; ATARIOSB.ROM, 10 KB; ATARIBAS.ROM, 8 KB) help the few games that only run on them.");
+    // The iPhone starts games on EmuTOS (a free TOS it ships); this build doesn't include it yet, so the player's own is needed.
     public static readonly SystemFile AtariSTTos = new("atariSTTOS", GameSystem.atariST, "TOS",
-        "Not needed: games start on EmuTOS, a free TOS included with Kestrel Lab. A TOS from your own ST (192 KB for TOS 1, 256 KB for TOS 1.62 or 2.06) runs the few games EmuTOS doesn't.");
+        "Needed for Atari ST games: a TOS from your own ST (192 KB for TOS 1, 256 KB for TOS 1.62 or 2.06). EmuTOS, the free TOS the iPhone app starts games on, isn't included in this build yet.", Required: true);
     public static readonly SystemFile MacRom = new("macROM", GameSystem.mac, "Mac II ROM (MacII.ROM)",
         "Needed for Macintosh games: the 256 KB ROM of a Macintosh II from your own Mac (MacII.ROM). Kestrel Lab emulates a Mac II, which runs System 6 and 7 and black-and-white and color games.", Required: true);
     public static readonly SystemFile X1Rom = new("x1ROM", GameSystem.x1, "IPL ROM (IPLROM.X1)",

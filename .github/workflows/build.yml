@@ -156,6 +156,13 @@ jobs:
         shell: msys2 {0}
         run: bash cores/build-core-computers.sh ${{ matrix.core }}
 
+      # blueMSX's machines, databases and C-BIOS, from its source at the core's pin (as the iPhone ships them). A few
+      # seconds' work, so made on every run whether the core came from the cache or not.
+      - name: blueMSX's support files
+        if: matrix.core == 'bluemsx'
+        shell: bash
+        run: bash cores/bluemsx-assets.sh
+
       - uses: actions/upload-artifact@v4
         with:
           name: core-${{ matrix.core }}

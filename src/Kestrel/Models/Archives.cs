@@ -86,9 +86,11 @@ public static class Archives
     private static string Folder => AppPaths.Ensure(Path.Combine(AppPaths.Root, "Cache", "Unpacked"));
 
     /// The game's file to hand the core: the zip's game unpacked (reused while the zip is unchanged), or the path as is.
+    /// A DOS game's zip (its whole folder) is opened by DOSBox Pure as it is (DOSGames), and a DICE game's zip of ROMs
+    /// by DICE.
     public static string Playable(Game game)
     {
-        if (!IsArchive(game.Path)) return game.Path;
+        if (!IsArchive(game.Path) || game.System is GameSystem.dos or GameSystem.dice) return game.Path;
         if (GameInside(game.Path) is not { } inside) throw new InvalidDataException("This archive has no game in it that Kestrel Lab can play.");
         var folder = AppPaths.Ensure(Path.Combine(Folder, game.Id.ToString().ToUpperInvariant()));
         var target = Path.Combine(folder, Path.GetFileName(inside.entry));

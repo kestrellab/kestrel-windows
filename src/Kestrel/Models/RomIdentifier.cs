@@ -7,8 +7,8 @@ namespace Kestrel.Models;
 /// A .zip or .7z holding a cartridge game counts as that game (Archives); one holding a DOS program is a DOS game. The
 /// later batches (second batch, computers, third and extras batches, engines) follow RomIdentifier.swift's classify:
 /// their own extensions in the table, shared ones (.rom, .tap, .dsk, .img...) told apart by their headers. Still to
-/// come: .elf, MAME and NAOMI sets by name (the iPhone's ArcadeSets and NaomiSets read MAME's own game lists), and
-/// engine games kept as folders.
+/// come: .elf, MAME and NAOMI sets by name (the iPhone's ArcadeSets and NaomiSets read MAME's own game lists). Engine
+/// games kept as folders are found by the file their engine opens (EngineLaunchFile).
 public static class RomIdentifier
 {
     private static readonly Dictionary<string, GameSystem> ByExtension = new(StringComparer.OrdinalIgnoreCase)
@@ -172,6 +172,7 @@ public static class RomIdentifier
     {
         var ext = System.IO.Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
         if (SystemFileNames.Contains(System.IO.Path.GetFileName(path))) return null;
+        if (EngineLaunchFile(path, ext) is GameSystem engine) return engine;
         // Atari 8-bit programs share .xex with Xbox 360 executables: an Atari DOS load file opens with FF FF.
         if (ext == "xex" && Head(path, 0, 2) is [0xFF, 0xFF]) return GameSystem.atari8bit;
         // PS3 and Xbox 360 games kept as folders (ConsoleFolders): EBOOT.BIN beside PARAM.SFO, default.xex, packages.
@@ -215,6 +216,22 @@ public static class RomIdentifier
         // A whole-drive scan believes a cartridge extension only with the console's header behind it: other programs
         // use the same names (Unity's Burst cache writes thousands of .gbc files).
         return strict && !HeaderMatches(system, ext, path) ? null : system;
+    }
+
+    /// Engine games kept as folders, by the file in the folder their engine opens (EngineGames.game(inFolder:)): RPG
+    /// Maker's database, Cave Story's program beside its data folder, Wolfenstein 3D's and Spear of Destiny's VSWAP,
+    /// Doom 3's first pack in its base folder, and a ScummVM game's .scummvm file. Doom's WADs and Quake's packs are
+    /// told apart by their headers below.
+    private static GameSystem? EngineLaunchFile(string path, string ext)
+    {
+        var name = System.IO.Path.GetFileName(path).ToLowerInvariant();
+        var folder = System.IO.Path.GetDirectoryName(path) ?? "";
+        if (name == "rpg_rt.ldb") return GameSystem.rpgMaker;
+        if (name == "doukutsu.exe" && Directory.Exists(System.IO.Path.Combine(folder, "data"))) return GameSystem.caveStory;
+        if (name.StartsWith("vswap.", StringComparison.Ordinal) && ext is "wl6" or "wl1" or "sod" or "sdm" or "n3d") return GameSystem.wolf3d;
+        if (name == "pak000.pk4" && System.IO.Path.GetFileName(folder).Equals("base", StringComparison.OrdinalIgnoreCase)) return GameSystem.doom3;
+        if (ext == "scummvm") return GameSystem.scummvm;
+        return null;
     }
 
     /// Checks the header each console's own hardware checks, where it has one.
