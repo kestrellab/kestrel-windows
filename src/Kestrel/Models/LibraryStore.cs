@@ -661,7 +661,7 @@ public sealed class LibraryStore
         SaveCollections();
     }
 
-    public IEnumerable<Game> GamesIn(GameCollection collection) => GamesIn((GameSystem?)null).Where(game => collection.GameIds.Contains(game.Id));
+    public IEnumerable<Game> GamesInCollection(GameCollection collection) => GamesIn((GameSystem?)null).Where(game => collection.GameIds.Contains(game.Id));
 
     // MARK: Year, genre and players
 

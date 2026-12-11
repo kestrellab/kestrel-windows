@@ -96,7 +96,7 @@ public sealed class HomeView : IPage
     {
         var collection = _collection is Guid id ? _app.Library.Collections.FirstOrDefault(c => c.Id == id) : null;
         if (collection == null) _collection = null;
-        var games = (_newly ? _app.Library.NewlyAdded : collection != null ? _app.Library.GamesIn(collection) : _app.Library.GamesIn(_system))
+        var games = (_newly ? _app.Library.NewlyAdded : collection != null ? _app.Library.GamesInCollection(collection) : _app.Library.GamesIn(_system))
             .Where(game => !_favorites || game.IsFavorite)
             .Where(game => _genre == null || string.Equals(game.Genre, _genre, StringComparison.CurrentCultureIgnoreCase))
             .Where(game => _query.Length == 0 || game.DisplayTitle.Contains(_query, StringComparison.CurrentCultureIgnoreCase)).ToList();
@@ -208,6 +208,7 @@ public sealed class HomeView : IPage
     {
         var library = _app.Library;
         var subtitle = $"{library.Games.Count} across {library.SystemsInLibrary.Count} systems";
+        var collection = _collection is Guid chosenId ? library.Collections.FirstOrDefault(c => c.Id == chosenId) : null;
         var section = new StackPanel { Spacing = 14 };
         var sort = new ComboBox
         {
