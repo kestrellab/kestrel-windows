@@ -1061,10 +1061,13 @@ public sealed class SettingsView : IPage
         {
             var selected = name == current;
             var picture = new Image { Source = MainWindow.IconBitmap(name), Width = 56, Height = 56 };
+            // The picture is clipped to its own rounded square (the theme icons fill their corners), and the selection is a
+            // ring around it with a small gap, so it sits evenly round every icon.
+            var clip = new Border { Child = picture, CornerRadius = new CornerRadius(13), ClipToBounds = true };
             var frame = new Border
             {
-                Child = picture, CornerRadius = new CornerRadius(14), ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Center,
-                BorderBrush = selected ? Brushes.White : Brushes.Transparent, BorderThickness = new Thickness(2.5),
+                Child = clip, CornerRadius = new CornerRadius(17), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Center,
+                BorderBrush = selected ? Brushes.White : Brushes.Transparent, BorderThickness = new Thickness(2),
             };
             var tile = UI.VStack(4, frame, KTheme.Body(name, 11.5, FontWeight.SemiBold, selected ? 1 : 0.7).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
             tile.Margin = new Thickness(4);
