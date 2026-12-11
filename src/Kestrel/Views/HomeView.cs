@@ -242,11 +242,12 @@ public sealed class HomeView : IPage
         var aspect = wide ? ArtKind.wide.AspectRatio() : mixed ? 3.0 / 4.0 : ArtKind.box.AspectRatio(_system);
         var minWidth = wide ? 340.0 : 200.0;
         var maxWidth = wide ? 460.0 : 280.0;
+        var gap = wide ? 22.0 : 14.0;
         var available = Math.Max(_root.Bounds.Width - 40, 300);
-        var columns = Math.Max(1, (int)((available + 14) / (minWidth + 14)));
-        while (columns > 1 && (available - 14 * (columns - 1)) / columns < minWidth) columns--;
-        var tileWidth = Math.Min(maxWidth, (available - 14 * (columns - 1)) / columns);
-        var grid = new WrapPanel { Margin = new Thickness(20, 0), ItemWidth = tileWidth + 14 };
+        var columns = Math.Max(1, (int)((available + gap) / (minWidth + gap)));
+        while (columns > 1 && (available - gap * (columns - 1)) / columns < minWidth) columns--;
+        var tileWidth = Math.Min(maxWidth, (available - gap * (columns - 1)) / columns);
+        var grid = new WrapPanel { Margin = new Thickness(20, 0), ItemWidth = tileWidth + gap };
         foreach (var game in games)
         {
             var art = new Border
@@ -257,7 +258,7 @@ public sealed class HomeView : IPage
                 BorderBrush = mixed ? KTheme.Tint(0.12) : null,
                 BorderThickness = new Thickness(mixed ? 0.5 : 0),
             };
-            var tile = new StackPanel { Spacing = 6, Width = tileWidth, Margin = new Thickness(0, 0, 14, 14) };
+            var tile = new StackPanel { Spacing = 6, Width = tileWidth, Margin = new Thickness(0, 0, gap, gap) };
             tile.Children.Add(art);
             if (mixed && !_app.Settings.HideGameNames)
             {

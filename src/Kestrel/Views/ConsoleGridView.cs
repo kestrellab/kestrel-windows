@@ -255,7 +255,9 @@ public sealed class ConsoleGridView : IPage
         // A column per 240 pixels: about 8 across on a 1080p-wide window, so the covers read from the couch.
         // Landscape tiles: a column per 380 pixels (3 across a 1280-wide window, 4 at 1080p), between the two huge columns
         // they had and a portrait cover's size.
-        var columns = shelf ? 1 : Math.Max(2, (int)((size.Width - 40) / (_app.Settings.LandscapeTiles ? 380 : 240)));
+        // At most 5 across, so a full-screen window gets larger tiles with room around them rather than more of them.
+        var columns = shelf ? 1 : _app.Settings.LandscapeTiles ? Math.Clamp((int)((size.Width - 40) / 380), 2, 5)
+            : Math.Max(2, (int)((size.Width - 40) / 240));
         if (shelf != _shelf || columns != _columns || _landscape != _app.Settings.LandscapeTiles)
         {
             _landscape = _app.Settings.LandscapeTiles;
@@ -286,9 +288,9 @@ public sealed class ConsoleGridView : IPage
         {
             // Top-aligned: the scroll viewer arranges its content at least as tall as itself, and a stretched
             // UniformGrid would spread a few rows over the whole window.
-            var grid = new UniformGrid { Columns = _columns, Margin = new Thickness(12, 10, 12, 10 + 66), VerticalAlignment = VerticalAlignment.Top };
+            var grid = new UniformGrid { Columns = _columns, Margin = new Thickness(_landscape ? 20 : 12, 10, _landscape ? 20 : 12, 10 + 66), VerticalAlignment = VerticalAlignment.Top };
             foreach (var item in _items)
-                grid.Children.Add(new UI.AspectBox { Aspect = aspect, Margin = new Thickness(8), Child = Tile(item), VerticalAlignment = VerticalAlignment.Top });
+                grid.Children.Add(new UI.AspectBox { Aspect = aspect, Margin = new Thickness(_landscape ? 12 : 8), Child = Tile(item), VerticalAlignment = VerticalAlignment.Top });
             // UniformGrid fills rows: an empty tab still gets its column widths.
             panel = grid;
             _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
