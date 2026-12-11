@@ -1110,8 +1110,8 @@ public sealed class PlayerWindow : Window
             {
                 // The default, then each core this copy has; the game starts on the new one next time.
                 var cores = new string?[] { null }.Concat(Emulation.CoreChoice.Options(system).Select(o => (string?)o.Core)).ToArray();
-                var at = Math.Max(0, Array.IndexOf(cores, _prefs.Core));
-                _prefs.Core = cores[(at + step + cores.Length) % cores.Length];
+                var current = Math.Max(0, Array.IndexOf(cores, _prefs.Core));
+                _prefs.Core = cores[(current + step + cores.Length) % cores.Length];
                 // For falls back to a core that can run the game, so compare it with what was asked for.
                 var wanted = Emulation.CoreChoice.Requested(_session.Game, _prefs);
                 var actual = Emulation.CoreChoice.For(_session.Game, _prefs);
