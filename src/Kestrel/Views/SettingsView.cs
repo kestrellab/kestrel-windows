@@ -689,10 +689,73 @@ public sealed class SettingsView : IPage
             form.Children.Add(Section(heading == previous ? null : heading, file.Detail, rows.ToArray()));
             previous = heading;
         }
+        BuildWiiSystem(form);
         form.Children.Add(Section("Other consoles", null, SystemFile.NothingNeeded.Select(n => (Control)KTheme.Body(
                 (n.system == GameSystem.gamecube ? "GameCube and Wii" : n.system.Name()) + ": " + n.note, 13, opacity: 0.75)
             .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(16, 10); })).ToArray()));
         form.Children.Add(Section(null, null, Row("Open the System folder", Chevron(""), () => OpenFolder(AppPaths.SystemFiles), Icons.Folder)));
+    }
+
+    // MARK: Wii system storage (the iPhone's WiiSystemSection)
+
+    private static string? _nandProgress;
+    private static bool _nandBusy, _nandReplaceSaves, _nandReplaceMiis;
+    private static bool? _canOpenMii;
+
+    /// Settings › System files › Wii: the player's own Wii's system storage (a BootMii nand.bin and keys.bin, or an
+    /// extracted NAND folder) goes into Kestrel Lab's Wii, and the Mii Channel opens from it.
+    private void BuildWiiSystem(StackPanel form)
+    {
+        if (_canOpenMii == null && Emulation.WiiNand.MiiChannelInstalled)
+        {
+            _canOpenMii = false;
+            _ = System.Threading.Tasks.Task.Run(() => Emulation.WiiNand.CanOpenMiiChannel).ContinueWith(t =>
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => { _canOpenMii = t.IsCompletedSuccessfully && t.Result; Build(); }));
+        }
+        var saves = new ToggleSwitch { IsChecked = _nandReplaceSaves, OnContent = null, OffContent = null };
+        saves.IsCheckedChanged += (_, _) => _nandReplaceSaves = saves.IsChecked == true;
+        var miis = new ToggleSwitch { IsChecked = _nandReplaceMiis, OnContent = null, OffContent = null };
+        miis.IsCheckedChanged += (_, _) => _nandReplaceMiis = miis.IsChecked == true;
+        var rows = new List<Control>();
+        if (_nandBusy) rows.Add(Labeled("Importing", _nandProgress ?? "…"));
+        else
+        {
+            rows.Add(Row("Import nand.bin and keys.bin…", null, () => _ = ImportNandAsync(folder: false), Icons.Plus));
+            rows.Add(Row("Import a NAND folder…", null, () => _ = ImportNandAsync(folder: true), Icons.Folder));
+        }
+        rows.Add(Row("Replace saves already here", saves, () => saves.IsChecked = !(saves.IsChecked == true)));
+        rows.Add(Row("Replace Miis already here", miis, () => miis.IsChecked = !(miis.IsChecked == true)));
+        if (!_nandBusy && _nandProgress != null) rows.Add(KTheme.Body(_nandProgress, 13, opacity: 0.75).With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(16, 8); }));
+        if (Emulation.WiiNand.MiiChannelInstalled)
+            rows.Add(_canOpenMii == true ? Row("Open the Mii Channel", Chevron(""), () => _ = _app.PlayAsync(Emulation.WiiNand.MiiChannelGame()), Icons.Play)
+                : Labeled("Mii Channel", _canOpenMii == null ? "Checking…" : "Found; this copy's Wii core can't open it yet"));
+        if (Directory.Exists(Emulation.WiiNand.ImportBackups)) rows.Add(Row("Open the import backups folder", KTheme.Icon(Icons.Folder, 14), () => OpenFolder(Emulation.WiiNand.ImportBackups)));
+        form.Children.Add(Section("Wii system storage",
+            "Your own Wii's system storage, from a BootMii backup (nand.bin with keys.bin) or an extracted NAND folder: your Miis, saves, channels and settings. Saves and Miis already in Kestrel Lab are kept unless you choose to replace them; anything replaced is backed up first. Not while a Wii or GameCube game is running.",
+            rows.ToArray()));
+    }
+
+    private async System.Threading.Tasks.Task ImportNandAsync(bool folder)
+    {
+        if (_app.Playing is Guid playing && _app.Library.Games.FirstOrDefault(g => g.Id == playing) is { System: GameSystem.wii or GameSystem.gamecube })
+        {
+            _app.Window.ShowToast("Close the Wii or GameCube game first");
+            return;
+        }
+        var picked = folder
+            ? (await _app.Window.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions { Title = "Choose your Wii's NAND folder" })).Select(p => p.TryGetLocalPath())
+            : (await _app.Window.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions { Title = "Choose nand.bin and keys.bin", AllowMultiple = true })).Select(p => p.TryGetLocalPath());
+        var paths = picked.OfType<string>().ToList();
+        if (paths.Count == 0) return;
+        _nandBusy = true;
+        _nandProgress = "Starting…";
+        Build();
+        var progress = new Progress<string>(line => { _nandProgress = line; Build(); });
+        var result = await Emulation.WiiNand.Import(paths, new Emulation.WiiNandImportOptions(ReplaceSaves: _nandReplaceSaves, ReplaceMiis: _nandReplaceMiis), progress);
+        _nandBusy = false;
+        _nandProgress = result.Summary + (result.Problems.Count > 0 ? " " + string.Join(" ", result.Problems.Take(5)) : "");
+        _canOpenMii = null;
+        Build();
     }
 
     private async System.Threading.Tasks.Task AddSystemFile(SystemFile file, bool folder = false)

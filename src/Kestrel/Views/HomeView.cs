@@ -265,6 +265,9 @@ public sealed class HomeView : IPage
             chips.Children.Add(Chip(system.Tag(), _system == system && !_newly && !_favorites && collection == null, () => { Clear(); _system = value; Refresh(); }));
         }
         section.Children.Add(new ScrollViewer { Content = chips, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        // The Wii page: the Mii Channel from the player's imported Wii system storage (Settings › System files › Wii).
+        if (_system == GameSystem.wii && Emulation.WiiNand.MiiChannelInstalled)
+            section.Children.Add(Chip("Open the Mii Channel", false, () => _ = _app.PlayAsync(Emulation.WiiNand.MiiChannelGame())).With(c => c.Margin = new Thickness(20, 0)));
 
         if (games.Count == 0)
             section.Children.Add(KTheme.Body(_query.Length > 0 ? $"No games match \"{_query}\"." : "No games for this system yet.", 14, opacity: 0.6)
