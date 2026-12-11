@@ -214,6 +214,48 @@ jobs:
           path: build/cores/${{ matrix.core }}/
           if-no-files-found: error
 
+  # The iPhone app's alternative cores, a second or third engine for consoles that already have one (CoreChoice), from
+  # their own build script so adding one never rebuilds the cores above.
+  cores-alternates:
+    name: core ${{ matrix.core }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [fceumm, nestopia, bsnes, gpsp, gambatte, swanstation, mednafen_psx_hw, desmume, geargrafx, mednafen_lynx, sameboy, yabause]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the built core
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/${{ matrix.core }}
+          key: core-${{ matrix.core }}-${{ hashFiles('cores/build-core-alternates.sh', format('cores/patches/{0}-*', matrix.core)) }}
+
+      - name: Set up MSYS2 (MinGW-w64 GCC)
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            git
+            make
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+
+      - name: Build ${{ matrix.core }} from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash cores/build-core-alternates.sh ${{ matrix.core }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-${{ matrix.core }}
+          path: build/cores/${{ matrix.core }}/
+          if-no-files-found: error
+
   # Arcade: MAME with the iPhone's drivers. Long to build, so ccache keeps its objects between runs.
   core-mame:
     name: core mame (arcade)
@@ -621,7 +663,7 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, cores-more, core-mame, cores-computers, cores-extras, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
+    needs: [cores, cores-more, core-mame, cores-computers, cores-extras, cores-alternates, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
     # A large core that doesn't build yet doesn't hold back the rest.
     if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest
@@ -840,8 +882,8 @@ jobs:
   # workflow by hand with "release" ticked to make one sooner.
   release:
     name: release
-    needs: [package, cores, cores-more, cores-computers, cores-extras, core-mame, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' && needs.core-mame.result == 'success' && needs.cores-more.result == 'success' && needs.cores-computers.result == 'success' && needs.cores-extras.result == 'success' && needs.cores-msvc.result == 'success' && needs.emu-xenia.result == 'success' && needs.emu-rpcs3.result == 'success' && needs.emu-ryujinx.result == 'success' && needs.emu-lichii.result == 'success' && needs.emu-cemu.result == 'success' && needs.emu-vita3k.result == 'success' }}
+    needs: [package, cores, cores-more, cores-computers, cores-extras, cores-alternates, core-mame, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' && needs.core-mame.result == 'success' && needs.cores-more.result == 'success' && needs.cores-computers.result == 'success' && needs.cores-extras.result == 'success' && needs.cores-alternates.result == 'success' && needs.cores-msvc.result == 'success' && needs.emu-xenia.result == 'success' && needs.emu-rpcs3.result == 'success' && needs.emu-ryujinx.result == 'success' && needs.emu-lichii.result == 'success' && needs.emu-cemu.result == 'success' && needs.emu-vita3k.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
