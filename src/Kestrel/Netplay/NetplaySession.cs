@@ -494,7 +494,7 @@ public sealed class NetplaySession : IDisposable
                 Compare(frame);
                 break;
             case MsgResync when IsHost:
-                if (DateTime.UtcNow - _lastResync > TimeSpan.FromSeconds(10))
+                if (DateTime.UtcNow - _lastResync > TimeSpan.FromSeconds(3))
                 {
                     Models.Log.Write($"netplay: {peer.Name}'s game drifted; sending it again");
                     Resync();
@@ -629,6 +629,9 @@ public sealed class NetplaySession : IDisposable
         if (take)
         {
             var state = game.Serialize();
+            // The host loads the very state it sends: a core keeps a little out of its states (sound timing), so a
+            // game that only sent its state would start from a slightly different one than its friends'.
+            if (state != null) game.Unserialize(state);
             lock (_lock)
             {
                 if (state != null) SendState(state);
