@@ -717,17 +717,26 @@ jobs:
             [IO.File]::WriteAllBytes("lzfse-test/$name", $bytes)
           }
           Write-Sample 'small.bin' 1500 0.2
+          Write-Sample 'tiny-text.bin' 6000 0.02
           Write-Sample 'text.bin' 3000000 0.02
           Write-Sample 'mixed.bin' 2000000 0.5
           [IO.File]::WriteAllBytes('lzfse-test/zeros.bin', [byte[]]::new(5000000))
           $pairs = @()
-          foreach ($file in 'small.bin', 'text.bin', 'mixed.bin', 'zeros.bin') {
+          foreach ($file in 'small.bin', 'tiny-text.bin', 'text.bin', 'mixed.bin', 'zeros.bin') {
             & $lzfse.FullName -encode -i "lzfse-test/$file" -o "lzfse-test/$file.lzfse"
             $pairs += "lzfse-test/$file.lzfse", "lzfse-test/$file"
           }
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList (@('--lzfse-check', 'lzfse-report.txt') + $pairs) -Wait -PassThru
           Get-Content lzfse-report.txt
           if ($p.ExitCode -ne 0) { Write-Output "::error::LZFSE decoding failed"; exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lzfse-test
+          path: lzfse-test/
+          if-no-files-found: ignore
+          retention-days: 2
 
       - uses: actions/upload-artifact@v4
         with:

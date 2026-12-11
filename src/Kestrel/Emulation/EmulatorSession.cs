@@ -233,7 +233,7 @@ public sealed class EmulatorSession : IDisposable
     public volatile bool RewindHeld;
     /// L2 + R2 together rewind too, on consoles where the triggers are only L and R again (iOS
     /// allowsTriggerRewind); there they don't reach the game while both are down.
-    public bool TriggerRewind => SupportsRewind && !Game.System.HasExtendedPad();
+    public bool TriggerRewind => SupportsRewind && !Game.System.HasExtendedPad() && !Achievements.BlocksAssists;
     private const int BothTriggers = 1 << ControllerManager.RetroL2 | 1 << ControllerManager.RetroR2;
     private bool PadRewindHeld => TriggerRewind && (_pad.PadButtons(0) & BothTriggers) == BothTriggers;
     public bool IsRewinding { get; private set; }
@@ -242,7 +242,8 @@ public sealed class EmulatorSession : IDisposable
     /// The consoles iOS rewinds (GameSystem.supportsRewind), plus Mega CD on a PC.
     /// The iPhone's list now also has the small-state consoles of the later batches (RewindsCheaply).
     public bool SupportsRewind => Game.System == GameSystem.segaCD || Game.System.RewindsCheaply();
-    public bool CanRewind => SupportsRewind && !_history.Unavailable;
+    /// Never in RetroAchievements hardcore (Achievements.BlocksAssists), as on the iPhone.
+    public bool CanRewind => SupportsRewind && !_history.Unavailable && !Achievements.BlocksAssists;
 
     private readonly RewindHistory _history = new();
     /// Checkpoints are compressed off the game's thread, one after another.
@@ -781,8 +782,10 @@ public sealed class EmulatorSession : IDisposable
     });
 
     /// A loaded state or a restart starts a new timeline: the rewind checkpoints go.
+    /// Refused in RetroAchievements hardcore (the player sees why: HardcoreNote).
     public Task<bool> LoadStateAsync(byte[] state) => Invoke(() =>
     {
+        if (Achievements.BlocksAssists) return false;
         _historyWork.Wait();
         _history.Clear();
         var loaded = Core.Unserialize(state);
