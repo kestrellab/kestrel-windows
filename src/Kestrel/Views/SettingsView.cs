@@ -160,7 +160,7 @@ public sealed class SettingsView : IPage
         var padKind = _app.Pad.IsConnected ? _app.Pad.Kind : PadKind.xbox;
         form.Children.Add(Section("Controller",
             _app.Pad.IsConnected ? $"{_app.Pad.Name}, read as a {padKind.Title()}." : "No controller connected; shown for an Xbox controller.",
-            Labeled("Move", "D-padKind or left stick"), Labeled("Open", padKind.Name(PadAction.confirm)), Labeled("Back", padKind.Name(PadAction.back)),
+            Labeled("Move", "D-pad or left stick"), Labeled("Open", padKind.Name(PadAction.confirm)), Labeled("Back", padKind.Name(PadAction.back)),
             Labeled("Favorite", padKind.Name(PadAction.favorite)),
             Labeled("Switch tab", padKind.Has(PadAction.tabs) ? padKind.Name(PadAction.tabs) : "Not on this controller"),
             Labeled("Quick menu", padKind.Name(PadAction.menu)), Labeled("Pause a game", $"Hold {padKind.Name(PadAction.menu)}, or Home")));
