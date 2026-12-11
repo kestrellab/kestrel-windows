@@ -1,0 +1,40 @@
+diff --git a/external/ffmpeg/CMakeLists.txt b/external/ffmpeg/CMakeLists.txt
+index 5737d0b..35aeed6 100644
+--- a/external/ffmpeg/CMakeLists.txt
++++ b/external/ffmpeg/CMakeLists.txt
+@@ -49,6 +49,11 @@ execute_process(
+ 	OUTPUT_VARIABLE FFMPEG_GIT_SHA
+ 	OUTPUT_STRIP_TRAILING_WHITESPACE)
+ 
++# Kestrel Lab: VITA3K_FFMPEG_LIB_DIR names FFmpeg libraries built from source; nothing is downloaded then
++if(VITA3K_FFMPEG_LIB_DIR)
++	set(FFMPEG_LIB_DIR "${VITA3K_FFMPEG_LIB_DIR}")
++else()
++set(FFMPEG_LIB_DIR "${CMAKE_BINARY_DIR}/external/ffmpeg/lib")
+ # Download prebuilt ffmpeg
+ if(NOT EXISTS "${CMAKE_BINARY_DIR}/external/ffmpeg.zip")
+ message(STATUS "Downloading FFMPEG prebuilt ${FFMPEG_PREBUILTS_NAME} for commit ${FFMPEG_GIT_SHA}...")
+@@ -67,6 +72,7 @@ if(NOT EXISTS "${CMAKE_BINARY_DIR}/external/ffmpeg/lib")
+ 	execute_process(COMMAND ${CMAKE_COMMAND} -E tar xzf "${CMAKE_BINARY_DIR}/external/ffmpeg.zip"
+ 		WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/external/ffmpeg/lib")
+ endif()
++endif()
+ 
+ set(LIB_PREFIX "lib")
+ set(LIB_EXT "a")
+@@ -83,9 +89,9 @@ elseif (APPLE)
+ endif ()
+ 
+ target_link_libraries(${FFMPEG_CORE_NAME} INTERFACE
+-	"${CMAKE_BINARY_DIR}/external/ffmpeg/lib/${LIB_PREFIX}avformat.${LIB_EXT}"
+-	"${CMAKE_BINARY_DIR}/external/ffmpeg/lib/${LIB_PREFIX}avcodec.${LIB_EXT}"
+-	"${CMAKE_BINARY_DIR}/external/ffmpeg/lib/${LIB_PREFIX}swscale.${LIB_EXT}"
+-	"${CMAKE_BINARY_DIR}/external/ffmpeg/lib/${LIB_PREFIX}avutil.${LIB_EXT}"
+-	"${CMAKE_BINARY_DIR}/external/ffmpeg/lib/${LIB_PREFIX}avfilter.${LIB_EXT}"
+-	"${CMAKE_BINARY_DIR}/external/ffmpeg/lib/${LIB_PREFIX}swresample.${LIB_EXT}")
++	"${FFMPEG_LIB_DIR}/${LIB_PREFIX}avformat.${LIB_EXT}"
++	"${FFMPEG_LIB_DIR}/${LIB_PREFIX}avcodec.${LIB_EXT}"
++	"${FFMPEG_LIB_DIR}/${LIB_PREFIX}swscale.${LIB_EXT}"
++	"${FFMPEG_LIB_DIR}/${LIB_PREFIX}avutil.${LIB_EXT}"
++	"${FFMPEG_LIB_DIR}/${LIB_PREFIX}avfilter.${LIB_EXT}"
++	"${FFMPEG_LIB_DIR}/${LIB_PREFIX}swresample.${LIB_EXT}")
