@@ -57,12 +57,12 @@ public static class PadDiagram
         }, (0.2, 0.66), new[] { (0.2, 0.36) }, 24),
         GameSystem.n64 => new(new Spot[]
         {
-            new(sel, 0.14, 0.05, Shape.shoulder), new(r2, 0.86, 0.05, Shape.shoulder), new(l2, 0.5, 0.95, Shape.pill, Text: "Z"),
+            new(sel, 0.14, 0.05, Shape.shoulder), new(r2, 0.86, 0.05, Shape.shoulder), new(l2, 0.5, 0.86, Shape.pill, Text: "Z"),
             new(st, 0.5, 0.4, Color: Red, Size: 22),
             new(y, 0.65, 0.5, Color: Green), new(b, 0.73, 0.66, Color: Blue, Size: 30),
-            new(x, 0.86, 0.28, Color: Yellow, Size: 22, Text: "C▲"), new(a, 0.86, 0.56, Color: Yellow, Size: 22, Text: "C▼"),
-            new(l, 0.8, 0.42, Color: Yellow, Size: 22, Text: "C◀"), new(r, 0.92, 0.42, Color: Yellow, Size: 22, Text: "C▶"),
-        }, (0.15, 0.42), new[] { (0.5, 0.7) }, 40),
+            new(x, 0.87, 0.24, Color: Yellow, Size: 22, Text: "C▲"), new(a, 0.87, 0.6, Color: Yellow, Size: 22, Text: "C▼"),
+            new(l, 0.79, 0.42, Color: Yellow, Size: 22, Text: "C◀"), new(r, 0.95, 0.42, Color: Yellow, Size: 22, Text: "C▶"),
+        }, (0.15, 0.42), new[] { (0.5, 0.66) }, 40),
         GameSystem.gamecube => new(new Spot[]
         {
             new(l2, 0.14, 0.05, Shape.shoulder), new(r2, 0.86, 0.05, Shape.shoulder), new(r, 0.7, 0.05, Shape.pill, Purple),
@@ -149,13 +149,24 @@ public static class PadDiagram
         };
         Canvas.SetLeft(body, width * 0.03);
         Canvas.SetTop(body, height * 0.14);
+        // The N64 pad's three handles.
+        if (system == GameSystem.n64)
+            foreach (var hx in new[] { 0.14, 0.5, 0.86 })
+            {
+                var handle = new Border { Width = width * 0.16, Height = height * 0.14, CornerRadius = new CornerRadius(0, 0, 30, 30),
+                    Background = KTheme.Tint(0.07), BorderBrush = KTheme.Tint(0.16), BorderThickness = new Thickness(1.5, 0, 1.5, 1.5) };
+                Canvas.SetLeft(handle, width * hx - width * 0.08);
+                Canvas.SetTop(handle, height * 0.86);
+                canvas.Children.Add(handle);
+            }
         canvas.Children.Add(body);
 
         string From(int id)
         {
             var names = ControlMappings.Sources.Where(source => controls.Target(system, source) == id).Select(source => Short(source, kind)).ToList();
             if (id == st) names.Insert(0, StartLabel(kind));
-            if (system == GameSystem.n64 && id is x or a or l or r) names.Add("R-stick");
+            // The C buttons are also on the right stick.
+            if (names.Count == 0 && system == GameSystem.n64 && id is x or a or l or r) names.Add("R-stick");
             return names.Count == 0 ? "—" : string.Join(" / ", names.Distinct());
         }
 
@@ -176,7 +187,7 @@ public static class PadDiagram
             double cx = dx * width, cy = dy * height, arm = 13, len = 40;
             foreach (var (w, h) in new[] { (len, arm), (arm, len) })
             {
-                var bar = new Border { Width = w, Height = h, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2C, 0x33)) };
+                var bar = new Border { Width = w, Height = h, CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Color.FromRgb(0x5A, 0x5E, 0x6A)) };
                 Canvas.SetLeft(bar, cx - w / 2);
                 Canvas.SetTop(bar, cy - h / 2);
                 canvas.Children.Add(bar);
