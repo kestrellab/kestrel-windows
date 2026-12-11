@@ -183,6 +183,12 @@ jobs:
             mingw-w64-clang-x86_64-nlohmann-json
             mingw-w64-clang-x86_64-libusb
             mingw-w64-clang-x86_64-vulkan-headers
+            mingw-w64-clang-x86_64-vulkan-utility-libraries
+            mingw-w64-clang-x86_64-vulkan-memory-allocator
+            mingw-w64-clang-x86_64-spirv-headers
+            mingw-w64-clang-x86_64-enet
+            mingw-w64-clang-x86_64-xxhash
+            mingw-w64-clang-x86_64-frozen
             mingw-w64-clang-x86_64-glslang
             mingw-w64-clang-x86_64-spirv-tools
       - name: Build Lichii from source

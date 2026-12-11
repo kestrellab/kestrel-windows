@@ -20,7 +20,7 @@ public sealed class PlayerWindow : Window
     private const int CheatActions = 3;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, resolution, widescreen, dsSwap }
+    private enum SettingRow { aspect, smooth, resolution, widescreen, dsSwap, hdTextures }
     private readonly GamePreferences _prefs;
     /// The game's own settings, open in the card (iOS GamePreferencesView).
     private List<SettingRow>? _settingRows;
@@ -369,7 +369,7 @@ public sealed class PlayerWindow : Window
                 rows.Add(border);
             }
             var heading = KTheme.Display("Game settings", 17, FontWeight.SemiBold);
-            var help = KTheme.Body("For this game only. Click or use left and right to change a setting; Back, Esc or B returns. A new resolution may need a restart.", 11.5, opacity: 0.5);
+            var help = KTheme.Body("For this game only. Click or use left and right to change a setting; Back, Esc or B returns. A new resolution or HD textures may need a restart; add a texture pack on the game's page or by dropping it on the window.", 11.5, opacity: 0.5);
             help.TextWrapping = TextWrapping.Wrap;
             var back = BackRow(() => { _settingRows = null; _selected = PauseItem.settings; BuildPauseCard(); });
             actions = UI.VStack(6, new[] { (Control)heading }.Concat(rows).Append(back).Append(help).ToArray());
@@ -695,6 +695,7 @@ public sealed class PlayerWindow : Window
         if (GamePreferences.Resolutions(system) != null) _settingRows.Add(SettingRow.resolution);
         if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
+        if (TexturePacks.Option(system) != null) _settingRows.Add(SettingRow.hdTextures);
         _settingIndex = 0;
         BuildPauseCard();
     }
@@ -705,6 +706,7 @@ public sealed class PlayerWindow : Window
         SettingRow.smooth => "Smooth pixels",
         SettingRow.resolution => "Internal resolution",
         SettingRow.widescreen => "Widescreen",
+        SettingRow.hdTextures => "HD textures",
         _ => "Swap screens",
     };
 
@@ -719,6 +721,7 @@ public sealed class PlayerWindow : Window
             SettingRow.resolution => GamePreferences.Resolutions(system) is { } r
                 ? GamePreferences.ResolutionTitle(system, _prefs.Resolution.Length > 0 ? _prefs.Resolution : r.standard) : "",
             SettingRow.widescreen => OnOff(_prefs.Widescreen),
+            SettingRow.hdTextures => !TexturePacks.HasPack(_session.Game) ? "No pack" : OnOff(_prefs.HdTextures),
             _ => OnOff(_prefs.DsSwapScreens),
         };
     }
@@ -736,6 +739,7 @@ public sealed class PlayerWindow : Window
             case SettingRow.smooth: _prefs.SmoothPixels = !_prefs.SmoothPixels; break;
             case SettingRow.widescreen: _prefs.Widescreen = !_prefs.Widescreen; break;
             case SettingRow.dsSwap: _prefs.DsSwapScreens = !_prefs.DsSwapScreens; break;
+            case SettingRow.hdTextures: _prefs.HdTextures = !_prefs.HdTextures; break;
             case SettingRow.resolution when GamePreferences.Resolutions(system) is { } r:
                 var at = Array.IndexOf(r.values, _prefs.Resolution.Length > 0 ? _prefs.Resolution : r.standard);
                 _prefs.Resolution = r.values[(Math.Max(0, at) + step + r.values.Length) % r.values.Length];
@@ -744,7 +748,7 @@ public sealed class PlayerWindow : Window
         _prefs.Save(_session.Game.Id);
         ApplyPictureSettings();
         BuildPauseCard();
-        await _session.ApplyOptionsAsync(_prefs.CoreOptions(system));
+        await _session.ApplyOptionsAsync(_prefs.CoreOptions(_session.Game));
     }
 
     private void ApplyPictureSettings()

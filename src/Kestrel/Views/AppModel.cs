@@ -104,12 +104,13 @@ public sealed class AppModel
         var added = 0;
         var unknown = new List<string>();
         // HD texture packs (GameCube and Wii) are linked for Dolphin, not added as game folders.
-        var packs = await Task.Run(() => folders.Where(TexturePacks.IsPack).ToList());
+        var packs = await Task.Run(() => folders.Where(TexturePacks.IsPack).Concat(files.Where(TexturePacks.IsPackArchive)).ToList());
         folders = folders.Except(packs).ToList();
+        files = files.Except(packs).ToList();
         var packNotes = new List<string>();
         foreach (var pack in packs)
         {
-            try { packNotes.Add($"linked the HD texture pack for {await Task.Run(() => TexturePacks.Add(pack))}"); }
+            try { packNotes.Add($"added the HD texture pack for {await Task.Run(() => TexturePacks.Install(pack, null, Library.Games.ToList()))}"); }
             catch (Exception error) { packNotes.Add(error.Message); }
         }
         foreach (var folder in folders)

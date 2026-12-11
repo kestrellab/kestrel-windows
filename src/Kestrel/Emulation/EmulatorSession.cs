@@ -157,7 +157,7 @@ public sealed class EmulatorSession : IDisposable
             {
                 CoreAssets.Install(dll, AppPaths.SystemFiles);
                 var core = LibretroCore.Load(dll, AppPaths.SystemFiles, AppPaths.Saves);
-                core.GameOptions = GamePreferences.For(game.Id).CoreOptions(game.System);
+                core.GameOptions = GamePreferences.For(game.Id).CoreOptions(game);
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable };
                 core.Buttons = session.ButtonsFor;
                 LibretroCore.Rumble = pad.SetRumble;
@@ -166,6 +166,10 @@ public sealed class EmulatorSession : IDisposable
                 // Azahar opens the game while setting up its graphics and can only say so in a message.
                 if (game.System == GameSystem.n3ds && core.ContextResetMessage is string failure)
                     throw new InvalidOperationException($"The 3DS core couldn't open this game ({failure.TrimEnd('!', '.', ' ')}). If it's encrypted, add your aes_keys.txt in Settings › System files.");
+                // The game's ID as the emulator read it, for texture packs on files Kestrel Lab can't read an ID from.
+                var identity = core.CheatIdentity();
+                if (identity.DiscId is string disc) game.MediaId = disc;
+                else if (identity.TitleId != 0) game.MediaId = identity.TitleId.ToString("X16");
                 if (GameCheats.Supports(game.System)) core.InstallCheats(game.System, GameCheats.For(game.Id));
                 session.LoadBattery();
                 if (pad.AudioAvailable) session._audioDevice = Sdl.OpenOutput(OutputRate, 1024);

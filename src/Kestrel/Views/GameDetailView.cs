@@ -135,6 +135,19 @@ public sealed class GameDetailView : IPage
         }
         else cells.Children.Add(Focusable(Cell("Add manual", Icons.Document), () => _ = AddManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
 
+        // HD texture packs (iOS: Add HD texture pack): a folder is linked, a .zip unpacked.
+        if (TexturePacks.Supports(game.System))
+        {
+            if (TexturePacks.HasPack(game))
+                cells.Children.Add(Focusable(Cell("Remove HD textures", Icons.Close), () =>
+                {
+                    try { TexturePacks.Remove(game); _app.Window.ShowToast("HD texture pack removed"); }
+                    catch (Exception error) { _app.Window.ShowToast("Couldn't remove it: " + error.Message); }
+                    Rebuild();
+                }, 18, 1.03).Pad(5, 5, 5, 5));
+            else cells.Children.Add(Focusable(Cell("Add HD textures", Icons.Photo), () => _ = AddTexturePackAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+        }
+
         var notice = playable ? null : KTheme.Body(CoreCatalog.Unplayable(game.System), 13, opacity: 0.65);
         var right = UI.VStack(12, titleBlock, chips, play, notice, cells);
         right.MaxWidth = 520;
@@ -243,6 +256,38 @@ public sealed class GameDetailView : IPage
             _app.Window.ShowToast("Manual added");
         }
         catch (Exception error) { _app.Window.ShowToast("Couldn't add the manual: " + error.Message); }
+        Rebuild();
+    }
+
+    /// A texture pack folder (or .zip) for this game. Named by the game's ID, or not: then it goes under the ID read
+    /// from the game file.
+    private async Task AddTexturePackAsync()
+    {
+        var folders = await _app.Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = $"HD texture pack for {_game.DisplayTitle} (a folder; cancel to pick a .zip)",
+        });
+        var path = folders.FirstOrDefault()?.TryGetLocalPath();
+        if (path == null)
+        {
+            var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = $"HD texture pack for {_game.DisplayTitle} (.zip)",
+                FileTypeFilter = new[] { new FilePickerFileType("Texture packs") { Patterns = new[] { "*.zip" } } },
+            });
+            path = files.FirstOrDefault()?.TryGetLocalPath();
+        }
+        if (path == null) return;
+        _app.Window.ShowToast("Adding the texture pack…");
+        try
+        {
+            var library = _app.Library.Games.ToList();
+            await Task.Run(() => TexturePacks.Install(path, _game, library));
+            var prefs = GamePreferences.For(_game.Id);
+            if (!prefs.HdTextures) { prefs.HdTextures = true; prefs.Save(_game.Id); }
+            _app.Window.ShowToast("HD textures added. They load the next time you start this game.");
+        }
+        catch (Exception error) { _app.Window.ShowToast(error.Message); }
         Rebuild();
     }
 

@@ -274,7 +274,7 @@ public sealed class SettingsView : IPage
         _builtForScan = _app.ScanningDrive;
         form.Children.Add(DropZone());
         form.Children.Add(Section(null,
-            "Drop files or folders above, or pick them here. Each file is read for what it is: games are played from where they are and never copied; BIOS files and keys go where their console looks; manuals go to the game they're named after; in-game saves (.srm, .sav, GameCube .gci and the like) and save states go to their game, the old save kept as a backup; a GameCube or Wii HD texture pack folder (named after the game ID, like GM4E01) is linked for Dolphin without copying it. Folders of games are checked for new games each time Kestrel Lab opens.",
+            "Drop files or folders above, or pick them here. Each file is read for what it is: games are played from where they are and never copied; BIOS files and keys go where their console looks; manuals go to the game they're named after; in-game saves (.srm, .sav, GameCube .gci and the like) and save states go to their game, the old save kept as a backup; an HD texture pack (a folder or .zip named with the game's ID, like GM4E01, ULUS10041 or a 3DS or Switch title ID) goes to its game, a folder linked rather than copied. PS2 packs aren't supported by the PC's PS2 core yet. Folders of games are checked for new games each time Kestrel Lab opens.",
             Row("Add files", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFilesAsync()), Icons.Document),
             Row("Add a folder", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFolderAsync()), Icons.Folder)));
 

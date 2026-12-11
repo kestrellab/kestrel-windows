@@ -300,7 +300,7 @@ public sealed class ConsoleGridView : IPage
 
     private static Control AddTile()
     {
-        var label = KTheme.Display("Import", 15, FontWeight.SemiBold);
+        var label = KTheme.Display("Add files", 15, FontWeight.SemiBold);
         label.Foreground = KTheme.Tint(0.85);
         label.HorizontalAlignment = HorizontalAlignment.Center;
         var plus = KTheme.Icon(Icons.Plus, 34, KTheme.Tint(0.85));
@@ -340,8 +340,8 @@ public sealed class ConsoleGridView : IPage
                 _focusSubtitle.Text = $"{g.Game.System.Name()} · {g.Game.SizeText}";
                 break;
             default:
-                _focusTitle.Text = "Import games";
-                _focusSubtitle.Text = "A folder of your own game files";
+                _focusTitle.Text = "Add files";
+                _focusSubtitle.Text = "Games, BIOS, saves and texture packs; or drop them on the window";
                 break;
         }
     }

@@ -18,6 +18,8 @@ public sealed class GamePreferences
     public bool Widescreen { get; set; }
     /// DS: the touch screen on top.
     public bool DsSwapScreens { get; set; }
+    /// HD texture packs load when the game has one (TexturePacks); this turns them off without removing the pack.
+    public bool HdTextures { get; set; } = true;
 
     public static string AspectTitle(AspectMode mode) => mode switch
     {
@@ -52,13 +54,14 @@ public sealed class GamePreferences
     public bool HasOwnSettings(GameSystem system) => Resolutions(system) != null || system is GameSystem.gamecube or GameSystem.wii or GameSystem.nds;
 
     /// The core options this game starts with, over Kestrel Lab's defaults.
-    public Dictionary<string, string> CoreOptions(GameSystem system)
+    public Dictionary<string, string> CoreOptions(Game game)
     {
+        var system = game.System;
         var options = new Dictionary<string, string>();
         if (Resolutions(system) is { } resolution && resolution.values.Contains(Resolution)) options[resolution.key] = Resolution;
         if (system is GameSystem.gamecube or GameSystem.wii && Widescreen) options["dolphin_widescreen_hack"] = "enabled";
-        // HD texture packs: Dolphin looks for them only when asked, and asking costs a folder scan at start.
-        if (system is GameSystem.gamecube or GameSystem.wii && TexturePacks.Any()) options["dolphin_load_custom_textures"] = "enabled";
+        // HD texture packs: the emulators look for them only when asked, and asking costs a folder scan at start.
+        if (HdTextures && TexturePacks.Option(system) is string option && TexturePacks.HasPack(game)) options[option] = "enabled";
         if (system == GameSystem.nds) options["melonds_screen_layout"] = DsSwapScreens ? "Bottom/Top" : "Top/Bottom";
         return options;
     }
