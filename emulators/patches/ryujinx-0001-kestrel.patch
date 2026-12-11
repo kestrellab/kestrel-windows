@@ -12,15 +12,15 @@ index 1808e7c..6d3b1c9 100644
                  if (File.Exists(gamepadDbPath))
                  {
 diff --git a/src/Ryujinx/Program.cs b/src/Ryujinx/Program.cs
-index 3d060b5..240ae68 100644
+index 3d060b5..29a2f8a 100644
 --- a/src/Ryujinx/Program.cs
 +++ b/src/Ryujinx/Program.cs
-@@ -163,6 +163,15 @@ namespace Ryujinx.Ava
-                 }
-             }
+@@ -52,6 +52,15 @@ namespace Ryujinx.Ava
+         {
+             Version = ReleaseInformation.Version;
  
 +            // Kestrel Lab: install firmware with no window (the same check and install as File > Install Firmware),
-+            // then exit: 0 installed, 2 not firmware or no keys, 1 failed.
++            // before the Windows checks (whose message boxes would wait for a click), then exit: 0 installed, 2 not firmware or no keys, 1 failed.
 +            int kestrelFirmware = Array.IndexOf(args, "--kestrel-install-firmware");
 +            if (kestrelFirmware >= 0 && kestrelFirmware + 1 < args.Length)
 +            {
@@ -28,9 +28,9 @@ index 3d060b5..240ae68 100644
 +                Environment.Exit(KestrelInstallFirmware(args[kestrelFirmware + 1], args));
 +            }
 +
-             bool noGuiArg = ConsumeCommandLineArgument(ref args, "--no-gui") || ConsumeCommandLineArgument(ref args, "nogui");
-             bool coreDumpArg = ConsumeCommandLineArgument(ref args, "--core-dumps");
- 
+             if (OperatingSystem.IsWindows())
+             {
+                 if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
 @@ -222,6 +231,38 @@ namespace Ryujinx.Ava
                          : [Win32RenderingMode.Software]
                  });
@@ -70,6 +70,22 @@ index 3d060b5..240ae68 100644
          private static bool ConsumeCommandLineArgument(ref string[] args, string targetArgument)
          {
              List<string> argList = [.. args];
+@@ -319,7 +360,6 @@ namespace Ryujinx.Ava
+             string localConfigurationPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ReleaseInformation.ConfigName);
+             string appDataConfigurationPath = Path.Combine(AppDataManager.BaseDirPath, ReleaseInformation.ConfigName);
+ 
+-
+             if (!isRunGameWithCustomConfig) // To return settings from the game folder if the user configuration exists
+             {
+                 // Now load the configuration as the other subsystems are now registered
+@@ -482,7 +522,6 @@ namespace Ryujinx.Ava
+                     log.PrintMsg(LogClass.Application, message);
+             }
+ 
+-
+             if (isTerminating)
+             {
+                 Logger.Flush();
 diff --git a/src/Ryujinx/Systems/Configuration/ConfigurationState.cs b/src/Ryujinx/Systems/Configuration/ConfigurationState.cs
 index 218890d..0051fef 100644
 --- a/src/Ryujinx/Systems/Configuration/ConfigurationState.cs
