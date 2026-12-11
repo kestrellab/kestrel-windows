@@ -36,8 +36,8 @@ while time.time() - start < duration:
         else:
             bad += 1
             print("bad packet", data[:24].hex(), flush=True)
-    except socket.timeout:
-        pass
+    except (socket.timeout, ConnectionResetError):
+        pass  # Windows reports a closed client port as a reset on the next read
     now = time.time()
     t = now - start
     # Yaw rate (deg/s): a slow sine so the aim sweeps left and right; flat and still otherwise.
