@@ -78,6 +78,8 @@ find "$out" -iname qwindows.dll | grep -q . || { echo "the Qt platform plugin (q
 # MSYS2's whole FFmpeg 9 with its codecs, about 150 MB) and the GLib network-information plugin.
 rm -rf "$out/share/qt6/plugins/multimedia" "$out/share/qt6/plugins/networkinformation/qglib.dll"
 rmdir "$out/translations" 2>/dev/null || true
+# windeployqt copied every library the deployed plugins load; start again from what is still there.
+find "$out" -maxdepth 1 -iname '*.dll' -delete
 # The MSYS2 libraries the exe and every bundled library or plugin load, found the way ldd sees them (until none is new).
 while :; do
   new=$(find "$out" -iname '*.exe' -o -iname '*.dll' | xargs -d '\n' ldd 2>/dev/null \
