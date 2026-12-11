@@ -149,10 +149,11 @@ public sealed class SettingsView : IPage
     {
         var settings = _app.Settings;
 
-        var layout = new ComboBox { ItemsSource = new[] { "Automatic", "Controller", "Default" }, SelectedIndex = (int)settings.Layout, MinWidth = 140 };
+        var layout = new ComboBox { ItemsSource = new[] { "Library", "Console grid" }, SelectedIndex = _app.UsesGrid ? 1 : 0, MinWidth = 140 };
         layout.SelectionChanged += (_, _) =>
         {
-            if (layout.SelectedIndex >= 0 && layout.SelectedIndex != (int)settings.Layout) _app.SetLayout((AppSettings.LayoutMode)layout.SelectedIndex);
+            var grid = layout.SelectedIndex == 1;
+            if (layout.SelectedIndex >= 0 && grid != _app.UsesGrid) _app.SetLayout(grid ? AppSettings.LayoutMode.grid : AppSettings.LayoutMode.touch);
         };
         var hideNames = new ToggleSwitch { IsChecked = settings.HideGameNames, OnContent = null, OffContent = null };
         hideNames.IsCheckedChanged += (_, _) =>
@@ -191,7 +192,7 @@ public sealed class SettingsView : IPage
             if (settings.DetailWideArt) _app.FetchCovers();
         };
         if (Shows("Display")) form.Children.Add(Section(null,
-            "Default is the mouse and keyboard home; Controller is the big grid you move through with a pad. Automatic switches to Controller when a controller connects and back when it disconnects. Tile shape: Portrait shows box covers; Landscape shows wide game art from SteamGridDB (a game without any shows its cover). Game page artwork: the cover or the wide art that leads a game's page. Tile style: Plain is the art alone; Card stock puts each game on a dark card; Own glow lights each tile in its game's colours; Game case gives a bevelled frame; Dark shelf sets the grid on a darker panel. Every style but Plain names the game under its tile. Hiding names shows covers only.",
+            "Home layout: Library is Jump back in above your games; Console grid is a tab for each console with big tiles. A controller, the mouse and the keyboard work in both. Tile shape: Portrait shows box covers; Landscape shows wide game art from SteamGridDB (a game without any shows its cover). Game page artwork: the cover or the wide art that leads a game's page. Tile style: Plain is the art alone; Card stock puts each game on a dark card; Own glow lights each tile in its game's colours; Game case gives a bevelled frame; Dark shelf sets the grid on a darker panel. Every style but Plain names the game under its tile. Hiding names shows covers only.",
             Row("Home layout", layout, () => _app.CycleLayout()),
             Row("Tile shape", shape, () => shape.SelectedIndex = 1 - shape.SelectedIndex),
             Row("Tile style", tileStyle, () => tileStyle.SelectedIndex = (tileStyle.SelectedIndex + 1) % styles.Length),

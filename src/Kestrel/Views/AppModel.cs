@@ -205,15 +205,11 @@ public sealed class AppModel
             catch (Exception error) { Models.Log.Write("wifi sync: " + error.Message); }
         }
         Library.DuplicatesRemoved += count => Window.ShowToast(count == 1 ? "Removed a duplicate game" : $"Removed {count} duplicate games");
-        Pad.ConnectionChanged += () =>
-        {
-            if (Settings.Layout == AppSettings.LayoutMode.automatic) Window.ShowHome();
-        };
+
     }
 
-    /// Automatic: the grid while a controller is connected, touch (mouse) otherwise.
-    public bool UsesGrid => Settings.Layout == AppSettings.LayoutMode.grid
-        || (Settings.Layout == AppSettings.LayoutMode.automatic && Pad.IsConnected);
+    /// The home the player chose (Settings › Display › Home layout); a controller, a mouse and the keyboard work in both.
+    public bool UsesGrid => Settings.Layout == AppSettings.LayoutMode.grid;
 
     public void SetLayout(AppSettings.LayoutMode mode)
     {
@@ -222,12 +218,7 @@ public sealed class AppModel
         Window.ShowHome();
     }
 
-    public void CycleLayout() => SetLayout(Settings.Layout switch
-    {
-        AppSettings.LayoutMode.automatic => AppSettings.LayoutMode.grid,
-        AppSettings.LayoutMode.grid => AppSettings.LayoutMode.touch,
-        _ => AppSettings.LayoutMode.automatic,
-    });
+    public void CycleLayout() => SetLayout(UsesGrid ? AppSettings.LayoutMode.touch : AppSettings.LayoutMode.grid);
 
     /// Add games: a page offering game files, a folder, or a scan of a whole drive. Nothing is ever copied.
     public Task AddGamesAsync()

@@ -116,7 +116,7 @@ public sealed class AppSettings
     public enum LayoutMode { automatic, grid, touch }
 
     [JsonConverter(typeof(JsonStringEnumConverter<LayoutMode>))]
-    public LayoutMode Layout { get; set; } = LayoutMode.automatic;
+    public LayoutMode Layout { get; set; } = LayoutMode.touch;
     /// 1: the layout was set back to Automatic once (2026-12-10), the default, so a controller switches it again.
     public int LayoutVersion { get; set; }
     public bool HideGameNames { get; set; }
@@ -238,9 +238,8 @@ public sealed class AppSettings
 
     public static string LayoutLabel(LayoutMode mode) => mode switch
     {
-        LayoutMode.grid => "Controller",
-        LayoutMode.touch => "Default",
-        _ => "Automatic",
+        LayoutMode.grid => "Console grid",
+        _ => "Library",
     };
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
@@ -262,10 +261,12 @@ public sealed class AppSettings
                     loaded.UpdatesVersion = 1;
                     loaded.Save();
                 }
-                if (loaded.LayoutVersion < 1)
+                // The home is now the player's one choice, and a controller works in both: Automatic (which switched
+                // with a controller) becomes the console grid it showed with one.
+                if (loaded.LayoutVersion < 2)
                 {
-                    loaded.Layout = LayoutMode.automatic;
-                    loaded.LayoutVersion = 1;
+                    if (loaded.Layout == LayoutMode.automatic) loaded.Layout = LayoutMode.grid;
+                    loaded.LayoutVersion = 2;
                     loaded.Save();
                 }
                 return loaded;

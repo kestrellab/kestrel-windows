@@ -86,20 +86,11 @@ public sealed class HomeView : IPage
         _app.Pad.Pop("home");
     }
 
-    private void Handle(PadCommand command)
-    {
-        if (!_active) return;
-        switch (command)
-        {
-            case PadCommand.left: _deck.StepBy(-1); break;
-            case PadCommand.right: _deck.StepBy(1); break;
-            // Return plays the front game, as the Play button does.
-            case PadCommand.confirm: if (_deck.Games.Count > 0) _ = _app.PlayAsync(_deck.Games[_deck.Current]); break;
-        }
-    }
-
     public void Refresh()
     {
+        _chips.Clear();
+        _tiles.Clear();
+        _lit = null;
         var collection = _collection is Guid id ? _app.Library.Collections.FirstOrDefault(c => c.Id == id) : null;
         if (collection == null) _collection = null;
         var games = (_newly ? _app.Library.NewlyAdded : collection != null ? _app.Library.GamesInCollection(collection) : _app.Library.GamesIn(_system))
@@ -120,6 +111,7 @@ public sealed class HomeView : IPage
         var offset = _scroll.Offset;
         _scroll.Content = page;
         _scroll.Offset = offset;
+        Dispatcher.UIThread.Post(ShowFocus, DispatcherPriority.Loaded);
     }
 
     private Control Header(string title, string? subtitle)
@@ -269,6 +261,7 @@ public sealed class HomeView : IPage
         var available = Math.Max(_root.Bounds.Width - 40, 300);
         var columns = Math.Max(1, (int)((available + gap) / (minWidth + gap)));
         while (columns > 1 && (available - gap * (columns - 1)) / columns < minWidth) columns--;
+        _columns = columns;
         var tileWidth = Math.Min(maxWidth, (available - gap * (columns - 1)) / columns);
         var grid = new WrapPanel { Margin = new Thickness(20, 0), ItemWidth = tileWidth + gap };
         foreach (var game in games)
@@ -307,6 +300,7 @@ public sealed class HomeView : IPage
             }
             var captured = game;
             tile.Tap(() => _app.OpenGame(captured));
+            _tiles.Add((tile, art, game));
             tile.ContextMenu = ContextMenuFor(game);
             grid.Children.Add(tile);
         }
@@ -364,12 +358,114 @@ public sealed class HomeView : IPage
         return new ContextMenu { Items = { rename, delete } };
     }
 
-    private static Control Chip(string title, bool selected, Action action)
+    private Control Chip(string title, bool selected, Action action)
     {
         var label = KTheme.Mono(title, 13, FontWeight.SemiBold);
         label.VerticalAlignment = VerticalAlignment.Center;
         var capsule = KTheme.Capsule(label, selected ? KTheme.Brand : KTheme.Tint(0.1), 34, 14);
         if (selected) capsule.Glowing(); else capsule.Glass();
+        _chips.Add((capsule, action, selected));
         return capsule.Tap(action);
+    }
+
+    // MARK: Controller and keyboard
+    // The Library home answers a pad as the console grid does: Jump back in, then the console chips, then the games.
+
+    private enum Zone { deck, chips, grid }
+    private Zone _zone = Zone.deck;
+    private int _chipAt, _tileAt, _columns = 1;
+    /// Set once a pad or key has moved the focus: until then the mouse's page shows no focus ring.
+    private bool _padFocus;
+    private readonly List<(Border chip, Action act, bool selected)> _chips = new();
+    private readonly List<(Control tile, Border art, Game game)> _tiles = new();
+    private Control? _lit;
+
+    private void Handle(PadCommand command)
+    {
+        if (!_active) return;
+        _padFocus = true;
+        if (_zone == Zone.deck && _deck.Games.Count == 0) _zone = _chips.Count > 0 ? Zone.chips : Zone.grid;
+        switch (_zone)
+        {
+            case Zone.deck:
+                switch (command)
+                {
+                    case PadCommand.left: _deck.StepBy(-1); break;
+                    case PadCommand.right: _deck.StepBy(1); break;
+                    case PadCommand.down: _zone = Zone.chips; break;
+                    // A plays the front game, as its Play button does; Y (secondary) opens its page.
+                    case PadCommand.confirm: _ = _app.PlayAsync(_deck.Games[_deck.Current]); break;
+                    case PadCommand.secondary: _app.OpenGame(_deck.Games[_deck.Current]); break;
+                    case PadCommand.favorite: _app.Library.ToggleFavorite(_deck.Games[_deck.Current]); break;
+                }
+                break;
+            case Zone.chips:
+                switch (command)
+                {
+                    case PadCommand.left: _chipAt = Math.Max(0, _chipAt - 1); break;
+                    case PadCommand.right: _chipAt = Math.Min(_chips.Count - 1, _chipAt + 1); break;
+                    case PadCommand.up: if (_deck.Games.Count > 0) _zone = Zone.deck; break;
+                    case PadCommand.down: if (_tiles.Count > 0) { _zone = Zone.grid; _tileAt = 0; } break;
+                    case PadCommand.confirm: if (_chipAt < _chips.Count) _chips[_chipAt].act(); return;
+                }
+                break;
+            case Zone.grid:
+                switch (command)
+                {
+                    case PadCommand.left: _tileAt = Math.Max(0, _tileAt - 1); break;
+                    case PadCommand.right: _tileAt = Math.Min(_tiles.Count - 1, _tileAt + 1); break;
+                    case PadCommand.up:
+                        if (_tileAt >= _columns) _tileAt -= _columns;
+                        else _zone = _chips.Count > 0 ? Zone.chips : Zone.deck;
+                        break;
+                    case PadCommand.down: _tileAt = Math.Min(_tiles.Count - 1, _tileAt + _columns); break;
+                    case PadCommand.confirm: if (_tileAt < _tiles.Count) _app.OpenGame(_tiles[_tileAt].game); return;
+                    case PadCommand.favorite: if (_tileAt < _tiles.Count) _app.Library.ToggleFavorite(_tiles[_tileAt].game); return;
+                }
+                break;
+        }
+        // The shoulder buttons step through the console chips from anywhere.
+        if (command is PadCommand.previousTab or PadCommand.nextTab && _chips.Count > 0)
+        {
+            var chosen = Math.Max(0, _chips.FindIndex(c => c.selected));
+            var next = (chosen + (command == PadCommand.nextTab ? 1 : -1) + _chips.Count) % _chips.Count;
+            _chipAt = next;
+            _chips[next].act();
+            return;
+        }
+        ShowFocus();
+    }
+
+    /// Rings what the pad is on (a chip or a game), and brings it into view; Jump back in shows its own front card.
+    private void ShowFocus()
+    {
+        if (_lit is Border old) { old.BorderBrush = old.Tag as IBrush; old.BorderThickness = new Thickness(old.Tag is IBrush ? 1 : 0); old.Tag = null; }
+        if (_lit != null) _lit.RenderTransform = null;
+        _lit = null;
+        if (!_padFocus) return;
+        _chipAt = Math.Clamp(_chipAt, 0, Math.Max(0, _chips.Count - 1));
+        _tileAt = Math.Clamp(_tileAt, 0, Math.Max(0, _tiles.Count - 1));
+        Border? ring = null;
+        Control? target = null;
+        if (_zone == Zone.chips && _chips.Count > 0) { ring = _chips[_chipAt].chip; target = ring; }
+        else if (_zone == Zone.grid && _tiles.Count > 0) { ring = _tiles[_tileAt].art; target = _tiles[_tileAt].tile; }
+        else if (_zone == Zone.deck) target = _deck;
+        if (ring != null)
+        {
+            ring.Tag = ring.BorderBrush;
+            ring.BorderBrush = Brushes.White;
+            ring.BorderThickness = new Thickness(2.5);
+            _lit = ring;
+        }
+        if (target != null)
+        {
+            if (_zone == Zone.grid)
+            {
+                target.RenderTransformOrigin = RelativePoint.Center;
+                target.RenderTransform = TransformOperations.Parse("scale(1.04)");
+                _lit ??= target;
+            }
+            target.BringIntoView();
+        }
     }
 }
