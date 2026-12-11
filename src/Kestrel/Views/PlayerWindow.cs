@@ -679,6 +679,8 @@ public sealed class PlayerWindow : Window
                     BorderBrush = i == _pickIndex ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.075),
                     Background = KTheme.Tint(i == _pickIndex ? 0.12 : 0.045),
                 };
+                // A state made by another core can't load here: dimmed, and its reason shows when it's picked.
+                if (SaveStateStore.CoreMismatch(slot) != null) tile.Opacity = 0.4;
                 tile.Tap(() => { _pickIndex = index; LoadPicked(); });
                 grid.Children.Add(tile);
             }
@@ -1561,7 +1563,7 @@ public sealed class PlayerWindow : Window
         var slot = _picking[_pickIndex];
         var data = SaveStateStore.Read(slot);
         var loaded = data != null && await _session.LoadStateAsync(data);
-        ShowToast(loaded ? "Loaded" : data == null ? "This save is in a format a PC can't read yet" : "Couldn't load");
+        ShowToast(loaded ? "Loaded" : SaveStateStore.CoreMismatch(slot) ?? (data == null ? "This save is in a format a PC can't read yet" : "Couldn't load"));
         if (!loaded) return;
         _picking = null;
         Resume();
