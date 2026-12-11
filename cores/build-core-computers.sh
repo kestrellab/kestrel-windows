@@ -21,16 +21,21 @@ case "${1:-}" in
   # folder (patches and scripts below), as on iPhone.
   81)         url=https://github.com/libretro/81-libretro;          rev=fa7094910d040baa5fd8b11dbf6a1a618330ecd9; dir=.; makefile=Makefile.libretro ;;
   # Apple II. Only AppleWin's own firmware is built in; Apple's ROMs come from system/applewin.
+  # Its resources are turned into C++ by xxd (from MSYS2's vim).
   applewin)   url=https://github.com/audetto/AppleWin;              rev=6e6df2cb7503af105422a01cfa08a0ebc48486a3; dir=.; build=cmake
               args=(-DBUILD_LIBRETRO=ON -DBUILD_APPLEN=OFF -DBUILD_QAPPLE=OFF -DBUILD_SA2=OFF -DSTATIC_LINKING=ON) ;;
   atari800)   url=https://github.com/libretro/libretro-atari800;    rev=87ed799f7c7f4366f4253169a1cddc7efb9ab80d; dir=.; license=atari800/COPYING ;;
-  b2)         url=https://github.com/zoltanvb/b2-libretro;          rev=9793f6a8040c416d147003cada29363b955b54e7; dir=src/libretro; license=src/COPYING ;;
+  # b2's and ep128emu's makefiles call a MinGW build "win64".
+  b2)         url=https://github.com/zoltanvb/b2-libretro;          rev=9793f6a8040c416d147003cada29363b955b54e7; dir=src/libretro; license=src/COPYING
+              args=(platform=win64) ;;
   bk)         url=https://github.com/libretro/bk-emulator;          rev=92042a753289cedf05e7e6bd8e75849f83e48966; dir=.; makefile=Makefile.libretro ;;
   bluemsx)    url=https://github.com/libretro/blueMSX-libretro;     rev=75de53a3c851e1e951f09add6b59314cdf06b46b; dir=.; license=license.txt ;;
   cap32)      url=https://github.com/libretro/libretro-cap32;       rev=06ad0da5d003ab8f2359300ebce4cf31d4c55b6e; dir=.; license=cap32/COPYING.txt ;;
-  # A PC keeps DOSBox Pure's recompiler (the iPhone builds DISABLE_DYNAREC). Its makefile calls MSYS2 "windows".
-  dosbox_pure) url=https://github.com/libretro/dosbox-pure;         rev=e39497e7c2a32c67c26e6598dd14f6d58c384bfd; dir=.; args=(platform=windows) ;;
-  ep128emu_core) url=https://github.com/libretro/ep128emu-core;     rev=6af5d03de220e6effcd0ffcd99e0fb8e8c77cc9e; dir=. ;;
+  # A PC keeps DOSBox Pure's recompiler (the iPhone builds DISABLE_DYNAREC). Its makefile calls MSYS2 "windows" and
+  # sets its own link flags, so the static runtimes come in through the compiler driver.
+  dosbox_pure) url=https://github.com/libretro/dosbox-pure;         rev=e39497e7c2a32c67c26e6598dd14f6d58c384bfd; dir=.
+              args=(platform=windows "CXX=g++ -static") ;;
+  ep128emu_core) url=https://github.com/libretro/ep128emu-core;     rev=6af5d03de220e6effcd0ffcd99e0fb8e8c77cc9e; dir=.; args=(platform=win64) ;;
   fuse)       url=https://github.com/libretro/fuse-libretro;        rev=17dc5532aa29448a764a922a1b99f57d5e308dde; dir=.; makefile=Makefile.libretro ;;
   geartowns)  url=https://github.com/drhelius/Geartowns;            rev=edc0495c16b70f970406bf7d3a23b37770f02588; dir=platforms/libretro ;;
   # Atari ST, without the IPF library (not free software). zlib is MSYS2's, linked statically.
@@ -51,19 +56,23 @@ case "${1:-}" in
               url=https://github.com/libretro/vice-libretro;        rev=9dba3735d988a857a596cabcc0281ad20bcc90e4; dir=.; patchset=vice
               args=("EMUTYPE=${1#vice_}") ;;
   x1)         url=https://github.com/libretro/xmil-libretro;        rev=3106aa54ffb244cca4019a6e95dacaa698781bc3; dir=libretro; makefile=Makefile.libretro ;;
-  x16emu)     url=https://git.libretro.com/libretro/x16emu-libretro; rev=fee81278d6fad4181bb4e9878368112f0a673437; dir=.; makefile=Makefile.libretro ;;
+  # Its Windows LIBS end in -Wl,-Bdynamic, which would bring back libstdc++'s DLL: winpthreads alone, all static.
+  x16emu)     url=https://git.libretro.com/libretro/x16emu-libretro; rev=fee81278d6fad4181bb4e9878368112f0a673437; dir=.; makefile=Makefile.libretro
+              args=("CXX=g++ -static" "LIBS=-lpthread") ;;
   # Game engines: each runs the player's own game data.
   # ScummVM 2026.4.0: stable engines only, the classic adventure set (LITE=1), drawn in software, as on iPhone.
+  # Its archive and link lines are longer than Windows allows: response files (patch scummvm-0002).
   scummvm)    url=https://github.com/scummvm/scummvm;               rev=7d2709da5136866589f7602f5f5a7b17de03420e; dir=backends/platform/libretro
               args=(FORCE_OPENGLNONE=1 NO_WIP=1 USE_CLOUD=0 LITE=1) ;;
   prboom)     url=https://github.com/libretro/libretro-prboom;      rev=ab781e69a8bdb1e8b086df960b09a786f69850f1; dir=. ;;
   tyrquake)   url=https://github.com/libretro/tyrquake;             rev=956701d7ddddeb57f3ace660482c053c78c07418; dir=.; license=LICENSE.txt ;;
   ecwolf)     url=https://github.com/libretro/ecwolf;               rev=0cccd9a85d7ffa33fb695691a8a5db246606518c; dir=src/libretro; license=docs/license-gpl.txt ;;
   nxengine)   url=https://github.com/libretro/nxengine-libretro;    rev=fd1c0686f8b4c0aea9b5addbc077e3ad7da23bb7; dir=.; license=nxengine/LICENSE ;;
-  # EasyRPG Player with liblcf (pinned below). Its libraries are MSYS2's static ones; ICU's data is inside the core.
+  # EasyRPG Player with liblcf (pinned below). Its libraries are MSYS2's static ones (build/static-libs.cmake makes
+  # CMake find only .a files); ICU's data is inside the core.
   easyrpg)    url=https://github.com/EasyRPG/Player;                rev=08aa0c56739e88c44016aebc6a89144c8c27880b; dir=.; build=cmake
               args=(-DPLAYER_TARGET_PLATFORM=libretro -DBUILD_SHARED_LIBS=ON -DPLAYER_ENABLE_TESTS=OFF -DPLAYER_BUILD_LIBLCF=ON
-                    -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=OFF "-DCMAKE_FIND_LIBRARY_SUFFIXES=.a" -Dfmt_SHARED_LIBS=OFF
+                    -DCMAKE_FIND_PACKAGE_PREFER_CONFIG=OFF "-DCMAKE_PROJECT_INCLUDE=$(cygpath -m "$root")/build/static-libs.cmake" -Dfmt_SHARED_LIBS=OFF
                     -DCMAKE_DISABLE_FIND_PACKAGE_expat=ON -DZLIB_USE_STATIC_LIBS=ON
                     "-DCMAKE_C_FLAGS=-DU_STATIC_IMPLEMENTATION -DXML_STATIC" "-DCMAKE_CXX_FLAGS=-DU_STATIC_IMPLEMENTATION -DXML_STATIC"
                     -DPLAYER_WITH_FREETYPE=OFF -DPLAYER_WITH_HARFBUZZ=OFF -DPLAYER_WITH_NLOHMANN_JSON=OFF -DPLAYER_WITH_LHASA=OFF
@@ -116,6 +125,9 @@ case $core in
     fi
     git -C "$lcf" fetch -q --depth=1 origin 6854310c3432e553fd4ae672ce861899c80c3bd0
     git -C "$lcf" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+    # After each project() (CMake's Windows platform files set the suffixes there): static libraries only.
+    mkdir -p "$root/build"
+    echo 'set(CMAKE_FIND_LIBRARY_SUFFIXES .a)' > "$root/build/static-libs.cmake"
     ;;
 esac
 

@@ -147,6 +147,7 @@ jobs:
             mingw-w64-x86_64-nasm
             mingw-w64-x86_64-python
             ${{ matrix.core == 'hatari' && 'mingw-w64-x86_64-zlib' || '' }}
+            ${{ matrix.core == 'applewin' && 'vim' || '' }}
             ${{ matrix.core == 'scummvm' && 'zip unzip' || '' }}
             ${{ matrix.core == 'easyrpg' && 'mingw-w64-x86_64-zlib mingw-w64-x86_64-libpng mingw-w64-x86_64-fmt mingw-w64-x86_64-pixman mingw-w64-x86_64-expat mingw-w64-x86_64-icu mingw-w64-x86_64-libinih mingw-w64-x86_64-speexdsp mingw-w64-x86_64-mpg123 mingw-w64-x86_64-libogg mingw-w64-x86_64-libvorbis' || '' }}
 
