@@ -68,7 +68,7 @@ step. "Emu" steps are the emulators session's (cores, Emulation/*, hosted emulat
 | R7 | Verified updates | App | When updates install themselves: a signature or hash check on what is downloaded |
 | Q1 | Save state polish | App (Emu: undo buffer) | Undo the last load or save, resume where you left off at launch, a slot count to choose, delete several at once |
 | Q2 | Integer scaling and a window | App | Whole-number scaling as a picture choice; a windowed/full screen toggle for the player |
-| Q3 | Fast-forward speed per game | Emu (App: the row) | 2x to 8x, per game with a Settings default |
+| Q3 | Fast-forward speed per game. **Done 2026-12-11** (tested: Settings 8x gave 455 fps, the game's own 3x gave 180 fps on Super Mario Bros.) | Emu (App: the row) | 2x to 8x, per game with a Settings default |
 | Q4 | Confirm leaving a game | App | As on the iPhone, when leaving with a controller |
 | Q5 | Play time and recently played | App | Time per game on its page, a recently played row |
 | Q6 | Search in Settings | App | Type to find any setting |
