@@ -89,6 +89,13 @@ public static class GameLanguages
             (GameLanguage.brazilianPortuguese, "17"), (GameLanguage.russian, "10"), (GameLanguage.korean, "7"),
             (GameLanguage.simplifiedChinese, "15"), (GameLanguage.traditionalChinese, "16"),
         }),
+        // Wii U (Cemu): the console language in Cemu's settings.xml (its CafeConsoleLanguage numbers).
+        GameSystem.wiiu => new("cemu_language", new[]
+        {
+            (GameLanguage.english, "1"), (GameLanguage.japanese, "0"), (GameLanguage.french, "2"), (GameLanguage.german, "3"),
+            (GameLanguage.italian, "4"), (GameLanguage.spanish, "5"), (GameLanguage.simplifiedChinese, "6"), (GameLanguage.korean, "7"),
+            (GameLanguage.dutch, "8"), (GameLanguage.portuguese, "9"), (GameLanguage.russian, "10"), (GameLanguage.traditionalChinese, "11"),
+        }),
         GameSystem.ps3 => new("rpcs3_language", new[]
         {
             (GameLanguage.english, "English (US)"), (GameLanguage.britishEnglish, "English (UK)"), (GameLanguage.japanese, "Japanese"),

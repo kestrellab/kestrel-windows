@@ -124,6 +124,8 @@ public sealed class ExternalEmulator
             // A settings file from the start: without one Cemu opens its "Getting started" window first.
             var settings = Path.Combine(DataFolder, "settings.xml");
             if (!File.Exists(settings)) File.WriteAllText(settings, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n</content>\n");
+            try { EmulatorOptions.ApplyCemu(game, settings); }
+            catch (Exception error) { Log.Write("cemu settings: " + error.Message); }
             info.Environment["KESTREL_CEMU_DATA"] = DataFolder;
             info.Environment["KESTREL_AUTOMAP"] = "1";
             info.ArgumentList.Add("-g");

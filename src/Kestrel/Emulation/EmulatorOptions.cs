@@ -28,6 +28,7 @@ public static class EmulatorOptions
         GameSystem.xbox360 => Xenia,
         GameSystem.ps3 => Rpcs3,
         GameSystem.nintendoSwitch2 => Lichii,
+        GameSystem.wiiu => Cemu,
         _ => Array.Empty<Option>(),
     };
 
@@ -249,6 +250,50 @@ public static class EmulatorOptions
         Set("use_docked_mode", V("lichii_docked"));
         if (LanguageValue(game, prefs) is string language) Set("language_index", language);
         return text.ToString();
+    }
+
+    // MARK: Cemu (Wii U)
+
+    private static readonly Option[] Cemu =
+    {
+        new("cemu_gamepad", "GamePad screen", "Display", "The Wii U GamePad's own screen, in a second window beside the TV picture (as the iPhone shows both). Off shows the TV only.",
+            TrueFalse, "true"),
+        new("cemu_api", "Graphics", "Graphics", "Vulkan is the fastest on most cards; OpenGL is for cards where Vulkan misbehaves.",
+            new[] { ("1", "Vulkan"), ("0", "OpenGL") }, "1"),
+        new("cemu_vsync", "VSync", "Display", "On keeps the game at its speed without tearing.", new[] { ("1", "On"), ("0", "Off") }, "1"),
+        new("cemu_scaling", "Fit to the window", "Display", "Keep the picture's shape, or stretch it to fill the window.",
+            new[] { ("0", "Keep aspect ratio"), ("1", "Stretch") }, "0"),
+        new("cemu_upscale", "Scaling filter", "Graphics", "How the picture is enlarged to the window.",
+            new[] { ("1", "Bicubic"), ("0", "Bilinear"), ("2", "Hermite"), ("3", "Nearest") }, "1"),
+        new("cemu_async", "Asynchronous shaders", "Graphics", "Vulkan: builds shaders in the background, so less stutter the first time something is drawn.",
+            TrueFalse, "true"),
+    };
+
+    /// Writes this game's choices into Cemu's settings.xml before it starts (Cemu keeps the rest of the file as it was).
+    public static void ApplyCemu(Game game, string settingsFile)
+    {
+        var prefs = GamePreferences.For(game.Id);
+        string V(string key) => Value(prefs, Cemu.First(o => o.Key == key));
+        System.Xml.Linq.XDocument document;
+        try { document = System.Xml.Linq.XDocument.Load(settingsFile); }
+        catch (Exception) { document = new System.Xml.Linq.XDocument(new System.Xml.Linq.XElement("content")); }
+        var root = document.Root ?? new System.Xml.Linq.XElement("content");
+        if (document.Root == null) document.Add(root);
+        System.Xml.Linq.XElement Element(System.Xml.Linq.XElement parent, string name)
+        {
+            var found = parent.Element(name);
+            if (found == null) parent.Add(found = new System.Xml.Linq.XElement(name));
+            return found;
+        }
+        Element(root, "open_pad").Value = V("cemu_gamepad");
+        if (LanguageValue(game, prefs) is string language) Element(root, "console_language").Value = language;
+        var graphic = Element(root, "Graphic");
+        Element(graphic, "api").Value = V("cemu_api");
+        Element(graphic, "VSync").Value = V("cemu_vsync");
+        Element(graphic, "FullscreenScaling").Value = V("cemu_scaling");
+        Element(graphic, "UpscaleFilter").Value = V("cemu_upscale");
+        Element(graphic, "AsyncCompile").Value = V("cemu_async");
+        document.Save(settingsFile);
     }
 
     // MARK: Language

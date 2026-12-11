@@ -27,6 +27,8 @@ public sealed class WhatsNewView : IPage
             "Save states from older iPhone builds (packed with LZFSE) now load on PC too."),
         (Icons.Sparkle, "Rounded headings",
             "Titles and headings use a rounded font, like the iPhone app's."),
+        (Icons.Gear, "Wii U game settings",
+            "Wii U games have Game settings: the GamePad screen in its own window, Vulkan or OpenGL, VSync, scaling, and the game language."),
         (Icons.Tray, "PS3 packages",
             "Add a PS3 .pkg (and its .rap licence) and Kestrel Lab installs it with RPCS3, then lists the game. Updates and DLC go in beside their game."),
     };
