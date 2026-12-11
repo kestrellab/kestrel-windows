@@ -14,7 +14,7 @@ Kestrel Lab for Windows (Controller/PhonePads.cs) and the Kestrel Lab iPhone app
   - phone → PC, on every change and at least every 250 ms: `{"t":"pad","b":bits,"lx","ly","rx","ry","lt","rt"}`
     - Sticks run -32768 to 32767, with y positive down. Triggers run 0 to 32767.
     - Bits follow SDL game controller order, by position: 0 bottom, 1 right, 2 left, 3 top, 4 Back/Select, 5 Guide (Kestrel's pause menu), 6 Start, 7 L3, 8 R3, 9 L, 10 R, 11 up, 12 down, 13 left, 14 right.
-  - phone → PC: `{"t":"motion","g":[x,y,z],"a":[x,y,z]}`, DSU convention (deg/s and g), up to 60 Hz. The PC uses it for Wii motion while the phone is Player 1 and the game's motion source is the controller's gyro.
+  - phone → PC: `{"t":"motion","g":[x,y,z],"a":[x,y,z]}`, up to 60 Hz. g is in deg/s and a is in g with gravity included, as Core Motion reports them (lying flat face up gives a ≈ (0,0,-1)). Both use the phone's own axes (x across the screen, y up it, z out of it), with the phone held sideways and the home bar on the right. The PC uses it for Wii motion while the phone is Player 1 and the game's motion source is the controller's gyro.
   - PC → phone: `{"t":"rumble","strong":0..1,"weak":0..1}`
   - Either side may send: `{"t":"bye"}`
 - **Timeout:** the PC drops a phone after 3 s with no message. At most 4 phones connect at once.

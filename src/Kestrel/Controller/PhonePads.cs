@@ -451,8 +451,10 @@ internal sealed unsafe class PhonePad
         Sdl.SDL_JoystickSetVirtualAxis(joystick, axis, (short)Math.Clamp(value, -32768, 32767));
     }
 
-    /// The app's gyro and accelerometer (DSU convention: deg/s and g), as a gyro controller's for Wii motion, while
-    /// this phone is Player 1.
+    /// The app's gyro (deg/s) and accelerometer (g, gravity included, as Core Motion reports it: flat face up is
+    /// (0,0,-1)), in the phone's own axes (x across the screen, y up it, z out of it), held sideways with the home bar
+    /// on the right. Turned into the SDL controller frame (+X right, +Y up out of the face, +Z toward the player; the
+    /// accelerometer as the reaction to gravity) and fed like a gyro controller's, while this phone is Player 1.
     private void Motion(JsonElement m)
     {
         if (!Emulation.WiiMotion.WantsControllerGyro || _server.PlayerOf(_padName) != 1) return;
@@ -462,7 +464,8 @@ internal sealed unsafe class PhonePad
         _lastMotion = now;
         const float radians = MathF.PI / 180;
         float F(JsonElement array, int i) => array[i].TryGetSingle(out var f) ? f : 0;
-        Emulation.WiiMotion.Feed(F(a, 0), -F(a, 2), -F(a, 1), -F(g, 0) * radians, F(g, 2) * radians, F(g, 1) * radians, dt);
+        // SDL frame: X = -phone y, Y = phone z, Z = -phone x; then ControllerManager's mapping into the remote's frame.
+        Emulation.WiiMotion.Feed(-F(a, 1), F(a, 0), -F(a, 2), F(g, 1) * radians, -F(g, 0) * radians, F(g, 2) * radians, dt);
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
