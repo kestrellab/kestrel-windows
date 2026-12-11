@@ -234,6 +234,41 @@ public sealed class ExternalEmulator
         if (!Ps3FirmwareInstalled) throw new InvalidDataException("RPCS3 couldn't install that file. Add PS3UPDAT.PUP, the PS3 system update file from your own console.");
     }
 
+    /// The PS Vita system software Vita3K installed (its vs0 drive), so Kestrel Lab can tell whether there is one.
+    public static bool VitaFirmwareInstalled
+    {
+        get
+        {
+            var vs0 = Path.Combine(AppPaths.Root, "Emulators", Vita3K.Name, "fs", "vs0");
+            return Directory.Exists(vs0) && Directory.EnumerateFiles(vs0, "*", SearchOption.AllDirectories).Take(20).Count() >= 20;
+        }
+    }
+
+    /// Installs the player's PS Vita system software (PSVUPDAT.PUP, or the font package PSP2UPDAT.PUP) with Vita3K's own
+    /// installer, without its window. Blocks until done, so call it off the window's thread.
+    public static void InstallVitaFirmware(string pup)
+    {
+        if (!Vita3K.Available) throw new InvalidOperationException(Vita3K.NotReady());
+        var info = new ProcessStartInfo(Vita3K.ExePath) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(Vita3K.ExePath)! };
+        info.Environment["KESTREL_VITA3K_DATA"] = Vita3K.DataFolder;
+        info.ArgumentList.Add("--firmware");
+        info.ArgumentList.Add(pup);
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Vita3K didn't start.");
+        if (!process.WaitForExit(TimeSpan.FromMinutes(10))) { try { process.Kill(entireProcessTree: true); } catch (Exception) { } }
+        Log.Write($"Vita3K firmware install: exit {(process.HasExited ? process.ExitCode : -1)}");
+        if (!VitaFirmwareInstalled) throw new InvalidDataException("Vita3K couldn't install that file. Add PSVUPDAT.PUP, the PS Vita system update file from your own console.");
+    }
+
+    /// Installs the player's Wii U disc keys (keys.txt) where Cemu reads them.
+    public static void InstallWiiUKeys(string file)
+    {
+        var text = File.ReadAllText(file);
+        if (!global::System.Text.RegularExpressions.Regex.IsMatch(text, "(?im)^\\s*[0-9a-f]{32}\\b"))
+            throw new InvalidDataException("That isn't a Wii U keys.txt: each line starts with a 32-digit key.");
+        Directory.CreateDirectory(Path.GetDirectoryName(WiiUKeysFile)!);
+        File.Copy(file, WiiUKeysFile, overwrite: true);
+    }
+
     /// Installs the player's Switch firmware (a ZIP or folder of its .nca files, or a game card's update) with Ryujinx's
     /// own installer, inside Kestrel Lab. Blocks until done, so call it off the window's thread.
     public static void InstallSwitchFirmware(string source) => SwitchHost.InstallFirmware(source);
