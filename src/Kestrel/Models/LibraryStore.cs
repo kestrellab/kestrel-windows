@@ -161,6 +161,8 @@ public sealed class AppSettings
     public string PerformanceProfile { get; set; } = "balanced";
     /// Settings › Playing › Run-ahead (the iPhone's runAhead.frames): 0 off, 1 or 2 frames, for the consoles that can.
     public int RunAheadFrames { get; set; }
+    /// Settings › Controls › Phones as controllers: phones on the home network can join as controllers.
+    public bool PhoneControllers { get; set; }
     /// The menu music track (the iPhone's menuMusic.track): glass, deep, warm, arcade, lofi, ambient or synthwave.
     public string MenuTrack { get; set; } = "glass";
     public bool KeepAwake { get; set; } = true;

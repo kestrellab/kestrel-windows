@@ -81,6 +81,23 @@ internal static unsafe class Sdl
     /// Lights the player number on pads that show one (DualSense, Switch Pro, Wii Remote, Xbox 360).
     [DllImport(Lib)] public static extern void SDL_GameControllerSetPlayerIndex(IntPtr controller, int player);
     [DllImport(Lib)] public static extern byte SDL_GameControllerGetButton(IntPtr controller, Button button);
+
+    /// A virtual controller (SDL 2.24's SDL_VirtualJoystickDesc, version 1): a phone used as a controller. Given 6 axes
+    /// and 15 buttons and no masks, SDL maps them in its game controller order.
+    [StructLayout(LayoutKind.Sequential)]
+    public struct VirtualJoystickDesc
+    {
+        public ushort version, type, naxes, nbuttons, nhats, vendor_id, product_id, padding;
+        public uint button_mask, axis_mask;
+        public IntPtr name, userdata, Update, SetPlayerIndex, Rumble, RumbleTriggers, SetLED, SendEffect;
+    }
+    public const ushort JoystickTypeGameController = 1;
+    [DllImport(Lib)] public static extern int SDL_JoystickAttachVirtualEx(VirtualJoystickDesc* desc);
+    [DllImport(Lib)] public static extern int SDL_JoystickDetachVirtual(int deviceIndex);
+    [DllImport(Lib)] public static extern IntPtr SDL_JoystickOpen(int deviceIndex);
+    [DllImport(Lib)] public static extern void SDL_JoystickClose(IntPtr joystick);
+    [DllImport(Lib)] public static extern int SDL_JoystickSetVirtualAxis(IntPtr joystick, int axis, short value);
+    [DllImport(Lib)] public static extern int SDL_JoystickSetVirtualButton(IntPtr joystick, int button, byte value);
     [DllImport(Lib)] public static extern short SDL_GameControllerGetAxis(IntPtr controller, Axis axis);
 
     [DllImport(Lib)] public static extern uint SDL_OpenAudioDevice(IntPtr device, int iscapture, AudioSpec* desired, AudioSpec* obtained, int allowedChanges);

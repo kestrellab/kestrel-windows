@@ -41,6 +41,8 @@ public sealed class WhatsNewView : IPage
             "Each Wii game starts with the controller it suits: Remote and Nunchuk, sideways Remote or Classic Controller, or play with a real Wii Remote. MotionPlus and swinging with the right stick too, in Game settings."),
         (Icons.List, "Collections",
             "Make your own lists of games (right-click a game › Collections) and pick them beside the consoles, plus Favorites, genre and release year, filled in from the libretro database or by you on the game page."),
+        (Icons.Controller, "Phones as controllers",
+            "Settings › Controls › Phones as controllers: scan the code and your phone becomes a controller in its browser, up to four phones, with rumble where the phone can."),
         (Icons.Tray, "PS3 packages",
             "Add a PS3 .pkg (and its .rap licence) and Kestrel Lab installs it with RPCS3, then lists the game. Updates and DLC go in beside their game."),
     };

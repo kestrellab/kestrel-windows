@@ -100,6 +100,9 @@ public sealed class ControllerManager
         _pads.RemoveAt(0); _kinds.RemoveAt(0);
         _pads.Add(pad); _kinds.Add(kind);
     });
+    /// Runs `op` on the controller thread, which owns SDL (a phone's virtual pad is attached and detached there).
+    public void RunOnPadThread(Action op) => _padOps.Enqueue(op);
+
     /// True while a game has the controllers: no menu commands, only button states.
     public volatile bool GameHasInput;
 

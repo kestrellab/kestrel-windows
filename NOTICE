@@ -78,6 +78,7 @@ Lichii               Nintendo Switch 2, experimental  GPL-3.0+         github.co
                      SDL 3, FFmpeg, OpenSSL and Boost from the MSYS2 project (packages.msys2.org)
 SDL 2                Controllers and sound            zlib             libsdl.org (via the Ultz.Native.SDL package)
 SharpCompress        Reading .7z archives             MIT              github.com/adamhathcock/sharpcompress
+QRCoder              The phone controller's QR code   MIT              github.com/codebude/QRCoder
 Avalonia UI          The app's interface              MIT              github.com/AvaloniaUI/Avalonia
 .NET runtime         The app's runtime                MIT              github.com/dotnet/runtime
 SkiaSharp / Skia     Drawing (through Avalonia)       MIT / BSD-3      github.com/mono/SkiaSharp

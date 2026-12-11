@@ -186,6 +186,8 @@ public sealed class AppModel
         Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = CheckForUpdatesAsync(quiet: true), TimeSpan.FromSeconds(20));
         // Year, genre and players for games not looked up yet (the iPhone's fillMissingFacts).
         Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = Library.FillMissingFactsAsync(), TimeSpan.FromSeconds(30));
+        Controller.PhonePadServer.Notice = text => Window.ShowToast(text);
+        if (Settings.PhoneControllers) Controller.PhonePadServer.Start(Pad);
         if (Settings.WifiSync)
         {
             try { Sync.WifiSyncServer.Start(); }

@@ -405,6 +405,42 @@ public sealed class SettingsView : IPage
         motionPlus.IsCheckedChanged += (_, _) => { settings.WiiMotionPlus = motionPlus.IsChecked == true; settings.Save(); };
         var stickSwing = new ToggleSwitch { IsChecked = settings.WiiStickSwing, OnContent = null, OffContent = null };
         stickSwing.IsCheckedChanged += (_, _) => { settings.WiiStickSwing = stickSwing.IsChecked == true; settings.Save(); };
+        // Phones as controllers (PhonePadServer): a QR code to open the touch controller in a phone's browser, or the
+        // Kestrel Lab iPhone app's controller mode, which finds this PC by itself.
+        var phones = new ToggleSwitch { IsChecked = settings.PhoneControllers, OnContent = null, OffContent = null };
+        phones.IsCheckedChanged += (_, _) =>
+        {
+            settings.PhoneControllers = phones.IsChecked == true;
+            settings.Save();
+            if (settings.PhoneControllers && Controller.PhonePadServer.Start(_app.Pad) == null)
+                _app.Window.ShowToast("Couldn't start: another program is using port " + Controller.PhonePadServer.Port);
+            if (!settings.PhoneControllers) Controller.PhonePadServer.Stop();
+            Build();
+        };
+        var phoneRows = new List<Control> { Row("Let phones join as controllers", phones, () => phones.IsChecked = !(phones.IsChecked == true), Icons.Controller) };
+        if (Controller.PhonePadServer.Running is { } padServer)
+        {
+            phoneRows.Add(Labeled("Code", padServer.Code));
+            if (padServer.Link is string link)
+            {
+                phoneRows.Add(Labeled("Address", link.Split('?')[0]));
+                try
+                {
+                    var png = new QRCoder.PngByteQRCode(QRCoder.QRCodeGenerator.GenerateQrCode(link, QRCoder.QRCodeGenerator.ECCLevel.M)).GetGraphic(8);
+                    phoneRows.Add(new Border
+                    {
+                        Background = Brushes.White, CornerRadius = new CornerRadius(12), Padding = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Left,
+                        Margin = new Thickness(16, 6, 16, 10),
+                        Child = new Image { Source = new Avalonia.Media.Imaging.Bitmap(new MemoryStream(png)), Width = 200, Height = 200 },
+                    });
+                }
+                catch (Exception error) { Log.Write("qr: " + error.Message); }
+            }
+            else phoneRows.Add(KTheme.Body("This PC isn't on a home network right now.", 13, opacity: 0.7).Pad(16, 4, 16, 8));
+        }
+        if (Shows("Controls")) form.Children.Add(Section("Phones as controllers",
+            "Play with your phone as a controller, up to four phones. Scan the code with your phone's camera to open a touch controller in its browser, or in the Kestrel Lab iPhone app choose Use as a controller: it finds this PC by itself. Either asks for the code shown here, which is new each time this is turned on. The phone and this PC must be on the same home network; the first time, Windows may ask to let Kestrel Lab use the network: allow it on private networks.",
+            phoneRows.ToArray()));
         if (Shows("Controls")) form.Children.Add(Section("Wii controllers",
             "Each Wii game starts with the controller it suits (Remote and Nunchuk, a sideways Remote, or a Classic Controller); choose another, or a real Wii Remote, in its pause card: Game settings › Wii controller. These are the defaults for every Wii game; a game can choose its own there.",
             Row("MotionPlus on the Remote", motionPlus, () => motionPlus.IsChecked = !(motionPlus.IsChecked == true)),
