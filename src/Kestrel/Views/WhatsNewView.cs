@@ -19,6 +19,8 @@ public sealed class WhatsNewView : IPage
             "Choose box art (or Find box art) on a game's page opens a picker: search by any name, see every cover the box art database and SteamGridDB have as they load, and click one. It says what it's doing the whole time. Covers that failed to download before are looked up again."),
         (Icons.Document, "Find manuals online",
             "As on iPhone, a game's page has Find manual online, and Settings › Manuals finds the manuals for all your games from ScreenScraper, with progress. No account is needed; your own free ScreenScraper account is optional."),
+        (Icons.Sparkle, "Windows pop open",
+            "Game pages, Settings and the quick menu now spring open and shrink away when they close, with the background fading behind them."),
         (Icons.Photo, "Box art fits its picture",
             "A game's page shows its cover at the picture's own shape, without coloured bands around it."),
     };

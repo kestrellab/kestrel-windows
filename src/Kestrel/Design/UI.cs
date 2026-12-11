@@ -33,6 +33,47 @@ public static class UI
         return control;
     }
 
+    /// Opens a sheet or panel with a pop: it grows from 92% with a slight spring overshoot as it fades in. `from` sets
+    /// where it grows from (the middle by default).
+    public static void PopIn(Control view, double scale = 0.92, RelativePoint? from = null)
+    {
+        view.Transitions = null;
+        view.RenderTransformOrigin = from ?? RelativePoint.Center;
+        view.RenderTransform = TransformOperations.Parse($"scale({scale.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
+        view.Opacity = 0;
+        view.Transitions = new Transitions
+        {
+            new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = KTheme.PopDuration, Easing = KTheme.PopSpring },
+            new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromSeconds(0.18), Easing = new CubicEaseOut() },
+        };
+        // Next frame, so the start values are drawn once and the transitions run from them.
+        Dispatcher.UIThread.Post(() =>
+        {
+            view.RenderTransform = TransformOperations.Parse("scale(1)");
+            view.Opacity = 1;
+        }, DispatcherPriority.Render);
+    }
+
+    /// Closes with a quick shrink and fade, then runs `done` (which removes it).
+    public static void PopOut(Control view, Action done, double scale = 0.95)
+    {
+        view.Transitions = new Transitions
+        {
+            new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = TimeSpan.FromSeconds(0.14), Easing = new CubicEaseIn() },
+            new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromSeconds(0.14), Easing = new CubicEaseIn() },
+        };
+        view.RenderTransform = TransformOperations.Parse($"scale({scale.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
+        view.Opacity = 0;
+        DispatcherTimer.RunOnce(done, TimeSpan.FromSeconds(0.15));
+    }
+
+    /// Fades a backdrop in or out.
+    public static void Fade(Control view, double to, double seconds = 0.22)
+    {
+        view.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromSeconds(seconds), Easing = new CubicEaseOut() } };
+        view.Opacity = to;
+    }
+
     public static T With<T>(this T control, Action<T> configure) where T : Control
     {
         configure(control);

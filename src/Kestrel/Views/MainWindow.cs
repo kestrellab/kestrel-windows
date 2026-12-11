@@ -161,32 +161,56 @@ public sealed class MainWindow : Window
         ClosePanel();
         _sheet?.Deactivate();
         _home?.Deactivate();
+        // From one sheet to the next (a game's page to its cover picker) the backdrop stays; the new sheet pops in.
+        var dim = _sheetLayer.IsVisible && _sheetLayer.Children.Count > 0 && _sheetLayer.Children[0] is Border kept && kept.Tag as string == "dim" ? kept : null;
         _sheet = sheet;
+        _sheetGeneration++;
         _sheetLayer.Children.Clear();
-        var dim = new Border { Background = KTheme.Black(0.35) };
-        dim.Tapped += (_, _) => CloseSheet();
+        if (dim == null)
+        {
+            dim = new Border { Background = KTheme.Black(0.35), Tag = "dim", Opacity = 0 };
+            dim.Tapped += (_, _) => CloseSheet();
+            UI.Fade(dim, 1);
+        }
+        else UI.Fade(dim, 1);
         _sheetLayer.Children.Add(dim);
         _sheetLayer.Children.Add(sheet.View);
         _sheetLayer.IsVisible = true;
+        _sheetLayer.IsHitTestVisible = true;
+        UI.PopIn(sheet.View);
         sheet.Activate();
     }
+
+    private int _sheetGeneration;
 
     public void CloseSheet()
     {
         if (_sheet == null) return;
-        _sheet.Deactivate();
+        var closing = _sheet;
+        closing.Deactivate();
         _sheet = null;
-        _sheetLayer.Children.Clear();
-        _sheetLayer.IsVisible = false;
+        var generation = ++_sheetGeneration;
+        _sheetLayer.IsHitTestVisible = false;
+        if (_sheetLayer.Children.Count > 0) UI.Fade(_sheetLayer.Children[0], 0, 0.15);
         _home?.Refresh();
         _home?.Activate();
+        // Removed once it has shrunk away, unless another sheet opened meanwhile.
+        UI.PopOut(closing.View, () =>
+        {
+            if (generation != _sheetGeneration) return;
+            _sheetLayer.Children.Clear();
+            _sheetLayer.IsVisible = false;
+        });
     }
 
     // MARK: Quick menu
 
+    private int _panelGeneration;
+
     public void TogglePanel()
     {
         if (_panel != null) { ClosePanel(); return; }
+        _panelGeneration++;
         _home?.Deactivate();
         _sheet?.Deactivate();
         _panel = new QuickPanel(Model);
@@ -196,16 +220,25 @@ public sealed class MainWindow : Window
         _panelLayer.Children.Add(outside);
         _panelLayer.Children.Add(_panel.View);
         _panelLayer.IsVisible = true;
+        _panelLayer.IsHitTestVisible = true;
+        UI.PopIn(_panel.View, 0.94, _panel.View.HorizontalAlignment == HorizontalAlignment.Right ? new RelativePoint(1, 0, RelativeUnit.Relative) : RelativePoint.Center);
         _panel.Activate();
     }
 
     public void ClosePanel()
     {
         if (_panel == null) return;
-        _panel.Deactivate();
+        var closing = _panel;
+        closing.Deactivate();
         _panel = null;
-        _panelLayer.Children.Clear();
-        _panelLayer.IsVisible = false;
+        var generation = ++_panelGeneration;
+        _panelLayer.IsHitTestVisible = false;
+        UI.PopOut(closing.View, () =>
+        {
+            if (generation != _panelGeneration) return;
+            _panelLayer.Children.Clear();
+            _panelLayer.IsVisible = false;
+        });
         if (_sheet != null) _sheet.Activate(); else _home?.Activate();
     }
 

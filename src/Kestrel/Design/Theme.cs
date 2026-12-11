@@ -101,6 +101,9 @@ public static class KTheme
 
     /// SwiftUI's .spring(response: 0.28, dampingFraction: 0.72), used by focusRing.
     public static readonly Easing FocusSpring = new SpringEasing(0.28, 0.72);
+    /// Sheets and panels opening: a quick spring with a little overshoot (iOS's sheet pop).
+    public static readonly Easing PopSpring = new SpringEasing(0.32, 0.68);
+    public static readonly TimeSpan PopDuration = TimeSpan.FromSeconds(0.42);
     public static readonly TimeSpan FocusSpringDuration = TimeSpan.FromSeconds(0.5);
     /// .easeOut(duration: 0.2), used to scroll the focused tile into view.
     public static readonly TimeSpan ScrollDuration = TimeSpan.FromSeconds(0.2);
