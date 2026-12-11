@@ -255,8 +255,12 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
     {
         _historyWork.Wait();
         _history.Clear();
+        // The first state a friend's game takes: loaded, one frame run, loaded again, so the little a core keeps out of
+        // its states (sound timing) comes from the host's game and not from a game that has only just started.
+        if (_netLoads++ == 0 && Core.Unserialize(state)) RunFrame(alone: false);
         return Core.Unserialize(state);
     }
+    private int _netLoads;
     (int buttons, short lx, short ly, short rx, short ry) Netplay.INetplayGame.LocalInput() =>
         (ButtonsFor(0), _pad.Axis(0, 0, 0), _pad.Axis(0, 0, 1), _pad.Axis(0, 1, 0), _pad.Axis(0, 1, 1));
     double Netplay.INetplayGame.Fps => Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
