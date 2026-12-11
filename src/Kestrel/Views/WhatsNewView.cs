@@ -15,6 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Ethernet, "Game language",
+            "Settings › Playing › Game language tells DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn and other games which language to use; Automatic follows Windows. Each game can choose its own."),
+        (Icons.Speed, "Frame rate counter",
+            "Settings › Playing › Show the frame rate while playing puts a small fps counter in the corner of the game."),
         (Icons.Sparkle, "Screen effects",
             "An LCD grid, a CRT or scanlines for older consoles, as on the iPhone. Settings › Screen effects sets one for handhelds and one for TV consoles; a game can choose its own in Game settings."),
         (Icons.Sliders, "Core options",

@@ -189,6 +189,25 @@ public sealed class SettingsView : IPage
             settings.Save();
             if (settings.FetchCovers) _app.FetchCovers();
         };
+        var languages = Enum.GetValues<GameLanguage>();
+        var language = new ComboBox
+        {
+            ItemsSource = new[] { "Automatic" }.Concat(languages.Select(l => l.Title())).ToArray(),
+            SelectedIndex = settings.GameLanguage is { } chosen ? Array.IndexOf(languages, chosen) + 1 : 0, MinWidth = 160,
+        };
+        language.SelectionChanged += (_, _) =>
+        {
+            if (language.SelectedIndex < 0) return;
+            settings.GameLanguage = language.SelectedIndex == 0 ? null : languages[language.SelectedIndex - 1];
+            settings.Save();
+        };
+        var fps = new ToggleSwitch { IsChecked = settings.ShowFrameRate, OnContent = null, OffContent = null };
+        fps.IsCheckedChanged += (_, _) => { settings.ShowFrameRate = fps.IsChecked == true; settings.Save(); };
+        form.Children.Add(Section("Playing",
+            "Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings.",
+            Row("Game language", language, () => language.SelectedIndex = (language.SelectedIndex + 1) % (languages.Length + 1)),
+            Row("Show the frame rate while playing", fps, () => fps.IsChecked = !(fps.IsChecked == true))));
+
         form.Children.Add(Section("Box art",
             "Covers are looked up by the game's name in the libretro-thumbnails collection on GitHub; only the name is sent. Your own picture wins: put a PNG or JPG with the same name beside the game, or in the Covers folder in the data folder.",
             Row("Find box art online", covers, () => covers.IsChecked = !(covers.IsChecked == true)),

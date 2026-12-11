@@ -22,7 +22,7 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, effect, resolution, widescreen, dsSwap, hdTextures, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     private Dictionary<string, string> _coreCategories = new();
@@ -88,6 +88,12 @@ public sealed class PlayerWindow : Window
         _prefs = GamePreferences.For(session.Game.Id);
         ApplyPictureSettings();
 
+        _fps = new Border
+        {
+            Child = _fpsText, Padding = new Thickness(8, 3), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Color.FromArgb(102, 0, 0, 0)),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(14),
+            IsVisible = false, IsHitTestVisible = false,
+        };
         _toastText = KTheme.Body("", 14, FontWeight.SemiBold);
         _toast = new Border
         {
@@ -109,6 +115,7 @@ public sealed class PlayerWindow : Window
         // Already showing in the launch window, so it carries on without a blink.
         root.Children.Add(_loading = new GameLoadingView(session.Game, immediate: true));
         root.Children.Add(_badge);
+        root.Children.Add(_fps);
         root.Children.Add(_pauseLayer);
         root.Children.Add(_toast);
         Content = root;
@@ -132,7 +139,7 @@ public sealed class PlayerWindow : Window
         _app.Pad.Push("player", HandlePaused, capturesMenu: true);
         if (_app.Settings.KeepAwake) KeepAwake.Set(true);
         var autoSaves = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        autoSaves.Tick += (_, _) => AutoSaveTick();
+        autoSaves.Tick += (_, _) => { AutoSaveTick(); FrameRateTick(); };
         autoSaves.Start();
         Closing += (_, _) => autoSaves.Stop();
         // Consoles with a touch screen or pointer keep the mouse visible: it is the stylus or the Wii Remote.
@@ -239,6 +246,19 @@ public sealed class PlayerWindow : Window
 
     private int _playedSeconds;
     private bool _autoSaving;
+    // The frame counter: whole frames a second, read once a second.
+    private readonly TextBlock _fpsText = new() { FontFamily = new FontFamily("Consolas"), FontSize = 12, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.FromArgb(217, 255, 255, 255)) };
+    private readonly Border _fps;
+    private long _fpsFrames = -1;
+
+    private void FrameRateTick()
+    {
+        var shown = _app.Settings.ShowFrameRate && !_paused;
+        var frames = _session.FramesRun;
+        if (shown && _fpsFrames >= 0) _fpsText.Text = $"{frames - _fpsFrames} fps";
+        _fps.IsVisible = shown && _fpsFrames >= 0;
+        _fpsFrames = frames;
+    }
 
     /// Counts seconds of play (not paused, not rewinding) and saves by itself at the chosen interval.
     private async void AutoSaveTick()
@@ -888,6 +908,7 @@ public sealed class PlayerWindow : Window
         var system = _session.Game.System;
         _settingRows = new List<SettingRow> { SettingRow.aspect, SettingRow.smooth };
         if (ScreenEffects.Supports(system)) _settingRows.Add(SettingRow.effect);
+        if (GameLanguages.Supports(system)) _settingRows.Add(SettingRow.language);
         if (GamePreferences.Resolutions(system) != null) _settingRows.Add(SettingRow.resolution);
         if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
@@ -923,6 +944,7 @@ public sealed class PlayerWindow : Window
         SettingRow.hdTextures => "HD textures",
         SettingRow.coreOptions => "Core options",
         SettingRow.effect => "Screen effect",
+        SettingRow.language => "Language",
         _ => "Swap screens",
     };
 
@@ -934,6 +956,7 @@ public sealed class PlayerWindow : Window
         {
             SettingRow.aspect => GamePreferences.AspectTitle(_prefs.Aspect),
             SettingRow.smooth => OnOff(_prefs.SmoothPixels),
+            SettingRow.language => GameLanguages.Resolve(_prefs.Language, system, _app.Settings.GameLanguage)?.Title() + (_prefs.Language == null ? " (default)" : ""),
             SettingRow.effect => _prefs.EffectFor(system, _app.Settings).Title() + (_prefs.Effect == null ? " (default)" : ""),
             SettingRow.resolution => GamePreferences.Resolutions(system) is { } r
                 ? GamePreferences.ResolutionTitle(system, _prefs.Resolution.Length > 0 ? _prefs.Resolution : r.standard) : "",
@@ -962,6 +985,13 @@ public sealed class PlayerWindow : Window
                 _prefs.Aspect = modes[(Array.IndexOf(modes, _prefs.Aspect) + step + modes.Length) % modes.Length];
                 break;
             case SettingRow.smooth: _prefs.SmoothPixels = !_prefs.SmoothPixels; break;
+            case SettingRow.language when GameLanguages.For(system) is { } console:
+                // The console's languages, then back to following Settings.
+                var spoken = console.Languages.Select(l => (GameLanguage?)l).Append(null).ToArray();
+                var was = Array.IndexOf(spoken, _prefs.Language);
+                _prefs.Language = spoken[(was + step + spoken.Length) % spoken.Length];
+                _app.Window.ShowToast("Most games read the language when they start: restart the game to see it");
+                break;
             case SettingRow.effect:
                 // Each effect in turn, then back to following Settings' default.
                 var choices = ScreenEffects.All.Select(e => (ScreenEffect?)e).Append(null).ToArray();

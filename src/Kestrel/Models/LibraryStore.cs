@@ -124,6 +124,10 @@ public sealed class AppSettings
     /// Screen effects' defaults for handheld and TV consoles (a game can choose its own in Game settings).
     public ScreenEffect HandheldEffect { get; set; }
     public ScreenEffect TvEffect { get; set; }
+    /// The language games are told to use; null is Automatic (Windows' display language).
+    public GameLanguage? GameLanguage { get; set; }
+    /// A frame counter in the corner while playing.
+    public bool ShowFrameRate { get; set; }
     /// The welcome tour has been shown (or skipped), or the library already had games when it was added.
     public bool OnboardingDone { get; set; }
     /// The version whose What's New was last shown (or recorded silently on a fresh install).
@@ -182,7 +186,12 @@ public sealed class AppSettings
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
-    public static AppSettings Load()
+    /// The app's settings once loaded, for code without the app model (a game's core options).
+    [System.Text.Json.Serialization.JsonIgnore] public static AppSettings? Shared { get; private set; }
+
+    public static AppSettings Load() => Shared = LoadFile();
+
+    private static AppSettings LoadFile()
     {
         try
         {

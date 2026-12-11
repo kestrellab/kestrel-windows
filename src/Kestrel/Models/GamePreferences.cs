@@ -14,6 +14,8 @@ public sealed class GamePreferences
     public AspectMode Aspect { get; set; } = AspectMode.original;
     /// This game's screen effect; null follows Settings' default for its kind of console.
     public ScreenEffect? Effect { get; set; }
+    /// This game's language; null follows Settings.
+    public GameLanguage? Language { get; set; }
 
     public ScreenEffect EffectFor(GameSystem system, AppSettings settings) =>
         !ScreenEffects.Supports(system) ? ScreenEffect.none : Effect ?? ScreenEffects.Default(system, settings);
@@ -86,6 +88,7 @@ public sealed class GamePreferences
     public static HashSet<string> ManagedKeys(GameSystem system)
     {
         var keys = new HashSet<string> { "dolphin_widescreen_hack", "melonds_screen_layout" };
+        if (GameLanguages.For(system) is { } language) keys.Add(language.Key);
         if (Resolutions(system) is { } resolution) keys.Add(resolution.key);
         if (TexturePacks.Option(system) is string texture) keys.Add(texture);
         return keys;
@@ -100,6 +103,9 @@ public sealed class GamePreferences
         // HD texture packs: the emulators look for them only when asked, and asking costs a folder scan at start.
         if (HdTextures && TexturePacks.Option(system) is string option && TexturePacks.HasPack(game)) options[option] = "enabled";
         if (system == GameSystem.nds) options["melonds_screen_layout"] = DsSwapScreens ? "Bottom/Top" : "Top/Bottom";
+        if (GameLanguages.For(system) is { } console
+            && GameLanguages.Resolve(Language, system, AppSettings.Shared?.GameLanguage) is { } spoken && console.ValueFor(spoken) is string word)
+            options[console.Key] = word;
         foreach (var (key, value) in OwnCoreOptions) options[key] = value;
         return options;
     }

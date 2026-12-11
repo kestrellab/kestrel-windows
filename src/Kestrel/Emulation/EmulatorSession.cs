@@ -248,6 +248,7 @@ public sealed class EmulatorSession : IDisposable
                     Core.Run();
                     _speedRunTicks += System.Diagnostics.Stopwatch.GetTimestamp() - runStarted;
                     _speedFrames++;
+                    _framesRun++;
                     LogSpeed();
                     _frame++;
                     if (step < steps - 1) Core.TakeAudio(input);
@@ -292,6 +293,10 @@ public sealed class EmulatorSession : IDisposable
             }
         }
     }
+
+    private long _framesRun;
+    /// Frames the core has run since the game started (the frame counter reads it once a second).
+    public long FramesRun => Interlocked.Read(ref _framesRun);
 
     private long _speedRunTicks, _speedFrames, _speedCopyTicks, _speedSince = System.Diagnostics.Stopwatch.GetTimestamp();
     private static readonly double SpeedEvery = Environment.GetEnvironmentVariable("KESTREL_PERF") == "1" ? 5 : 30;
