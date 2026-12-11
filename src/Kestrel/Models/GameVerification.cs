@@ -494,7 +494,7 @@ public static class GameVerification
 
     /// A cue sheet's tracks: each FILE is cut at its tracks' first index (INDEX 00 where there is one, as Redump cuts
     /// tracks), so a cue with one .bin per track gives the files whole and one with a single .bin gives its tracks.
-    internal static List<TrackPart> CueTracks(string cuePath, string text, Func<string, long>? lengthOf = null)
+    private static List<TrackPart> CueTracks(string cuePath, string text, Func<string, long>? lengthOf = null)
     {
         lengthOf ??= FileLength;
         var folder = Path.GetDirectoryName(cuePath) ?? "";
