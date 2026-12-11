@@ -179,6 +179,10 @@ public sealed class AppSettings
     /// Settings' core for each console that has more than one (Emulation.CoreChoice): console (GameSystem's name) to the
     /// core's DLL name without ".dll". A console missing here is Automatic.
     public Dictionary<string, string> CoreDefaults { get; set; } = new();
+    /// Wii games start with a MotionPlus on the Remote (the iPhone's wii.motionPlus); a game can choose otherwise.
+    public bool WiiMotionPlus { get; set; }
+    /// Wii games swing the Remote with the right stick (the iPhone's wii.stickSwing); a game can choose otherwise.
+    public bool WiiStickSwing { get; set; }
 
     public static string AutoSaveLabel(int seconds) => seconds switch
     {

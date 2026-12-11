@@ -424,6 +424,8 @@ public sealed class EmulatorSession : IDisposable
                 var identity = core.CheatIdentity();
                 if (identity.DiscId is string disc) game.MediaId = disc;
                 else if (identity.TitleId != 0) game.MediaId = identity.TitleId.ToString("X16");
+                // The Wii controller (WiiControls): the game's choice, else the iPhone's suggestion by disc ID, read above.
+                if (game.System == GameSystem.wii && coreName == "dolphin_libretro") core.SetPortDevice(0, session.WiiDevice());
                 // RetroAchievements: only while someone is signed in, and for the consoles it knows (Achievements.ConsoleId).
                 // A DOS game is identified by the zip the player added. In hardcore no cheats go in.
                 session._achievements = Achievements.GameStarted(game, game.System == GameSystem.dos ? game.Path : content,
@@ -749,7 +751,24 @@ public sealed class EmulatorSession : IDisposable
     }
 
     /// Motion turned on or off: Dolphin asks again for sensors when the Wii Remote is plugged in again.
-    public Task<bool> RefreshMotionAsync() => Invoke(() => { Core.SetPortDevice(0, 1); return true; });
+    public Task<bool> RefreshMotionAsync() => Invoke(() => { Core.SetPortDevice(0, Game.System == GameSystem.wii ? WiiDevice() : 1); return true; });
+
+    /// Dolphin's device for the Wii Remote on player 1's port: the game's Wii controller, with a MotionPlus or not.
+    internal uint WiiDevice()
+    {
+        var prefs = GamePreferences.For(Game.Id);
+        return prefs.WiiControllerFor(Game).Device(prefs.MotionPlusFor());
+    }
+
+    /// The Wii controller, MotionPlus or stick swing changed in Game settings: plugged in again, and the swing option
+    /// set, without restarting the game.
+    public Task<bool> RefreshWiiControllerAsync() => Invoke(() =>
+    {
+        var prefs = GamePreferences.For(Game.Id);
+        Core.ChangeOption(WiiControls.SwingOption, WiiControls.SwingValue(prefs.StickSwingFor()));
+        Core.SetPortDevice(0, WiiDevice());
+        return true;
+    });
 
     /// The d-pad, sticks and Start keep their jobs; every other button presses what the player's profile says.
     private int Remap(int raw)

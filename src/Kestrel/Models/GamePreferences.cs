@@ -43,6 +43,18 @@ public sealed class GamePreferences
     /// The core this game runs on, on consoles with more than one (Emulation.CoreChoice: the DLL's name without ".dll");
     /// null follows Settings' default for the console.
     public string? Core { get; set; }
+    /// Wii: the controller this game is played with (Emulation.WiiControls); null is the iPhone's suggestion for the
+    /// game, from its disc ID.
+    public Emulation.WiiController? WiiController { get; set; }
+    /// Wii: the Remote has a MotionPlus; null follows Settings (AppSettings.WiiMotionPlus).
+    public bool? WiiMotionPlus { get; set; }
+    /// Wii: the right stick swings the Remote; null follows Settings (AppSettings.WiiStickSwing).
+    public bool? WiiStickSwing { get; set; }
+
+    /// The Wii controller this game starts with, and whether it has a MotionPlus and swings with the stick.
+    public Emulation.WiiController WiiControllerFor(Game game) => WiiController ?? Emulation.WiiControls.Suggested(game.MediaId);
+    public bool MotionPlusFor() => WiiMotionPlus ?? AppSettings.Shared?.WiiMotionPlus ?? false;
+    public bool StickSwingFor() => WiiStickSwing ?? AppSettings.Shared?.WiiStickSwing ?? false;
     /// Core options the player changed for this game in Game settings › Core options (key -> value).
     public Dictionary<string, string> OwnCoreOptions { get; set; } = new();
 
@@ -110,7 +122,8 @@ public sealed class GamePreferences
     /// options list leaves them to those rows.
     public static HashSet<string> ManagedKeys(GameSystem system)
     {
-        var keys = new HashSet<string> { "dolphin_widescreen_hack", "melonds_screen_layout", "desmume_screens_layout" };
+        var keys = new HashSet<string> { "dolphin_widescreen_hack", "melonds_screen_layout", "desmume_screens_layout",
+            Emulation.WiiControls.SwingOption, "dolphin_wiimote_continuous_scanning" };
         if (GameLanguages.For(system) is { } language) keys.Add(language.Key);
         if (Resolutions(system) is { } resolution) keys.Add(resolution.key);
         if (TexturePacks.Option(system) is string texture) keys.Add(texture);
@@ -128,6 +141,12 @@ public sealed class GamePreferences
         else if (Resolutions(system) is { } profiled && ProfileResolution(profiled, AppSettings.Shared?.PerformanceProfile) is string picked)
             options[profiled.key] = picked;
         if (system is GameSystem.gamecube or GameSystem.wii && Widescreen) options["dolphin_widescreen_hack"] = "enabled";
+        if (system == GameSystem.wii)
+        {
+            options[Emulation.WiiControls.SwingOption] = Emulation.WiiControls.SwingValue(StickSwingFor());
+            // A real Wii Remote is looked for all the time, so one switched on mid-game connects.
+            if (WiiControllerFor(game) == Emulation.WiiController.real) options["dolphin_wiimote_continuous_scanning"] = "enabled";
+        }
         // HD texture packs: the emulators look for them only when asked, and asking costs a folder scan at start.
         if (HdTextures && TexturePacks.Option(system) is string option && TexturePacks.HasPack(game)) options[option] = "enabled";
         // The screen order for whichever DS core plays (melonDS, or DeSmuME where the player chose it).
