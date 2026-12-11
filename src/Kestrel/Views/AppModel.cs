@@ -332,7 +332,8 @@ public sealed class AppModel
                 Settings.LibraryFolders.Add(folder);
                 Settings.Save();
             }
-            added += await Task.Run(() => Library.Scan(folder));
+            var known = Library.KnownPaths.ToList();
+            added += Library.Add(await Task.Run(() => Library.FindNew(folder, known)));
         }
         // Games first, so saves and manuals in the same drop find the games they belong to.
         var gameFiles = files.Where(path => SystemFile.Recognise(path) == null && !Manuals.IsManual(path) && !SaveImport.Handles(path)).ToList();
@@ -606,7 +607,8 @@ public sealed class AppModel
             if (folders.Count == 0) { Window.ShowToast("No game folders yet. Add one in Settings › Add files."); return; }
             Window.ShowToast(folders.Count == 1 ? "Looking in your game folder…" : $"Looking in your {folders.Count} game folders…");
         }
-        var added = await Task.Run(() => folders.Sum(folder => Library.Scan(folder)));
+        var known = Library.KnownPaths.ToList();
+        var added = Library.Add(await Task.Run(() => folders.SelectMany(folder => Library.FindNew(folder, known)).ToList()));
         if (added > 0) Library.NotifyChanged();
         if (report) Window.ShowToast(added == 0 ? "No new games in your folders" : added == 1 ? "Added 1 new game" : $"Added {added} new games");
         _ = Library.HashMissingAsync();

@@ -7,31 +7,20 @@ It is a modified version of [Texel](https://github.com/hernan0078/Texel) (GPL-3.
 [Avalonia UI](https://avaloniaui.net/). It looks and behaves like the iPhone app: the same controller grid, game
 pages, pause card and quick menu, the same colours and the same button timings.
 
-## What it does now (milestone 1)
+## What it does
 
-- **Library**: add folders of your own games. Each file is sorted by console from its extension (the iPhone app's
-  table) and stays where it is.
-- **Controller grid**: tabs All, Recent, then one per console. It opens on Recent. D-pad or left stick moves,
-  A opens, B goes back, Y favorites, L1/R1 change tabs, Menu opens the quick menu.
-  The keyboard works too: arrows, Return, Escape, [ and ], M.
-- **Touch layout** for the mouse: Jump back in and the cover grid. It switches automatically when a controller
-  connects or disconnects, or you can pick one in Settings.
-- **Game page** with Play, and **full-screen play** with a pause card: Resume, Restart, Exit game, Save state,
-  Load state (a picker of the newest saves), fast-forward (2x/4x, or hold Tab), rewind (hold Backspace, or L2 + R2
-  where the console has no second triggers), Change disc, Game settings (aspect ratio, smooth pixels, internal
-  resolution, widescreen, DS screen swap) and Cheats. F12 saves a screenshot to Pictures\Kestrel Lab. Open the pause
-  card with Escape, the Guide button, or by holding Menu (Start).
-- **Consoles**: NES (Mesen), Super NES (Mesen-S), Game Boy, Game Boy Color and Game Boy Advance (mGBA), Mega Drive /
-  Genesis and Mega CD (ClownMDEmu), PlayStation (PCSX-ReARMed), Nintendo DS (melonDS; the mouse is the stylus),
-  Nintendo 64 (mupen64plus-next), Dreamcast (Flycast), PlayStation 2 (Play!); PSP (PPSSPP), GameCube and Wii
-  (Dolphin) and 3DS (Azahar) are being brought up. Controllers (XInput, DualShock and DualSense, Switch Pro, and
-  others through SDL) and the keyboard, both remappable per console in Settings > Controls; battery saves and save
-  states.
-- **Box art** found by the game's name in the libretro-thumbnails collection (only the name is sent; it can be
-  turned off), or your own pictures. **Cheats** from the libretro database, a .cht file, or typed in.
-- **Cloud Sync, read-only**: it finds the iPhone app's iCloud folder in iCloud Drive by itself (with iCloud for
-  Windows), or you point it at the folder your iPhone syncs to with OneDrive, Dropbox or Google Drive, and it lists
-  the games and saves there.
+- **Library**: add files or folders of your own games, or drop them on the window; each is sorted by console and
+  stays where it is. Box art, game facts and manuals from ScreenScraper and libretro-thumbnails (only the name or a
+  hash is sent), collections, favourites, search, and the iPhone app's controller grid and touch layouts.
+- **Consoles**: the libretro cores built from source (NES and Super NES through PlayStation 2, PSP, DS, 3DS, GameCube,
+  Wii and dozens of others, plus computers and arcade), Switch through Ryujinx, and Wii U, Xbox 360 and PS3 through
+  Cemu, Xenia and RPCS3. Updates, DLC and install discs added with a game go where its emulator looks.
+- **Playing**: the pause card (save states with pictures, rewind, fast-forward, run-ahead, discs, cheats, game
+  settings and core options per game, shaders), RetroAchievements, HD texture packs, Wii motion and Wii Remotes,
+  phones as controllers, and online play with friends by a room code (Kestrel's own netplay; PSP ad hoc too).
+- **Controls**: every controller and the keyboard, remappable per console, with a drawing of the console's own
+  controller showing which of your buttons presses each one, in Settings and while playing.
+- **Sync** with the iPhone app through iCloud Drive, OneDrive, Dropbox or Google Drive: games, saves and states.
 
 See [docs/PLAN.md](docs/PLAN.md) for what comes next and [docs/sync-format.md](docs/sync-format.md) for the sync
 folder's format.

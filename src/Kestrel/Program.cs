@@ -129,6 +129,19 @@ public sealed class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        // Nothing unexpected closes the app without a word in the log; one in a click or an async step is logged and
+        // the app goes on (the library and saves are written as they change, so nothing is lost either way).
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Kestrel.Models.Log.Write("crash: " + e.ExceptionObject);
+        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            Kestrel.Models.Log.Write("unobserved: " + e.Exception.GetBaseException());
+            e.SetObserved();
+        };
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            Kestrel.Models.Log.Write("ui error: " + e.Exception);
+            e.Handled = true;
+        };
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new MainWindow();

@@ -226,7 +226,7 @@ public sealed class ControlProfiles
     {
         try
         {
-            if (File.Exists(FilePath)) return JsonSerializer.Deserialize<ControlProfiles>(File.ReadAllText(FilePath), Options) ?? new();
+            return AtomicFile.ReadJson<ControlProfiles>(FilePath, Options, "controls") ?? new();
         }
         catch (Exception error) { Log.Write("controls: " + error.Message); }
         return new();

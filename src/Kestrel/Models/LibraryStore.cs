@@ -240,7 +240,7 @@ public sealed class AppSettings
     {
         try
         {
-            if (File.Exists(AppPaths.SettingsFile) && JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(AppPaths.SettingsFile), Options) is AppSettings loaded)
+            if (AtomicFile.ReadJson<AppSettings>(AppPaths.SettingsFile, Options, "settings") is AppSettings loaded)
             {
                 if (loaded.LayoutVersion < 1)
                 {
@@ -274,8 +274,7 @@ public sealed class LibraryStore
         var store = new LibraryStore();
         try
         {
-            if (File.Exists(AppPaths.LibraryFile))
-                store.Games = JsonSerializer.Deserialize<List<Game>>(File.ReadAllText(AppPaths.LibraryFile), Options) ?? new();
+            store.Games = AtomicFile.ReadJson<List<Game>>(AppPaths.LibraryFile, Options, "library") ?? new();
             // Switch updates and DLC listed as games by earlier versions go with their games instead.
             var addOns = store.Games.Where(g => g.System is GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 && SwitchContent.IsAddOn(g.Path)).ToList();
             if (addOns.Count > 0)
@@ -344,11 +343,15 @@ public sealed class LibraryStore
     public IEnumerable<string> KnownPaths => Games.SelectMany(game => game.OtherCopies is { } others ? others.Prepend(game.Path) : new[] { game.Path });
 
     /// Adds every game file under a folder (and its subfolders). Files already in the library are kept as they are.
-    public int Scan(string folder)
+    /// The games in a folder that aren't listed yet; run off the UI thread, then Add them on it (the list is the UI's).
+    public List<Game> FindNew(string folder, IReadOnlyCollection<string> known) => Walk(folder, strict: false, known, null, CancellationToken.None);
+
+    public int Add(IReadOnlyCollection<Game> found)
     {
-        var found = Walk(folder, strict: false, KnownPaths, null, CancellationToken.None);
-        Games.AddRange(found);
-        return found.Count;
+        var known = Games.Select(g => g.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var fresh = found.Where(g => known.Add(g.Path)).ToList();
+        Games.AddRange(fresh);
+        return fresh.Count;
     }
 
     /// Looks through a whole drive once: everywhere but Windows, installed programs, app data, the recycle bin and
@@ -644,8 +647,7 @@ public sealed class LibraryStore
     {
         try
         {
-            if (File.Exists(AppPaths.CollectionsFile))
-                Collections = JsonSerializer.Deserialize<List<GameCollection>>(File.ReadAllText(AppPaths.CollectionsFile), Options) ?? new();
+            Collections = AtomicFile.ReadJson<List<GameCollection>>(AppPaths.CollectionsFile, Options, "collections") ?? new();
         }
         catch (Exception error) { Log.Write("collections: " + error.Message); }
     }
@@ -759,17 +761,55 @@ public static class AtomicFile
         File.WriteAllBytes(staging, bytes);
         File.Move(staging, path, overwrite: true);
     }
+
+    /// Reads one of the player's JSON files without ever losing it: a file that reads is copied to .bak; one that
+    /// doesn't is moved aside (.unreadable-date, kept) and the .bak is read instead, so the next save can't write over
+    /// the player's favourites, play time or collections with an empty list.
+    public static T? ReadJson<T>(string path, JsonSerializerOptions options, string label) where T : class
+    {
+        if (!File.Exists(path)) return TryBackup<T>(path, options, label);
+        try
+        {
+            var value = JsonSerializer.Deserialize<T>(File.ReadAllText(path), options);
+            if (value != null)
+            {
+                try { File.Copy(path, path + ".bak", overwrite: true); } catch (IOException) { }
+                return value;
+            }
+            throw new JsonException("empty");
+        }
+        catch (Exception error) when (error is JsonException or NotSupportedException or ArgumentException)
+        {
+            Log.Write($"{label}: {Path.GetFileName(path)} couldn't be read ({error.Message}); kept aside, using the backup");
+            try { File.Move(path, $"{path}.unreadable-{DateTime.Now:yyyyMMdd-HHmmss}"); } catch (IOException) { }
+            return TryBackup<T>(path, options, label);
+        }
+    }
+
+    private static T? TryBackup<T>(string path, JsonSerializerOptions options, string label) where T : class
+    {
+        try { return File.Exists(path + ".bak") ? JsonSerializer.Deserialize<T>(File.ReadAllText(path + ".bak"), options) : null; }
+        catch (Exception error) { Log.Write($"{label}: the backup couldn't be read either ({error.Message})"); return null; }
+    }
 }
 
 public static class Log
 {
     private static readonly object Gate = new();
+    private static int _writes;
 
     public static void Write(string message)
     {
         try
         {
-            lock (Gate) File.AppendAllText(Path.Combine(AppPaths.Logs, "kestrel.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}{Environment.NewLine}");
+            lock (Gate)
+            {
+                var file = Path.Combine(AppPaths.Logs, "kestrel.log");
+                // Past 5 MB the log starts again; the one before is kept as kestrel.old.log.
+                if (++_writes % 200 == 1 && File.Exists(file) && new FileInfo(file).Length > 5 << 20)
+                    File.Move(file, Path.Combine(AppPaths.Logs, "kestrel.old.log"), overwrite: true);
+                File.AppendAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}{Environment.NewLine}");
+            }
         }
         catch (IOException) { }
     }
