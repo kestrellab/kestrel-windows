@@ -1112,9 +1112,11 @@ public sealed class PlayerWindow : Window
                 var cores = new string?[] { null }.Concat(Emulation.CoreChoice.Options(system).Select(o => (string?)o.Core)).ToArray();
                 var at = Math.Max(0, Array.IndexOf(cores, _prefs.Core));
                 _prefs.Core = cores[(at + step + cores.Length) % cores.Length];
-                var next = Emulation.CoreChoice.For(_session.Game, _prefs);
-                _app.Window.ShowToast(next != null && !Emulation.CoreChoice.CanRun(next, _session.Game)
-                    ? "That core can't open this game's file, so it keeps the automatic one"
+                // For falls back to a core that can run the game, so compare it with what was asked for.
+                var wanted = Emulation.CoreChoice.Requested(_session.Game, _prefs);
+                var actual = Emulation.CoreChoice.For(_session.Game, _prefs);
+                _app.Window.ShowToast(wanted != null && actual != null && wanted != actual
+                    ? $"{Emulation.CoreChoice.Name(wanted, system)} can't open this game, so it will start on {Emulation.CoreChoice.Name(actual, system)}"
                     : "Restart the game to play it on this core. Save states from the other core won't load.");
                 break;
             }
