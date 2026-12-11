@@ -12,6 +12,11 @@ public sealed class GamePreferences
 
     [JsonConverter(typeof(JsonStringEnumConverter<AspectMode>))]
     public AspectMode Aspect { get; set; } = AspectMode.original;
+    /// This game's screen effect; null follows Settings' default for its kind of console.
+    public ScreenEffect? Effect { get; set; }
+
+    public ScreenEffect EffectFor(GameSystem system, AppSettings settings) =>
+        !ScreenEffects.Supports(system) ? ScreenEffect.none : Effect ?? ScreenEffects.Default(system, settings);
     public bool SmoothPixels { get; set; }
     /// A value from Resolutions(system); empty is Kestrel Lab's default for the console.
     public string Resolution { get; set; } = "";

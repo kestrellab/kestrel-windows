@@ -164,6 +164,24 @@ public sealed class SettingsView : IPage
             Row("Tile shape", shape, () => shape.SelectedIndex = 1 - shape.SelectedIndex),
             Row("Hide game names in the grid", hideNames, () => hideNames.IsChecked = !(hideNames.IsChecked == true))));
 
+        ComboBox EffectPicker(Func<ScreenEffect> get, Action<ScreenEffect> set)
+        {
+            var picker = new ComboBox { ItemsSource = ScreenEffects.All.Select(e => e.Title()).ToArray(), SelectedIndex = (int)get(), MinWidth = 140 };
+            picker.SelectionChanged += (_, _) =>
+            {
+                if (picker.SelectedIndex < 0 || picker.SelectedIndex == (int)get()) return;
+                set((ScreenEffect)picker.SelectedIndex);
+                settings.Save();
+            };
+            return picker;
+        }
+        var handheldEffect = EffectPicker(() => settings.HandheldEffect, e => settings.HandheldEffect = e);
+        var tvEffect = EffectPicker(() => settings.TvEffect, e => settings.TvEffect = e);
+        form.Children.Add(Section("Screen effects",
+            "How the picture of older consoles looks: an LCD grid like a handheld's screen, a CRT like a tube TV, or scanlines. A game can choose its own in Game settings while it's paused. Later consoles draw at high resolution and aren't offered one.",
+            Row("Handhelds (Game Boy, DS, PSP…)", handheldEffect, () => handheldEffect.SelectedIndex = (handheldEffect.SelectedIndex + 1) % ScreenEffects.All.Length),
+            Row("TV consoles (NES to PlayStation)", tvEffect, () => tvEffect.SelectedIndex = (tvEffect.SelectedIndex + 1) % ScreenEffects.All.Length)));
+
         var covers = new ToggleSwitch { IsChecked = settings.FetchCovers, OnContent = null, OffContent = null };
         covers.IsCheckedChanged += (_, _) =>
         {

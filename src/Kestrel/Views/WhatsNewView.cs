@@ -15,6 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Sparkle, "Screen effects",
+            "An LCD grid, a CRT or scanlines for older consoles, as on the iPhone. Settings › Screen effects sets one for handhelds and one for TV consoles; a game can choose its own in Game settings."),
         (Icons.Sliders, "Core options",
             "Pause a game, open Game settings › Core options: every option the emulator offers, grouped as it groups them, with what each does. Changes are kept for that game; Reset puts them back."),
         (Icons.Grid, "Landscape tiles",

@@ -22,7 +22,7 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, resolution, widescreen, dsSwap, hdTextures, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, resolution, widescreen, dsSwap, hdTextures, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     private Dictionary<string, string> _coreCategories = new();
@@ -44,6 +44,7 @@ public sealed class PlayerWindow : Window
     private readonly EmulatorSession _session;
     private readonly Image _image = new() { Stretch = Stretch.Fill };
     private readonly AspectPanel _screen = new();
+    private readonly ScreenEffectOverlay _effect = new();
     private readonly Grid _pauseLayer = new() { IsVisible = false };
     private readonly Border _toast;
     private readonly TextBlock _toastText;
@@ -81,6 +82,7 @@ public sealed class PlayerWindow : Window
             _gpu.FirstFrame += () => { _image.Opacity = 0; _loading?.Finish(); };
             _screen.Children.Add(_gpu);
         }
+        _screen.Children.Add(_effect);
         _session.Volume = () => _app.Settings.GameLevel;
         _latestSlot = SaveStateStore.Timeline(session.Game.Id).FirstOrDefault();
         _prefs = GamePreferences.For(session.Game.Id);
@@ -157,6 +159,13 @@ public sealed class PlayerWindow : Window
         if (_closing) return;
         RefreshBitmap();
         SettleAspect();
+        if (_effect.Effect != ScreenEffect.none)
+        {
+            var core = _session.Core;
+            int w = core.FrameWidth, h = core.FrameHeight;
+            if (w <= 0) { w = (int)core.AvInfo.Geometry.BaseWidth; h = (int)core.AvInfo.Geometry.BaseHeight; }
+            _effect.SetSource(w, h, _session.Game.System);
+        }
         if (_shownSerial >= 0) _loading?.Finish();
         if (_gpu?.Presenter is { Active: false } && _image.Opacity == 0)
         {
@@ -878,6 +887,7 @@ public sealed class PlayerWindow : Window
     {
         var system = _session.Game.System;
         _settingRows = new List<SettingRow> { SettingRow.aspect, SettingRow.smooth };
+        if (ScreenEffects.Supports(system)) _settingRows.Add(SettingRow.effect);
         if (GamePreferences.Resolutions(system) != null) _settingRows.Add(SettingRow.resolution);
         if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
@@ -912,6 +922,7 @@ public sealed class PlayerWindow : Window
         SettingRow.widescreen => "Widescreen",
         SettingRow.hdTextures => "HD textures",
         SettingRow.coreOptions => "Core options",
+        SettingRow.effect => "Screen effect",
         _ => "Swap screens",
     };
 
@@ -923,6 +934,7 @@ public sealed class PlayerWindow : Window
         {
             SettingRow.aspect => GamePreferences.AspectTitle(_prefs.Aspect),
             SettingRow.smooth => OnOff(_prefs.SmoothPixels),
+            SettingRow.effect => _prefs.EffectFor(system, _app.Settings).Title() + (_prefs.Effect == null ? " (default)" : ""),
             SettingRow.resolution => GamePreferences.Resolutions(system) is { } r
                 ? GamePreferences.ResolutionTitle(system, _prefs.Resolution.Length > 0 ? _prefs.Resolution : r.standard) : "",
             SettingRow.widescreen => OnOff(_prefs.Widescreen),
@@ -950,6 +962,12 @@ public sealed class PlayerWindow : Window
                 _prefs.Aspect = modes[(Array.IndexOf(modes, _prefs.Aspect) + step + modes.Length) % modes.Length];
                 break;
             case SettingRow.smooth: _prefs.SmoothPixels = !_prefs.SmoothPixels; break;
+            case SettingRow.effect:
+                // Each effect in turn, then back to following Settings' default.
+                var choices = ScreenEffects.All.Select(e => (ScreenEffect?)e).Append(null).ToArray();
+                var now = Array.IndexOf(choices, _prefs.Effect);
+                _prefs.Effect = choices[(now + step + choices.Length) % choices.Length];
+                break;
             case SettingRow.widescreen: _prefs.Widescreen = !_prefs.Widescreen; break;
             case SettingRow.dsSwap: _prefs.DsSwapScreens = !_prefs.DsSwapScreens; break;
             case SettingRow.hdTextures: _prefs.HdTextures = !_prefs.HdTextures; break;
@@ -995,6 +1013,7 @@ public sealed class PlayerWindow : Window
 
     private void ApplyPictureSettings()
     {
+        _effect.Effect = _prefs.EffectFor(_session.Game.System, _app.Settings);
         RenderOptions.SetBitmapInterpolationMode(_image, _prefs.SmoothPixels ? BitmapInterpolationMode.HighQuality : BitmapInterpolationMode.None);
         if (_prefs.AspectRatio is double ratio) _screen.Aspect = ratio;
         else if (_session.Core.AspectRatio > 0) _screen.Aspect = _session.Core.AspectRatio;

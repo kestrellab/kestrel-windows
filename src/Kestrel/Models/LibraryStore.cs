@@ -121,6 +121,9 @@ public sealed class AppSettings
     public bool HideGameNames { get; set; }
     /// The controller grid's tiles: landscape (wide 920×430 game art) instead of portrait covers.
     public bool LandscapeTiles { get; set; }
+    /// Screen effects' defaults for handheld and TV consoles (a game can choose its own in Game settings).
+    public ScreenEffect HandheldEffect { get; set; }
+    public ScreenEffect TvEffect { get; set; }
     /// The welcome tour has been shown (or skipped), or the library already had games when it was added.
     public bool OnboardingDone { get; set; }
     /// The version whose What's New was last shown (or recorded silently on a fresh install).
