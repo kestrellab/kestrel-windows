@@ -1,0 +1,40 @@
+diff --git a/src/Ryujinx.Horizon/Services/Sm/ServiceManager.cs b/src/Ryujinx.Horizon/Services/Sm/ServiceManager.cs
+index 6aea8e6..903a607 100644
+--- a/src/Ryujinx.Horizon/Services/Sm/ServiceManager.cs
++++ b/src/Ryujinx.Horizon/Services/Sm/ServiceManager.cs
+@@ -34,7 +34,13 @@ namespace Ryujinx.Horizon.Services.Sm
+ 
+             if (serviceIndex < 0)
+             {
+-                return (Result)CmifResult.RequestDeferredByUser;
++                // Kestrel Lab: the real sm holds the request until the service registers. This server can't hold a request
++                // (no deferral), and answering RequestDeferredByUser makes it abort, which ended Kestrel Lab's whole process.
++                // Every service here registers while the system starts, so one that isn't there now never will be: say which
++                // and answer NotRegistered, which the game handles (or stops on, shown as the game stopping).
++                Ryujinx.Common.Logging.Logger.Warning?.Print(Ryujinx.Common.Logging.LogClass.ServiceSm, $"Kestrel: no service named \"{name}\" is registered");
++
++                return (Result)SmResult.NotRegistered;
+             }
+ 
+             result = GetServiceImpl(out handle, ref _services[serviceIndex]);
+diff --git a/src/Ryujinx.Horizon/Services/Sm/SmIpcServer.cs b/src/Ryujinx.Horizon/Services/Sm/SmIpcServer.cs
+index 3bd60ce..63b6956 100644
+--- a/src/Ryujinx.Horizon/Services/Sm/SmIpcServer.cs
++++ b/src/Ryujinx.Horizon/Services/Sm/SmIpcServer.cs
+@@ -61,7 +61,15 @@ namespace Ryujinx.Horizon.Services.Sm
+             
+                     readyEvent.Set();
+ 
+-                    server._serverManager.ServiceRequests();
++                    // Kestrel Lab: as in IpcServer, an error in sm is reported as the game stopping, not left to end the process.
++                    try
++                    {
++                        server._serverManager.ServiceRequests();
++                    }
++                    catch (System.Exception error)
++                    {
++                        Ryujinx.Horizon.Common.Device.Current?.System?.ReportServiceError($"SmIpcServer: {error.GetType().Name}: {error.Message}", error);
++                    }
+             
+                     server._serverManager.Dispose();
+ 

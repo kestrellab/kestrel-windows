@@ -37,7 +37,9 @@ case "${1:-}" in
   lutro)      url=https://github.com/libretro/libretro-lutro;       rev=7784e02033bf9d786ba55ea1fd33cb0c06fc66b4; dir=.; args=(WANT_JIT=0) ;;
   lowresnx)   url=https://github.com/timoinutilis/lowres-nx;        rev=12aeb1690108c5fe3f404475d59f86a12a21949d; dir=platform/LibRetro ;;
   jaxe)       url=https://github.com/kurtjd/jaxe;                   rev=c767afd785e01a15bcd575a2d93b737add82b675; dir=.; makefile=Makefile.libretro ;;
-  emuscv)     url=https://gitlab.com/MaaaX-EmuSCV/libretro-emuscv;  rev=33900ce24f45c429b533fdae7844e04d64a9a1b9; dir=.; makefile=Makefile.libretro; license=licence.txt ;;
+  # Its makefile sets its own link flags, so the static runtimes come in through the compiler drivers.
+  emuscv)     url=https://gitlab.com/MaaaX-EmuSCV/libretro-emuscv;  rev=33900ce24f45c429b533fdae7844e04d64a9a1b9; dir=.; makefile=Makefile.libretro; license=licence.txt
+              args=("CC=gcc -static" "CXX=g++ -static") ;;
   arduous)    url=https://github.com/libretro/arduous;              rev=831b83e67ad46e8c86b8165649ff81bc6fc6c157; dir=.; build=cmake; args=(-DWERROR=OFF) ;;
   wasm4)      url=https://github.com/aduros/wasm4;                  rev=a79314df03c7c859239f81a3958152c09c3aeaf9; dir=runtimes/native; build=cmake; args=(-DLIBRETRO=ON -DWASM_BACKEND=wasm3) ;;
   # Desktop OpenGL through Kestrel Lab's GL host (iPhone: OpenGL ES 3).
@@ -104,11 +106,21 @@ case "$build" in
     dll=$(find "$root/build/cargo-$core/x86_64-pc-windows-gnu/release" -maxdepth 1 -name '*.dll' | head -1)
     ;;
   zig)
+    # Zig isn't an MSYS2 package for MINGW64: its own release, the compiler only (a build tool, like CMake).
+    if ! command -v zig >/dev/null; then
+      zigver=0.17.1
+      curl -sSfL -o "$root/build/zig.zip" "https://ziglang.org/download/$zigver/zig-x86_64-windows-$zigver.zip"
+      (cd "$root/build" && unzip -q -o zig.zip)
+      export PATH="$root/build/zig-x86_64-windows-$zigver:$PATH"
+    fi
     zig version
     (cd "$src" && zig build --release=fast -Dtarget=x86_64-windows-gnu --prefix "$root/build/zig-$core")
-    dll=$(find "$root/build/zig-$core" -name '*.dll' | head -1)
+    # build.zig names the library uxn_libretro.so whatever the target; on Windows it is a DLL all the same.
+    dll=$(find "$root/build/zig-$core" \( -name '*.dll' -o -name '*.so' \) | head -1)
     ;;
   mame)
+    # The runner's ANDROID_NDK_HOME (a Windows path) makes Makefile.libretro stop, even for a Windows build.
+    unset ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK ANDROID_NDK_LATEST_HOME
     sources=$(grep -v '^\s*#' "$root/cores/mame-sources.txt" | grep . | paste -sd, -)
     echo "MAME drivers: $sources"
     # ccache (restored by the workflow) makes a rebuild after a small change take minutes, not an hour.
@@ -128,7 +140,7 @@ case "$build" in
     ;;
 esac
 [[ -f $dll ]] || { echo "error: no DLL built for $core" >&2; exit 1; }
-name=$(basename "$dll" .dll)
+name=$(basename "$dll"); name=${name%.*}
 # The cores load by their libretro names (mame_libretro, uxn_libretro...), whatever the build calls the file.
 case $core in
   mame) name=mame_libretro ;;

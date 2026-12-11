@@ -92,7 +92,7 @@ jobs:
             mingw-w64-x86_64-nasm
             mingw-w64-x86_64-python
             ${{ contains(fromJSON('["hyperscanemu","playdiaemu"]'), matrix.core) && 'mingw-w64-x86_64-rust' || '' }}
-            ${{ matrix.core == 'uxn' && 'mingw-w64-x86_64-zig' || '' }}
+            ${{ matrix.core == 'uxn' && 'unzip' || '' }}
 
       - name: Build ${{ matrix.core }} from source
         if: steps.cache.outputs.cache-hit != 'true'
@@ -417,7 +417,7 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, cores-more, core-mame, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, app]
+    needs: [cores, cores-more, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, app]
     # A large core that doesn't build yet doesn't hold back the rest.
     if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest
