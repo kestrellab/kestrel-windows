@@ -992,21 +992,27 @@ public sealed class SettingsView : IPage
     {
         var settings = _app.Settings;
         var palettes = Enum.GetValues<ThemePalette>();
-        var grid = new UniformGrid { Columns = 4, Margin = new Thickness(6) };
+        var grid = new UniformGrid { Columns = 3, Margin = new Thickness(8) };
         foreach (var palette in palettes)
         {
             var colors = palette.Colors();
             var selected = palette == KTheme.Palette;
             var swatch = new Border
             {
-                Height = 54, CornerRadius = new CornerRadius(12),
+                Height = 48, CornerRadius = new CornerRadius(16),
                 Background = KTheme.Linear(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 1, RelativeUnit.Relative),
                     (KTheme.Hex(colors.Violet), 0), (KTheme.Hex(colors.U), 0.5), (KTheme.Hex(colors.V), 1)),
                 BorderBrush = selected ? Brushes.White : KTheme.Tint(0.15), BorderThickness = new Thickness(selected ? 2.5 : 1),
-                Child = selected ? KTheme.Icon(Icons.Check, 16, Brushes.White).With(i => { i.HorizontalAlignment = HorizontalAlignment.Right; i.VerticalAlignment = VerticalAlignment.Top; i.Margin = new Thickness(0, 6, 8, 0); }) : null,
+                // The chosen one: a white edge, a check in a dark circle at its corner and a glow in its colour.
+                Child = selected ? new Border
+                {
+                    Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = KTheme.Black(0.55),
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 8, 6),
+                    Child = KTheme.Icon(Icons.Check, 12, Brushes.White).With(i => { i.HorizontalAlignment = HorizontalAlignment.Center; i.VerticalAlignment = VerticalAlignment.Center; }),
+                } : null,
             };
-            if (selected) swatch.BoxShadow = new BoxShadows(new BoxShadow { Blur = 18, Color = KTheme.Hex(colors.U).Opacity(0.6) });
-            var tile = UI.VStack(5, swatch, KTheme.Body(palette.Label(), 12.5, FontWeight.SemiBold, selected ? 1 : 0.7).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+            if (selected) swatch.BoxShadow = new BoxShadows(new BoxShadow { Blur = 26, Color = KTheme.Hex(colors.U).Opacity(0.65) });
+            var tile = UI.VStack(6, swatch, KTheme.Body(palette.Label(), 13.5, selected ? FontWeight.Bold : FontWeight.SemiBold, selected ? 1 : 0.6).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
             tile.Margin = new Thickness(6);
             tile.Cursor = new Cursor(StandardCursorType.Hand);
             tile.Tap(() => SetPalette(palette));
@@ -1518,9 +1524,15 @@ public sealed class SettingsView : IPage
         var chips = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         foreach (var category in Categories)
         {
-            var label = KTheme.Mono(category, 13, FontWeight.SemiBold);
+            // Each tab with its icon, as on the iPhone.
+            var glyph = category switch
+            {
+                "Display" => Icons.Sparkle, "Playing" => Icons.Play, "Library" => Icons.Grid, "Controls" => Icons.Controller,
+                "Data" => Icons.Drive, _ => Icons.Info,
+            };
+            var label = UI.HStack(7, KTheme.Icon(glyph, 13), KTheme.Display(category, 14, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
             label.VerticalAlignment = VerticalAlignment.Center;
-            var chip = KTheme.Capsule(label, category == _category ? KTheme.Brand : KTheme.Tint(0.1), 34, 14);
+            var chip = KTheme.Capsule(label, category == _category ? KTheme.Brand : KTheme.Tint(0.1), 36, 16);
             if (category == _category) chip.Glowing(); else chip.Glass();
             chip.Tap(() => ShowCategory(category));
             chip.Margin = new Thickness(4);

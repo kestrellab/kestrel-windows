@@ -48,6 +48,7 @@ public sealed class MainWindow : Window
         KTheme.Palette = Enum.TryParse<ThemePalette>(Model.Settings.ColorTheme, out var palette) ? palette : ThemePalette.neon;
         Background = new SolidColorBrush(KTheme.Graphite);
         Icon = AppIcon();
+        ApplyAccent();
 
         _toastText = KTheme.Body("", 14, FontWeight.SemiBold);
         _toast = new Border
@@ -166,6 +167,7 @@ public sealed class MainWindow : Window
         Background = new SolidColorBrush(KTheme.Graphite);
         _toast.Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.94));
         Icon = AppIcon();
+        ApplyAccent();
         if (_home == null) return;
         _home.Deactivate();
         _home = null;
@@ -174,6 +176,23 @@ public sealed class MainWindow : Window
         var sheetOpen = _sheet != null || _panel != null;
         ShowHome();
         if (sheetOpen) _home?.Deactivate();
+    }
+
+    /// Switches, check boxes, sliders and selected text take the theme's accent (V), as the iPhone's controls do.
+    private static void ApplyAccent()
+    {
+        if (Application.Current is not { } app) return;
+        var accent = KTheme.V;
+        Color Shade(double by) => by >= 0
+            ? Color.FromRgb((byte)(accent.R + (255 - accent.R) * by), (byte)(accent.G + (255 - accent.G) * by), (byte)(accent.B + (255 - accent.B) * by))
+            : Color.FromRgb((byte)(accent.R * (1 + by)), (byte)(accent.G * (1 + by)), (byte)(accent.B * (1 + by)));
+        app.Resources["SystemAccentColor"] = accent;
+        app.Resources["SystemAccentColorLight1"] = Shade(0.15);
+        app.Resources["SystemAccentColorLight2"] = Shade(0.3);
+        app.Resources["SystemAccentColorLight3"] = Shade(0.45);
+        app.Resources["SystemAccentColorDark1"] = Shade(-0.15);
+        app.Resources["SystemAccentColorDark2"] = Shade(-0.3);
+        app.Resources["SystemAccentColorDark3"] = Shade(-0.45);
     }
 
     /// The controller grid or the touch layout, as the layout setting says.
