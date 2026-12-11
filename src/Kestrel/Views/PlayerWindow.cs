@@ -1230,8 +1230,8 @@ public sealed class PlayerWindow : Window
             {
                 // Off, 1 frame, 2 frames, then back to following Settings.
                 var picks = new int?[] { 0, 1, 2, null };
-                var was = Array.IndexOf(picks, _prefs.RunAhead);
-                _prefs.RunAhead = picks[(was + step + picks.Length) % picks.Length];
+                var aheadAt = Array.IndexOf(picks, _prefs.RunAhead);
+                _prefs.RunAhead = picks[(aheadAt + step + picks.Length) % picks.Length];
                 _session.RunAheadChoice = _prefs.RunAhead ?? _app.Settings.RunAheadFrames;
                 break;
             }
