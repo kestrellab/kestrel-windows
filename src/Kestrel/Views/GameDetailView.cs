@@ -181,6 +181,10 @@ public sealed class GameDetailView : IPage
                     : Focusable(Cell("Find manual online", Icons.Search), () => _ = FindManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(Focusable(Cell("Add manual", Icons.Document), () => _ = AddManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
         }
+        // Consoles whose updates, DLC and saves are files of their own: they go where the emulator looks.
+        if (game.System is GameSystem.xbox360 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.ps3)
+            cells.Children.Add(Focusable(Cell(game.System == GameSystem.xbox360 ? "Add updates, DLC or saves" : "Add updates or DLC", Icons.Plus),
+                () => _ = AddContentAsync(), 18, 1.03).Pad(5, 5, 5, 5));
 
         // HD texture packs (iOS: Add HD texture pack): a folder is linked, a .zip unpacked.
         if (TexturePacks.Supports(game.System))
@@ -300,6 +304,21 @@ public sealed class GameDetailView : IPage
             _app.Window.ShowToast(region.Length > 0 ? $"Manual found ({region.ToUpperInvariant()})" : "Manual found");
         }
         else _app.Window.ShowToast(problem?.Message ?? "No manual found.");
+        Rebuild();
+    }
+
+    /// Title updates, DLC and (Xbox 360) save packages for this game: read like any added file, so each goes where its
+    /// emulator looks (Xenia's content folder, Ryujinx's add-ons, RPCS3's install) rather than into the library.
+    private async Task AddContentAsync()
+    {
+        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = $"Updates and DLC for {_game.DisplayTitle}",
+            AllowMultiple = true,
+        });
+        var paths = files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+        if (paths.Count == 0) return;
+        await _app.ImportAsync(paths);
         Rebuild();
     }
 
