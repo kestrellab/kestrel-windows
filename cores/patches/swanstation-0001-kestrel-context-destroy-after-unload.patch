@@ -1,0 +1,16 @@
+diff --git a/src/libretro/libretro_host_interface.cpp b/src/libretro/libretro_host_interface.cpp
+index 0000000..0000000 100644
+--- a/src/libretro/libretro_host_interface.cpp
++++ b/src/libretro/libretro_host_interface.cpp
+@@ -2333,8 +2333,9 @@ void HostInterface::HardwareRendererContextDestroy()
+ {
+   Log_InfoPrintf("Hardware context destroyed");
+ 
+-  // switch back to software
+-  if (g_host_interface_storage.m_using_hardware_renderer)
++  // switch back to software (only while a game is running: after retro_unload_game there is no GPU to recreate, and a
++  // frontend that unloads the game before destroying the context would crash here; Kestrel Lab does, for Dolphin)
++  if (g_host_interface_storage.m_using_hardware_renderer && System::IsValid())
+     g_host_interface_storage.SwitchToSoftwareRenderer();
+ 
+   if (g_host_interface_storage.m_hw_render_display)
