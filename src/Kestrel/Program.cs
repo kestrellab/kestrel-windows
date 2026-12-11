@@ -95,6 +95,19 @@ public static class Program
             // zRIFs and licence files, and pairs packages with licences, without running Vita3K (the package check).
             return Kestrel.Emulation.VitaPackages.SelfCheck(args[1]);
         }
+        if (args.Length > 1 && args[0] == "--verify-check")
+        {
+            // `KestrelLab.exe --verify-check <report.txt>`: made-up No-Intro and Redump lists and made-up games, matched
+            // by CRC-32 and size (cartridges, a headered NES game, a two-track cue), mismatches and unsupported formats,
+            // without the network (GameVerification, the package check).
+            return Kestrel.Models.GameVerification.SelfCheck(args[1]);
+        }
+        if (args.Length > 3 && args[0] == "--verify-file")
+        {
+            // `KestrelLab.exe --verify-file <game> <system> <report.txt>`: checks one game file against its No-Intro or
+            // Redump list (downloaded from libretro-database) without adding it to the library. Read only.
+            return Kestrel.Models.GameVerification.CheckFile(args[1], args[2], args[3]);
+        }
         if (args.Length > 1 && args[0] == "--vulkan-check")
         {
             // `KestrelLab.exe --vulkan-check <report.txt>`: whether this PC can run a Vulkan core (report only).
