@@ -149,7 +149,8 @@ public sealed class PlayerWindow : Window
             if (MainWindow.DroppedPaths(e) is { Count: > 0 } paths) _ = DropAsync(paths[0]);
         });
         if (app.TakeStartNote() is string note) Opened += (_, _) => ShowToast(note);
-        Deactivated += (_, _) => _app.Pad.ClearKeyboard();
+        else if (_computerKeys) Opened += (_, _) => ShowToast("Keys go to the computer. Hold Esc for the menu.");
+        Deactivated += (_, _) => { _app.Pad.ClearKeyboard(); LibretroCore.Computer.ReleaseAll(); };
         _session.MenuRequested += () => Dispatcher.UIThread.Post(() => { if (!_paused) Pause(); });
         void Stopped() => Dispatcher.UIThread.Post(() =>
         {
@@ -170,15 +171,25 @@ public sealed class PlayerWindow : Window
         autoSaves.Start();
         Closing += (_, _) => autoSaves.Stop();
         // Consoles with a touch screen or pointer keep the mouse visible: it is the stylus or the Wii Remote.
-        var usesPointer = _session.Game.System is GameSystem.nds or GameSystem.n3ds or GameSystem.wii or GameSystem.wiiu;
+        var usesPointer = _session.Game.System is GameSystem.nds or GameSystem.n3ds or GameSystem.wii or GameSystem.wiiu
+            || _computerMouse;
         Cursor = usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
         PointerMoved += (_, e) =>
         {
             Cursor = _paused || usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
             UpdatePointer(e.GetPosition(_image), null);
+            MoveComputerMouse(e.GetPosition(this));
         };
-        PointerPressed += (_, e) => UpdatePointer(e.GetPosition(_image), e.GetCurrentPoint(this).Properties.IsLeftButtonPressed);
-        PointerReleased += (_, e) => UpdatePointer(e.GetPosition(_image), false);
+        PointerPressed += (_, e) =>
+        {
+            UpdatePointer(e.GetPosition(_image), e.GetCurrentPoint(this).Properties.IsLeftButtonPressed);
+            SetComputerMouseButtons(e.GetCurrentPoint(this).Properties);
+        };
+        PointerReleased += (_, e) =>
+        {
+            UpdatePointer(e.GetPosition(_image), false);
+            SetComputerMouseButtons(e.GetCurrentPoint(this).Properties);
+        };
         PointerExited += (_, _) => { LibretroCore.PointerX = LibretroCore.PointerY = -0x8000; LibretroCore.PointerDown = false; };
 
         Opened += (_, _) => RequestAnimationFrame(OnFrame);
@@ -380,6 +391,40 @@ public sealed class PlayerWindow : Window
         return _keys.TryGetValue(key, out var id) ? id : null;
     }
 
+    /// Computers (and ScummVM) take the keyboard: every key goes to the game, except F12 for a screenshot, and Esc held
+    /// for a moment opens the menu (a tap is the computer's Esc). Computers with a mouse take the PC's mouse too.
+    private bool _computerKeys => _session.Game.System.HasKeyboard();
+    private bool _computerMouse => _session.Game.System.UsesMouse();
+    private long _escapeDownAt;
+    private Point? _lastMouse;
+
+    private bool ComputerKeyDown(Key key)
+    {
+        if (key == Key.F12) { SaveScreenshot(); return true; }
+        if (key == Key.Escape)
+        {
+            var now = Environment.TickCount64;
+            if (_escapeDownAt == 0) _escapeDownAt = now;
+            else if (now - _escapeDownAt >= 700) { _escapeDownAt = 0; LibretroCore.Computer.ReleaseAll(); Pause(); return true; }
+        }
+        LibretroCore.Computer.SetKey(key, true);
+        return true;
+    }
+
+    private void MoveComputerMouse(Point position)
+    {
+        if (!_computerMouse || _paused) { _lastMouse = null; return; }
+        if (_lastMouse is Point last) LibretroCore.Computer.MoveMouse(position.X - last.X, position.Y - last.Y);
+        _lastMouse = position;
+    }
+
+    private void SetComputerMouseButtons(PointerPointProperties buttons)
+    {
+        if (!_computerMouse || _paused) return;
+        LibretroCore.Computer.SetMouseButton(right: false, buttons.IsLeftButtonPressed);
+        LibretroCore.Computer.SetMouseButton(right: true, buttons.IsRightButtonPressed);
+    }
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         e.Handled = true;
@@ -391,6 +436,7 @@ public sealed class PlayerWindow : Window
             _app.Pad.KeyDown(e.Key);
             return;
         }
+        if (_computerKeys && ComputerKeyDown(e.Key)) return;
         if (e.Key == Key.Escape) { Pause(); return; }
         if (e.Key == Key.F12 && KeyboardButton(e.Key) == null) { SaveScreenshot(); return; }
         if (WiiMotion.Enabled && e.Key.ToString() == _app.Settings.RecenterKey && KeyboardButton(e.Key) == null)
@@ -407,6 +453,8 @@ public sealed class PlayerWindow : Window
 
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape) _escapeDownAt = 0;
+        if (_computerKeys) { LibretroCore.Computer.SetKey(e.Key, false); _app.Pad.KeyUp(e.Key); return; }
         _app.Pad.KeyUp(e.Key);
         if (KeyboardButton(e.Key) is int id) _app.Pad.SetKeyboardButton(id, false);
         if (e.Key == Key.Tab) _session.FastForwardHeld = false;
@@ -420,6 +468,7 @@ public sealed class PlayerWindow : Window
         if (_closing) return;
         _paused = true;
         _session.Paused = true;
+        LibretroCore.Computer.ReleaseAll();
         _app.Pad.GameHasInput = false;
         _app.Pad.ClearKeyboard();
         _selected = PauseItem.resume;

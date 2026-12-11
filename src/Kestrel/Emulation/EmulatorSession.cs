@@ -218,6 +218,8 @@ public sealed class EmulatorSession : IDisposable
                 core.Buttons = session.ButtonsFor;
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = pad.Axis;
+                core.UsesComputerInput = game.System.HasKeyboard() || game.System.UsesMouse();
+                LibretroCore.Computer.ReleaseAll();
                 core.Start(game.System == GameSystem.n3ds && N3dsDecryption.Ready(game) is string decrypted ? decrypted : game.System.IsRomSet() ? game.Path : Archives.Playable(game));
                 // Azahar opens the game while setting up its graphics and can only say so in a message.
                 if (game.System == GameSystem.n3ds && core.ContextResetMessage is string failure)

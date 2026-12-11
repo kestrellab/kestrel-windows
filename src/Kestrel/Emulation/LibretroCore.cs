@@ -21,6 +21,7 @@ public sealed unsafe class LibretroCore : IDisposable
         EnvGetGameInfoExt = 66, EnvSetCoreOptions = 53, EnvSetCoreOptionsIntl = 54, EnvSetCoreOptionsV2 = 67, EnvSetCoreOptionsV2Intl = 68;
 
     public const uint DeviceJoypad = 1, DeviceAnalog = 5;
+    private const uint DeviceMouse = 2, DeviceKeyboard = 3, EnvSetKeyboardCallback = 12;
     public const uint JoypadMask = 256;
     public const uint MemorySaveRam = 0;
 
@@ -454,8 +455,15 @@ public sealed unsafe class LibretroCore : IDisposable
     {
         _current = this;
         CollectGpuFrame();
+        if (UsesComputerInput) Computer.Poll(_keyboardEvent);
         _run();
     }
+
+    /// The keyboard and mouse of a home computer, for the systems that have them (set before the game starts).
+    public static readonly ComputerInput Computer = new();
+    public bool UsesComputerInput { get; set; }
+    /// The core's retro_keyboard_event_t, if it registered one.
+    private delegate* unmanaged[Cdecl]<byte, uint, uint, ushort, void> _keyboardEvent;
 
     public void Reset() => _reset();
 
@@ -538,6 +546,10 @@ public sealed unsafe class LibretroCore : IDisposable
         {
             case EnvGetCanDupe:
                 if (data != null) *(byte*)data = 1;
+                return true;
+            case EnvSetKeyboardCallback:
+                // struct retro_keyboard_callback { retro_keyboard_event_t callback; }
+                _keyboardEvent = data == null ? null : *(delegate* unmanaged[Cdecl]<byte, uint, uint, ushort, void>*)data;
                 return true;
             case EnvSetPixelFormat:
                 var format = *(int*)data;
@@ -956,6 +968,10 @@ public sealed unsafe class LibretroCore : IDisposable
                 return id < 16 && (buttons & (1 << (int)id)) != 0 ? (short)1 : (short)0;
             case DeviceAnalog:
                 return index < 2 && id < 2 ? core.Axis((int)port, (int)index, (int)id) : (short)0;
+            case DeviceKeyboard when core.UsesComputerInput:
+                return Computer.Key(id);
+            case DeviceMouse when core.UsesComputerInput && port == 0:
+                return Computer.Mouse(id);
             case DevicePointer when port == 0 && index == 0:
                 // Wii motion aims while the mouse rests.
                 if (id < 2 && WiiMotion.AimActive && System.Environment.TickCount64 > MouseAimUntil)
