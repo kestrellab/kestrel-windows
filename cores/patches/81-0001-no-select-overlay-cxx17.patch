@@ -1,0 +1,26 @@
+diff --git a/src/compat.cpp b/src/compat.cpp
+index d1d00b0..67648f0 100644
+--- a/src/compat.cpp
++++ b/src/compat.cpp
+@@ -612,7 +612,7 @@ extern "C" void AccurateDraw( void )
+ {
+   static int FrameNo = 0;
+   static int LastVSyncLen = 0, Shade = 0;
+-  register int i, c;
++  int i, c;
+ 
+   if ( !dest )
+   {
+diff --git a/src/keybovl.c b/src/keybovl.c
+index 860f029..6d4de30 100644
+--- a/src/keybovl.c
++++ b/src/keybovl.c
+@@ -234,7 +234,7 @@ static void update( retro_input_state_t input_cb, unsigned* devices, int ms )
+       continue;
+     }
+     
+-    if ( input_cb( p, devices[ p ], 0, RETRO_DEVICE_ID_JOYPAD_SELECT ) )
++    if ( 0 && input_cb( p, devices[ p ], 0, RETRO_DEVICE_ID_JOYPAD_SELECT ) ) /* Kestrel Lab: the app draws its own keyboard */
+     {
+       if ( !select )
+       {

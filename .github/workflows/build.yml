@@ -110,6 +110,57 @@ jobs:
           path: build/cores/${{ matrix.core }}/
           if-no-files-found: error
 
+  # The iPhone app's home computers and game engines, from their own build script so adding one never rebuilds the
+  # cores above (or MAME). The VICE machines share one source and its patches (cores/patches/vice-*).
+  cores-computers:
+    name: core ${{ matrix.core }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [81, applewin, atari800, b2, bk, bluemsx, cap32, dosbox_pure, ep128emu_core, fuse, geartowns, hatari, m2000, minivmac,
+               np2kai, puae, vice_x64sc, vice_x128, vice_xpet, vice_xplus4, vice_xvic, x1, x16emu,
+               scummvm, prboom, tyrquake, ecwolf, nxengine, easyrpg, boom3, dice, jumpnbump, mrboom]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the built core
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/${{ matrix.core }}
+          key: core-${{ matrix.core }}-${{ hashFiles('cores/build-core-computers.sh', format('cores/patches/{0}-*', startsWith(matrix.core, 'vice_') && 'vice' || matrix.core)) }}
+
+      - name: Set up MSYS2 (MinGW-w64 GCC)
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            git
+            make
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-nasm
+            mingw-w64-x86_64-python
+            ${{ matrix.core == 'hatari' && 'mingw-w64-x86_64-zlib' || '' }}
+            ${{ matrix.core == 'scummvm' && 'zip unzip' || '' }}
+            ${{ matrix.core == 'easyrpg' && 'mingw-w64-x86_64-zlib mingw-w64-x86_64-libpng mingw-w64-x86_64-fmt mingw-w64-x86_64-pixman mingw-w64-x86_64-expat mingw-w64-x86_64-icu mingw-w64-x86_64-libinih mingw-w64-x86_64-speexdsp mingw-w64-x86_64-mpg123 mingw-w64-x86_64-libogg mingw-w64-x86_64-libvorbis' || '' }}
+
+      - name: Build ${{ matrix.core }} from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash cores/build-core-computers.sh ${{ matrix.core }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-${{ matrix.core }}
+          path: build/cores/${{ matrix.core }}/
+          if-no-files-found: error
+
   # Arcade: MAME with the iPhone's drivers. Long to build, so ccache keeps its objects between runs.
   core-mame:
     name: core mame (arcade)
@@ -517,7 +568,7 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, cores-more, core-mame, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
+    needs: [cores, cores-more, core-mame, cores-computers, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
     # A large core that doesn't build yet doesn't hold back the rest.
     if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest

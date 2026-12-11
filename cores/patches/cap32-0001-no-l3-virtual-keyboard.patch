@@ -1,0 +1,13 @@
+diff --git a/libretro/retro_events.c b/libretro/retro_events.c
+index c0192ce..18cb953 100644
+--- a/libretro/retro_events.c
++++ b/libretro/retro_events.c
+@@ -487,7 +487,7 @@ void ev_process_ui_shortcuts(void)
+    static bool l3_was_pressed = false;
+ 
+    /* Check Player 1 L3 status directly */
+-   bool l3_is_pressed = input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L3);
++   bool l3_is_pressed = false; /* Kestrel Lab: L3 no longer opens the virtual keyboard; the app draws its own. */
+ 
+    if (l3_is_pressed && !l3_was_pressed) {
+       do_action(&act_vkeyb_l3);

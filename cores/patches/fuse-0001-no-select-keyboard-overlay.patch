@@ -1,0 +1,14 @@
+diff --git a/src/compat/ui.c b/src/compat/ui.c
+index 8fb36f4..4285a84 100644
+--- a/src/compat/ui.c
++++ b/src/compat/ui.c
+@@ -119,7 +119,8 @@ int ui_event(void)
+          case RETRO_DEVICE_TIMEX1_JOYSTICK:
+          case RETRO_DEVICE_TIMEX2_JOYSTICK:
+          case RETRO_DEVICE_FULLER_JOYSTICK:
+-            is_down |= input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_SELECT);
++            /* Kestrel Lab: Select no longer opens the keyboard overlay; the app draws its own keyboard. */
++            break;
+       }
+    }
+    

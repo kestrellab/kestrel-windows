@@ -1,0 +1,31 @@
+diff --git a/backends/platform/libretro/src/libretro-os-inputs.cpp b/backends/platform/libretro/src/libretro-os-inputs.cpp
+index 2e577827..6a86ab2d 100644
+--- a/backends/platform/libretro/src/libretro-os-inputs.cpp
++++ b/backends/platform/libretro/src/libretro-os-inputs.cpp
+@@ -237,6 +237,26 @@ void OSystem_libretro::processInputs(void) {
+ 		static int  leftDownY      = 0;
+ 		static bool rightDown      = false;
+ 
++		// Kestrel Lab: the frontend's mouse right button (a two-finger tap on the picture) is a right click at the
++		// cursor. The finger that touched first is then not a tap, so its press is forgotten.
++		static bool rightButtonHeld = false;
++		bool rightButton = retro_input_cb(0, RETRO_DEVICE_MOUSE, 0, RETRO_DEVICE_ID_MOUSE_RIGHT) != 0;
++		if (rightButton != rightButtonHeld) {
++			rightButtonHeld = rightButton;
++			if (rightButton) {
++				wasPressed = false;
++				holdFrames = 0;
++				dragging = false;
++			}
++			Common::Event ev;
++			ev.type = eventID[1][rightButton ? 0 : 1];
++			ev.mouse.x = _mouseX;
++			ev.mouse.y = _mouseY;
++			_events.push_back(ev);
++		}
++		if (rightButtonHeld)
++			p_press = 0;
++
+ 		// DOWN edge: start tracking
+ 		if (p_press && !wasPressed) {
+ 			// If a fast tap armed a deferred LEFT UP, a new press within TAP_MAX_FRAMES

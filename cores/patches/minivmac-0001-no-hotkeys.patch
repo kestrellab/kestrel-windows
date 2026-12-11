@@ -1,0 +1,22 @@
+diff --git a/libretro/retrostubs.c b/libretro/retrostubs.c
+index 88d939b..362076b 100644
+--- a/libretro/retrostubs.c
++++ b/libretro/retrostubs.c
+@@ -228,7 +228,7 @@ int Core_PollEvent(void)
+ 
+    // F9 vkbd
+    i=0;
+-   if (input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L) && kbt[i]==0)
++   if (0 && kbt[i]==0) /* Kestrel Lab: L no longer opens the virtual keyboard */
+       kbt[i]=1;
+    else if ( kbt[i]==1 && ! input_state_cb(0, RETRO_DEVICE_JOYPAD, 0, RETRO_DEVICE_ID_JOYPAD_L))
+    {
+@@ -238,7 +238,7 @@ int Core_PollEvent(void)
+ 
+    // F10 GUI
+    i=1;
+-   if (input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_F10) && kbt[i]==0)
++   if (0 && kbt[i]==0) /* Kestrel Lab: F10 no longer opens the core menu */
+       kbt[i]=1;
+    else if ( kbt[i]==1 && ! input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_F10) )
+    {
