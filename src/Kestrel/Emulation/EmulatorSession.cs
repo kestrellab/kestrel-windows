@@ -577,6 +577,9 @@ public sealed class EmulatorSession : IDisposable
     public Task<bool> RestartAsync() => Invoke(() => { _historyWork.Wait(); _history.Clear(); Core.Reset(); return true; });
 
     /// Stops the game: the session's thread saves the battery, closes the sound and unloads the core.
+    /// The emulation thread has stopped: its last save is written and the core unloaded (Dolphin writes its card then).
+    public bool Finished => _runner is not { IsAlive: true };
+
     public void Dispose()
     {
         _stopping = true;

@@ -15,8 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Cloud, "Wi-Fi sync with your iPhone works again",
-            "Your iPhone can read this PC's sync list again, so Sync now on the phone carries on past Checking cloud library: your Switch keys and firmware, BIOS and saves reach the PC."),
+        (Icons.LoadState, "Drop a save on a game",
+            "Drag a save file (.sav, .srm, a PlayStation memory card, a GameCube .gci) onto a game while it plays: the game starts again with it, and its old save is kept as a backup. A save state dropped on the game loads straight away."),
+        (Icons.SaveState, "GameCube saves from a game's page",
+            "Import save on a GameCube game's page now puts the .gci in the memory card the game reads."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

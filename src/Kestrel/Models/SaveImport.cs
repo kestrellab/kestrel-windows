@@ -112,6 +112,38 @@ public static partial class SaveImport
         return (Result.Save, game);
     }
 
+    /// Whether a save the player hands over for one game (from its page, or dropped on it while it plays) fits it: null
+    /// when it does, otherwise why not. GameCube games take .gci files, which go in Dolphin's memory card; the other
+    /// consoles with a memory card of their own don't take save files.
+    public static string? Problem(Game game, string path)
+    {
+        if (game.System == GameSystem.gamecube) return IsGci(path) ? null : "GameCube saves are .gci files";
+        if (!TakesSaves(game.System)) return $"{game.System.Name()} saves are kept in the emulator's own storage";
+        var size = new FileInfo(path).Length;
+        if (game.System == GameSystem.ps1) return size == 128 * 1024 ? null : "That isn't a PlayStation memory card (128 KB)";
+        var target = EmulatorSession.BatteryFile(game);
+        return size == 0 || size > 128L << 20 || File.Exists(target) && new FileInfo(target).Length != size
+            ? "That save is a different size from this game's" : null;
+    }
+
+    /// Puts a save that fits (`Problem`) in place of the game's own, which is kept beside it (.before-import; a
+    /// GameCube save of the same game as .gci.bak). Only while the game is closed: a running emulator writes its own.
+    public static void Replace(Game game, string path)
+    {
+        if (IsGci(path))
+        {
+            if (ImportGci(path).result != Result.Save) throw new InvalidDataException("That isn't a GameCube save Kestrel Lab can read");
+            return;
+        }
+        var target = EmulatorSession.BatteryFile(game);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        if (File.Exists(target)) File.Copy(target, target + ".before-import", overwrite: true);
+        AtomicFile.Write(target, File.ReadAllBytes(path));
+    }
+
+    /// A save state file's core data (Kestrel Lab's, the iPhone app's or RetroArch's), or null.
+    public static byte[]? ReadState(string path) => Unwrap(File.ReadAllBytes(path));
+
     /// A state's core data. Kestrel Lab's and the iPhone app's own states are taken as they are (packed ones
     /// included); RetroArch 1.17 and later wrap theirs ("RASTATE", then tagged blocks), and the "MEM " block is the
     /// core's data.

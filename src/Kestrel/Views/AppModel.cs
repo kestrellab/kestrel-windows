@@ -541,6 +541,45 @@ public sealed class AppModel
     /// A game is loading: another press of Play waits for it.
     private bool _launching;
 
+    /// A save dropped on a running game (PlayerWindow): put in place once that game has closed, then it starts again.
+    private (EmulatorSession session, string path)? _restartWith;
+    /// Said by the next game window as it opens.
+    private string? _startNote;
+
+    public void RestartWithSave(EmulatorSession session, string path) => _restartWith = (session, path);
+
+    public string? TakeStartNote()
+    {
+        var note = _startNote;
+        _startNote = null;
+        return note;
+    }
+
+    private async Task RelaunchWithSaveAsync(Game game, EmulatorSession session, string path)
+    {
+        // The emulator writes its own last save as it stops (Dolphin its whole memory card), so the new one goes in after.
+        for (var i = 0; i < 150 && !session.Finished; i++) await Task.Delay(100);
+        string? failed = session.Finished ? null : "The game took too long to close. Import the save from the game's page.";
+        if (failed == null)
+        {
+            try { await Task.Run(() => SaveImport.Replace(game, path)); }
+            catch (Exception error) { failed = "Couldn't load the save: " + error.Message; }
+        }
+        if (failed != null)
+        {
+            Models.Log.Write("save drop: " + failed);
+            Window.Aurora.Animating = true;
+            Window.Show();
+            Window.Activate();
+            Window.ShowHome();
+            Window.ShowToast(failed);
+            return;
+        }
+        Models.Log.Write($"save drop: {Path.GetFileName(path)} into {game.DisplayTitle}");
+        _startNote = "Save loaded";
+        await PlayAsync(game);
+    }
+
     public async Task PlayAsync(Game game)
     {
         if (_launching) return;
@@ -585,6 +624,7 @@ public sealed class AppModel
         catch (Exception error)
         {
             launch.Close();
+            Window.Show();
             Window.Activate();
             Window.ShowToast(error.Message);
             return;
@@ -599,6 +639,12 @@ public sealed class AppModel
             game.PlaySeconds += (DateTime.UtcNow - started).TotalSeconds;
             Library.NotifyChanged();
             _playing = null;
+            if (_restartWith is { } pending && pending.session == session)
+            {
+                _restartWith = null;
+                _ = RelaunchWithSaveAsync(game, session, pending.path);
+                return;
+            }
             // The session has written its last battery save by now (the window closes after it).
             Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromSeconds(2));
             Window.Aurora.Animating = true;

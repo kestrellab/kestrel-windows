@@ -123,7 +123,8 @@ public sealed class GameDetailView : IPage
         {
             // The in-game save as a file to keep or move, as on the iPhone's Save files: the PlayStation's is its memory card.
             var card = game.System == GameSystem.ps1;
-            var hasSave = File.Exists(Emulation.EmulatorSession.BatteryFile(game));
+            // GameCube saves live in Dolphin's memory card, not in a save file of the game's own.
+            var hasSave = SaveImport.TakesSaves(game.System) && File.Exists(Emulation.EmulatorSession.BatteryFile(game));
             if (hasSave) cells.Children.Add(Focusable(Cell(card ? "Export memory card" : "Export save", Icons.SaveState), () => _ = ExportSaveAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(Focusable(Cell(_confirmImport ? "Replace the save? Choose the file" : card ? "Import memory card" : "Import save", Icons.LoadState),
                 () => _ = ImportSaveAsync(hasSave), 18, 1.03).Pad(5, 5, 5, 5));
@@ -377,16 +378,10 @@ public sealed class GameDetailView : IPage
         Rebuild();
         var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"Save for {_game.DisplayTitle}" });
         if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
-        var target = Emulation.EmulatorSession.BatteryFile(_game);
         try
         {
-            var size = new FileInfo(path).Length;
-            var wrong = _game.System == GameSystem.ps1 ? size != 128 * 1024
-                : size == 0 || size > 128L << 20 || File.Exists(target) && new FileInfo(target).Length != size;
-            if (wrong) { _app.Window.ShowToast(_game.System == GameSystem.ps1 ? "That isn't a PlayStation memory card (128 KB)" : "That save is a different size from this game's"); return; }
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            if (File.Exists(target)) File.Copy(target, target + ".before-import", overwrite: true);
-            AtomicFile.Write(target, await File.ReadAllBytesAsync(path));
+            if (SaveImport.Problem(_game, path) is string problem) { _app.Window.ShowToast(problem); return; }
+            await Task.Run(() => SaveImport.Replace(_game, path));
             _app.Window.ShowToast("Imported. The game uses it the next time it starts.");
             Rebuild();
         }

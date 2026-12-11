@@ -122,6 +122,15 @@ public sealed class PlayerWindow : Window
 
         AddHandler(KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // A save file or save state dropped on the game goes into it (DropAsync).
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = e.Data.Contains(DataFormats.Files) ? DragDropEffects.Copy : DragDropEffects.None);
+        AddHandler(DragDrop.DropEvent, (_, e) =>
+        {
+            e.Handled = true;
+            if (MainWindow.DroppedPaths(e) is { Count: > 0 } paths) _ = DropAsync(paths[0]);
+        });
+        if (app.TakeStartNote() is string note) Opened += (_, _) => ShowToast(note);
         Deactivated += (_, _) => _app.Pad.ClearKeyboard();
         _session.MenuRequested += () => Dispatcher.UIThread.Post(() => { if (!_paused) Pause(); });
         void Stopped() => Dispatcher.UIThread.Post(() =>
@@ -1270,6 +1279,30 @@ public sealed class PlayerWindow : Window
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) };
         _toastTimer.Tick += (_, _) => { _toast.Opacity = 0; _toastTimer?.Stop(); };
         _toastTimer.Start();
+    }
+
+    /// A file dropped on the game: a save state loads at once (and is kept with the game's saves); an in-game save
+    /// (.srm, .sav, a PlayStation card, a GameCube .gci…) replaces the game's own, which needs the game to start again,
+    /// since the emulator reads it as the game starts and would write its own over it.
+    private async Task DropAsync(string path)
+    {
+        if (_closing) return;
+        var game = _session.Game;
+        if (!File.Exists(path) || !SaveImport.Handles(path)) { ShowToast("Drop a save file (.sav, .srm, .gci…) or a save state on the game to load it"); return; }
+        if (SaveImport.IsState(path))
+        {
+            if (!game.System.SupportsSaveStates()) { ShowToast("This console's games don't have save states"); return; }
+            var state = await Task.Run(() => SaveImport.ReadState(path));
+            if (state == null || !await _session.LoadStateAsync(state)) { ShowToast("Couldn't load that save state"); return; }
+            var slot = await Task.Run(() => SaveStateStore.Write(state, null, game.Id));
+            if (slot != null) _latestSlot = slot;
+            ShowToast("Loaded the save state");
+            return;
+        }
+        if (SaveImport.Problem(game, path) is string problem) { ShowToast(problem); return; }
+        ShowToast("Loading the save: the game starts again");
+        _app.RestartWithSave(_session, path);
+        Close();
     }
 
     private void Shutdown()
