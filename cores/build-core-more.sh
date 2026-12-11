@@ -146,7 +146,8 @@ case "$build" in
     make -C "$src" -f Makefile.libretro -j"$jobs" platform=win CC=gcc CXX=g++ AR=ar SUBTARGET=arcade "SOURCES=$sources" \
       PYTHON_EXECUTABLE=python3 PTR64=1
     command -v ccache >/dev/null && ccache -s || true
-    dll=$(find "$src" -maxdepth 1 -name 'mame*_libretro.dll' | head -1)
+    # The arcade subtarget links arcade_libretro.dll (a full build, mame_libretro.dll).
+    dll=$(find "$src" -maxdepth 1 \( -name 'mame*_libretro.dll' -o -name 'arcade_libretro.dll' \) | head -1)
     ;;
 esac
 [[ -f $dll ]] || { echo "error: no DLL built for $core" >&2; exit 1; }
