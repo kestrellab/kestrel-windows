@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a GitHub release from this build now
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -631,3 +636,59 @@ jobs:
           name: KestrelLab-win-x64
           path: out/KestrelLab/
           if-no-files-found: error
+
+  # A GitHub release every 15 builds or so, for downloading without signing in: only from main, only when every core and
+  # emulator built (MAME included), and only once 15 or more builds have passed since the last release. Run the
+  # workflow by hand with "release" ticked to make one sooner.
+  release:
+    name: release
+    needs: [package, cores, cores-more, core-mame, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, app]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' && needs.core-mame.result == 'success' && needs.cores-more.result == 'success' && needs.cores-msvc.result == 'success' && needs.emu-xenia.result == 'success' && needs.emu-rpcs3.result == 'success' && needs.emu-ryujinx.result == 'success' && needs.emu-lichii.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Is a release due
+        id: due
+        run: |
+          last=$(gh release list --limit 1 --json tagName --jq '.[0].tagName // ""')
+          lastBuild=${last##*-build}
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.release }}" = "true" ]; then due=true
+          elif [ -z "$last" ] || [ $((BUILD - lastBuild)) -ge 15 ]; then due=true
+          else due=false; fi
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+          echo "due=$due" >> "$GITHUB_OUTPUT"
+          echo "Last release: ${last:-none}; this is build $BUILD; due: $due"
+
+      - uses: actions/download-artifact@v4
+        if: steps.due.outputs.due == 'true'
+        with:
+          name: KestrelLab-win-x64
+          path: KestrelLab
+
+      - name: Publish the release
+        if: steps.due.outputs.due == 'true'
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/Kestrel/Kestrel.csproj | head -1)
+          tag="v$version-build$BUILD"
+          name="KestrelLab-$version-build$BUILD-win-x64.zip"
+          (cd KestrelLab && zip -qr9 "../$name" .)
+          last="${{ steps.due.outputs.last }}"
+          {
+            echo "Kestrel Lab $version, build $BUILD, for Windows 10 and 11 (64-bit)."
+            echo
+            echo "Download $name, unzip it anywhere and run KestrelLab.exe. No games, BIOS, firmware or keys are included: add your own."
+            echo
+            echo "## Changes since ${last:-the start}"
+            echo
+            if [ -n "$last" ] && git rev-parse -q --verify "refs/tags/$last" >/dev/null; then range="$last..HEAD"; else range="HEAD~30..HEAD"; fi
+            git log --no-merges --format='- %s' $range
+          } > notes.md
+          gh release create "$tag" "$name" --title "Kestrel Lab $version (build $BUILD)" --notes-file notes.md --target "${{ github.sha }}"
