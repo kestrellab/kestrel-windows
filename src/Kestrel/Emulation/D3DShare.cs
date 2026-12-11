@@ -64,6 +64,28 @@ internal static unsafe class D3DShare
         return device;
     }
 
+    /// The LUID of the first adapter DXGI lists (the one Direct3D and the window's compositor use by default), or null.
+    public static byte[]? DefaultAdapterLuid()
+    {
+        try
+        {
+            var iid = IidFactory1;
+            IntPtr factory;
+            if (CreateDXGIFactory1(&iid, &factory) < 0) return null;
+            try
+            {
+                IntPtr adapter;
+                if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Vtbl(factory)[12])(factory, 0, &adapter) < 0) return null;
+                var desc = stackalloc byte[512];
+                var ok = ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Vtbl(adapter)[10])(adapter, desc) >= 0;
+                Release(adapter);
+                return ok ? new ReadOnlySpan<byte>(desc + 296, 8).ToArray() : null;
+            }
+            finally { Release(factory); }
+        }
+        catch (Exception) { return null; }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Texture2DDesc
     {

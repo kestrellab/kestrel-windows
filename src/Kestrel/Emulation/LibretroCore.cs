@@ -26,6 +26,8 @@ public sealed unsafe class LibretroCore : IDisposable
     public const uint MemorySaveRam = 0;
 
     private const uint EnvSetHwRender = 14, EnvGetPreferredHwRender = 56;
+    private const uint EnvGetHwRenderInterface = 41, EnvSetHwRenderContextNegotiationInterface = 43,
+        EnvGetHwRenderContextNegotiationInterfaceSupport = 73;
     private const uint EnvGetRumbleInterface = 23, EnvGetSensorInterface = 25;
     /// Rumble requests from the core: port, strong motor, strength (0-65535).
     public static Action<int, bool, ushort>? Rumble;
@@ -69,12 +71,17 @@ public sealed unsafe class LibretroCore : IDisposable
 
     /// Fast-forward on: cores that can skip work while it is on (iOS reports the same).
     public volatile bool FastForwarding;
-    private const uint HwContextOpenGl = 1, HwContextOpenGlCore = 3;
+    private const uint HwContextOpenGl = 1, HwContextOpenGlCore = 3, HwContextVulkan = 6;
     /// What a hardware-rendering core passes to video_refresh for "the frame is in the framebuffer".
     private static readonly void* HwFrameBufferValid = (void*)-1;
 
     /// OpenGL for cores that draw with the GPU; null for software cores.
     private GlContext? _gl;
+    /// Vulkan for cores that draw with it, when the game chose Vulkan (WantsVulkan); null otherwise.
+    private VulkanHost? _vk;
+    /// The core's retro_hw_render_context_negotiation_interface_vulkan, and whether its context_reset has run.
+    private IntPtr _vkNegotiation;
+    private bool _vkContextReset;
     private delegate* unmanaged<void> _contextReset, _contextDestroy;
 
     private const int PixelFormat0Rgb1555 = 0, PixelFormatXrgb8888 = 1, PixelFormatRgb565 = 2;
@@ -362,6 +369,23 @@ public sealed unsafe class LibretroCore : IDisposable
             if (_contextReset != null) _contextReset();
             ContextResetMessage = LastMessage;
         }
+        else if (_vk != null)
+        {
+            // As RetroArch: the device (through the core's negotiation interface) once the game is loaded, then the
+            // core's context_reset, which asks for the interface (GET_HW_RENDER_INTERFACE).
+            Trace?.Invoke("vulkan device");
+            if (!_vk.Start(_vkNegotiation, out var why))
+            {
+                HardwareError = "Vulkan couldn't start: " + why;
+                Models.Log.Write("vulkan: " + why);
+                throw new InvalidOperationException(HardwareError + ". Choose OpenGL for this game in its settings.");
+            }
+            Trace?.Invoke("context_reset");
+            LastMessage = null;
+            if (_contextReset != null) _contextReset();
+            _vkContextReset = true;
+            ContextResetMessage = LastMessage;
+        }
     }
 
     /// The core's last on-screen message (RETRO_ENVIRONMENT_SET_MESSAGE), if any.
@@ -371,14 +395,81 @@ public sealed unsafe class LibretroCore : IDisposable
     public string? ContextResetMessage { get; private set; }
 
     /// Whether the core draws with the GPU (it then needs this thread for the whole session).
-    public bool UsesGpu => _gl != null;
+    public bool UsesGpu => _gl != null || _vk != null;
+    /// Whether the core draws with Vulkan (else OpenGL, when UsesGpu).
+    public bool UsesVulkan => _vk != null;
     /// The GPU read-back's parts (start, wait, copy out), in Stopwatch ticks, for the speed log.
-    public (long Begin, long Wait, long Copy) GpuReadTicks => _gl == null ? default : (_gl.BeginTicks, _gl.WaitTicks, _gl.CopyTicks);
+    public (long Begin, long Wait, long Copy) GpuReadTicks => _gl != null ? (_gl.BeginTicks, _gl.WaitTicks, _gl.CopyTicks)
+        : _vk != null ? (_vk.BeginTicks, _vk.WaitTicks, _vk.CopyTicks) : default;
+
+    // MARK: Vulkan (opt-in per game)
+
+    /// The game's renderer choice that isn't a core's own option: "opengl" (the default) or "vulkan". Game settings keep
+    /// it among the game's core options; the cores that draw with either ask the host which one it wants
+    /// (GET_PREFERRED_HW_RENDER), and the ones with a renderer option of their own get it set to match (RendererOptions).
+    public const string RendererKey = "kestrel_renderer";
+
+    /// Cores whose own option picks the renderer outright, and its OpenGL and Vulkan values (PPSSPP, Azahar).
+    private static readonly (string Key, string OpenGl, string Vulkan)[] RendererOptions =
+    {
+        ("ppsspp_backend", "opengl", "vulkan"),
+        ("citra_graphics_api", "OpenGL", "Vulkan"),
+    };
+
+    private string? ChosenValue(string key) =>
+        GameOptions.TryGetValue(key, out var own) ? own : OptionOverrides.TryGetValue(key, out var chosen) ? chosen : null;
+
+    /// The game asked for Vulkan: Kestrel Lab's renderer choice, or a core's own renderer option set to Vulkan.
+    private bool WantsVulkan => ChosenValue(RendererKey) == "vulkan" || RendererOptions.Any(r => ChosenValue(r.Key) == r.Vulkan);
+
+    /// Vulkan is wanted and this PC has it. Only looked into when wanted, so other games never load the Vulkan loader.
+    private bool VulkanReady => WantsVulkan && VulkanHost.Unavailable == null;
+
+    /// A renderer option's value for this game: Vulkan's when the game chose Vulkan and the PC has it, OpenGL's when the
+    /// game chose Vulkan and the PC hasn't (the core would otherwise fail to draw).
+    private string RendererValue(CoreOption option, string value)
+    {
+        foreach (var (key, openGl, vulkan) in RendererOptions)
+        {
+            if (option.Key != key || !WantsVulkan) continue;
+            bool Offered(string v) => option.Values.Any(o => o.Value == v);
+            if (VulkanHost.Unavailable is string why)
+            {
+                if (Offered(openGl)) { Models.Log.Write($"vulkan: {why}; {key} stays {openGl}"); return openGl; }
+            }
+            else if (ChosenValue(RendererKey) == "vulkan" && Offered(vulkan)) return vulkan;
+        }
+        return value;
+    }
+
+    private bool SetVulkanRender(byte* callback)
+    {
+        if (!WantsVulkan)
+        {
+            Models.Log.Write($"vulkan: {Name} asked for Vulkan, but this game uses OpenGL");
+            return false;
+        }
+        if (VulkanHost.Unavailable is string why)
+        {
+            Models.Log.Write($"vulkan: {why}; OpenGL instead");
+            return false;
+        }
+        _gl?.Dispose();
+        _gl = null;
+        _vk?.Dispose();
+        _vk = new VulkanHost { RequestedApiVersion = *(uint*)(callback + 36) };
+        _contextReset = *(delegate* unmanaged<void>*)(callback + 8);
+        _contextDestroy = *(delegate* unmanaged<void>*)(callback + 48);
+        Models.Log.Write($"vulkan: chosen for {Name}");
+        return true;
+    }
 
     private bool SetHardwareRender(byte* callback)
     {
         var type = *(uint*)callback;
+        if (type == HwContextVulkan) return SetVulkanRender(callback);
         if (type is not (HwContextOpenGl or HwContextOpenGlCore)) return false;
+        if (_vk != null) { _vk.Dispose(); _vk = null; }
         var major = *(uint*)(callback + 36);
         var minor = *(uint*)(callback + 40);
         try
@@ -466,7 +557,9 @@ public sealed unsafe class LibretroCore : IDisposable
         _current = this;
         CollectGpuFrame();
         if (UsesComputerInput) Computer.Poll(_keyboardEvent);
+        _vk?.BeginFrame();
         _run();
+        _vk?.EndFrame();
     }
 
     /// The keyboard and mouse of a home computer, for the systems that have them (set before the game starts).
@@ -519,6 +612,9 @@ public sealed unsafe class LibretroCore : IDisposable
         // and video threads, which need it), then the context goes.
         if (_loaded) _unloadGame();
         if (_gl != null && _contextDestroy != null) { try { _contextDestroy(); } catch { } }
+        // Vulkan: the core's context_destroy before the device goes (only once its context_reset ran).
+        if (_vk != null && _vkContextReset && _contextDestroy != null) { try { _contextDestroy(); } catch { } }
+        _vkContextReset = false;
         if (_initialized) _deinit();
         _loaded = _initialized = false;
         if (_current == this) _current = null;
@@ -529,6 +625,8 @@ public sealed unsafe class LibretroCore : IDisposable
         try { Presenter?.Dispose(_gl); } catch { }
         _gl?.Dispose();
         _gl = null;
+        _vk?.Dispose();
+        _vk = null;
         if (_gameData != IntPtr.Zero) Marshal.FreeHGlobal(_gameData);
         _gameData = IntPtr.Zero;
         if (_library != IntPtr.Zero) NativeLibrary.Free(_library);
@@ -643,7 +741,20 @@ public sealed unsafe class LibretroCore : IDisposable
             case EnvSetHwRender:
                 return SetHardwareRender((byte*)data);
             case EnvGetPreferredHwRender:
-                *(uint*)data = HwContextOpenGl;
+                // OpenGL unless this game chose Vulkan and the PC has it.
+                *(uint*)data = VulkanReady ? HwContextVulkan : HwContextOpenGl;
+                return true;
+            case EnvSetHwRenderContextNegotiationInterface:
+                _vkNegotiation = (IntPtr)data;
+                return _vk != null;
+            case EnvGetHwRenderContextNegotiationInterfaceSupport:
+                // struct retro_hw_render_context_negotiation_interface { type; version; }: Vulkan's up to version 2.
+                if (data == null || *(uint*)data != 0) return false;
+                *((uint*)data + 1) = 2;
+                return true;
+            case EnvGetHwRenderInterface:
+                if (data == null || _vk?.Interface is not { } vulkan || vulkan == IntPtr.Zero) return false;
+                *(IntPtr*)data = vulkan;
                 return true;
             case EnvGetInputBitmasks:
                 return true;
@@ -772,7 +883,7 @@ public sealed unsafe class LibretroCore : IDisposable
             bool Offered(string v) => option.Values.Any(o => o.Value == v);
             var value = GameOptions.TryGetValue(option.Key, out var own) && Offered(own) ? own
                 : OptionOverrides.TryGetValue(option.Key, out var chosen) && Offered(chosen) ? chosen : option.Default;
-            SetVariable(option.Key, value);
+            SetVariable(option.Key, RendererValue(option, value));
         }
     }
 
@@ -821,6 +932,7 @@ public sealed unsafe class LibretroCore : IDisposable
 
     private void ReadGpuFrame(int width, int height)
     {
+        if (_vk != null) { ReadVulkanFrame(width, height); return; }
         if (_gl == null) return;
         if (Presenter is { Active: true } presenter)
         {
@@ -855,6 +967,28 @@ public sealed unsafe class LibretroCore : IDisposable
         }
     }
 
+    /// A Vulkan core's frame: into the window's shared texture, else read back (collected at the next frame's start).
+    private void ReadVulkanFrame(int width, int height)
+    {
+        var vk = _vk!;
+        if (Presenter is { Active: true } presenter)
+        {
+            var presented = System.Diagnostics.Stopwatch.GetTimestamp();
+            var shown = presenter.Present(vk, width, height);
+            PictureCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - presented;
+            if (shown)
+            {
+                _gpuWidth = width;
+                _gpuHeight = height;
+                return;
+            }
+        }
+        CollectGpuFrame(); // a core that shows two pictures in one frame
+        var begun = System.Diagnostics.Stopwatch.GetTimestamp();
+        vk.BeginRead(width, height);
+        PictureCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - begun;
+    }
+
     /// Shows GPU frames straight in the window (set by the player before frames arrive); null: frames are read back.
     public volatile GpuPresenter? Presenter;
     private int _gpuWidth, _gpuHeight;
@@ -863,13 +997,14 @@ public sealed unsafe class LibretroCore : IDisposable
     /// state's picture or a screenshot). On the core's thread, between frames.
     public void CaptureGpuFrame()
     {
-        if (_gl == null || Presenter is not { Active: true } || _gpuWidth == 0) return;
+        if ((_gl == null && _vk == null) || Presenter is not { Active: true } || _gpuWidth == 0) return;
         lock (FrameLock)
         {
             if (Frame.Length != _gpuWidth * _gpuHeight) Frame = new uint[_gpuWidth * _gpuHeight];
             FrameWidth = _gpuWidth;
             FrameHeight = _gpuHeight;
-            _gl.ReadFrame(Frame, _gpuWidth, _gpuHeight);
+            if (_vk != null) _vk.ReadNow(Frame, _gpuWidth, _gpuHeight);
+            else _gl!.ReadFrame(Frame, _gpuWidth, _gpuHeight);
             FrameSerial++;
         }
     }
@@ -877,6 +1012,7 @@ public sealed unsafe class LibretroCore : IDisposable
     /// Puts the GPU frame ReadGpuFrame started into Frame.
     private void CollectGpuFrame()
     {
+        if (_vk != null) { CollectVulkanFrame(); return; }
         if (_gl == null || !_gl.HasPendingFrame) return;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         lock (FrameLock)
@@ -884,6 +1020,25 @@ public sealed unsafe class LibretroCore : IDisposable
             int width = _gl.PendingWidth, height = _gl.PendingHeight;
             var target = Frame.Length == width * height ? Frame : new uint[width * height];
             if (_gl.FinishRead(target))
+            {
+                Frame = target;
+                FrameWidth = width;
+                FrameHeight = height;
+                FrameSerial++;
+            }
+        }
+        PictureCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
+    }
+
+    private void CollectVulkanFrame()
+    {
+        if (_vk == null || !_vk.HasPendingFrame) return;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        lock (FrameLock)
+        {
+            int width = _vk.PendingWidth, height = _vk.PendingHeight;
+            var target = Frame.Length == width * height ? Frame : new uint[width * height];
+            if (_vk.FinishRead(target))
             {
                 Frame = target;
                 FrameWidth = width;

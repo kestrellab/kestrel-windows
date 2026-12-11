@@ -912,6 +912,15 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--nand-check', "$PWD/nand-check.txt" -Wait -PassThru
           if (Test-Path nand-check.txt) { Get-Content nand-check.txt } else { "no report" }
           if ($p.ExitCode -ne 0) { "::warning::Wii NAND import check failed"; exit 1 }
+      # Vulkan for the cores that can use it (a game's choice): the loader, a device, a picture read back and a texture
+      # shared with the window. Report only: GitHub's runners usually have no Vulkan graphics card, and the cores then
+      # stay on OpenGL.
+      - name: Vulkan check (report only)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--vulkan-check', "$PWD/vulkan-check.txt" -Wait -PassThru
+          if (Test-Path vulkan-check.txt) { Get-Content vulkan-check.txt } else { "no report (exit code $($p.ExitCode))" }
+          exit 0
 
       # Switch runs in Kestrel Lab's own process: Ryujinx's libraries load beside the app, set up on an empty data folder,
       # find no firmware, and turn down a file that isn't firmware with a message (no window of Ryujinx's own).

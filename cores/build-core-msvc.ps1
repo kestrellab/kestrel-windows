@@ -62,10 +62,11 @@ switch ($Core) {
   }
   'azahar' {
     $repo = 'azahar-emu/azahar'; $rev = '6f293a24daa292bd02b4ffee1a2adb5435e1ae00'; $modules = @('*')
-    # PC: Dynarmic JIT and the OpenGL renderer. The iPhone patches are for its JIT-less, Vulkan-on-Metal build;
-    # the ones about screen layout apply everywhere.
+    # PC: Dynarmic JIT and the OpenGL renderer, with the Vulkan one too for games that choose it (citra_graphics_api;
+    # OpenGL stays Kestrel Lab's default). The iPhone patches are for its JIT-less, Vulkan-on-Metal build; the ones
+    # about screen layout apply everywhere.
     $options = @('-DENABLE_LIBRETRO=ON', '-DENABLE_QT=OFF', '-DENABLE_SDL2=OFF', '-DENABLE_SDL2_FRONTEND=OFF',
-      '-DENABLE_TESTS=OFF', '-DENABLE_ROOM=OFF', '-DENABLE_WEB_SERVICE=OFF', '-DENABLE_OPENGL=ON', '-DENABLE_VULKAN=OFF',
+      '-DENABLE_TESTS=OFF', '-DENABLE_ROOM=OFF', '-DENABLE_WEB_SERVICE=OFF', '-DENABLE_OPENGL=ON', '-DENABLE_VULKAN=ON',
       '-DENABLE_SOFTWARE_RENDERER=ON', '-DENABLE_CUBEB=OFF', '-DENABLE_OPENAL=OFF', '-DENABLE_LTO=OFF',
       '-DCITRA_WARNINGS_AS_ERRORS=OFF', '-DCITRA_USE_PRECOMPILED_HEADERS=OFF')
     # A header that uses std::string without including it; newer MSVC headers no longer bring it in.

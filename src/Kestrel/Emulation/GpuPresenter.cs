@@ -12,6 +12,8 @@ public sealed class GpuPresenter
     {
         public IntPtr Texture, Mutex, Handle, GlHandle;
         public uint GlTexture, GlFramebuffer;
+        /// The texture as a Vulkan image, for a core that draws with Vulkan (Present(VulkanHost)).
+        public VulkanHost.Shared? Vulkan;
         public int Width, Height, Generation;
         /// The key that gives this side the texture next: 0 after the window has shown it, 1 when it was skipped.
         public ulong AcquireKey;
@@ -25,6 +27,8 @@ public sealed class GpuPresenter
     private readonly object _lock = new();
     private readonly byte[]? _luid;
     private IntPtr _device, _interop;
+    /// The Vulkan core's host, once frames come from Vulkan instead of OpenGL.
+    private VulkanHost? _vk;
     private List<Target> _targets = new();
     private readonly List<Target> _retired = new();
     private readonly HashSet<int> _releasedGenerations = new();
@@ -40,6 +44,9 @@ public sealed class GpuPresenter
 
     /// `luid`: the compositor's graphics card (ICompositionGpuInterop.DeviceLuid).
     public GpuPresenter(byte[]? luid) => _luid = luid;
+
+    /// The compositor's graphics card, or null when it didn't say.
+    public byte[]? Luid => _luid;
 
     // MARK: Emulation thread
 
@@ -108,6 +115,93 @@ public sealed class GpuPresenter
         }
     }
 
+    /// Present for a core that draws with Vulkan: the shared textures are imported into Vulkan (VulkanHost.Import) and the
+    /// core's image is copied into them on the graphics card. The keyed mutex is taken by the Vulkan submission itself
+    /// when the driver offers VK_KHR_win32_keyed_mutex, else here as for OpenGL, with the copy waited for before the
+    /// window gets it.
+    public bool Present(VulkanHost vk, int width, int height)
+    {
+        if (Failed != null) return false;
+        try
+        {
+            if (!_opened)
+            {
+                _opened = true;
+                _vk = vk;
+                if (vk.InteropProblem(_luid) is string problem) return Fail(problem);
+                _device = D3DShare.CreateDevice(_luid);
+                if (_device == IntPtr.Zero) return Fail("no Direct3D 11 device");
+            }
+            FreeReleased(null);
+            if (width != _width || height != _height || _targets.Count == 0)
+            {
+                lock (_lock)
+                {
+                    _retired.AddRange(_targets);
+                    _targets = new List<Target>();
+                }
+                _generation++;
+                _width = width;
+                _height = height;
+                var created = new List<Target>();
+                for (var i = 0; i < Count; i++)
+                {
+                    if (!D3DShare.CreateSharedTexture(_device, width, height, out var texture, out var mutex, out var handle))
+                    {
+                        foreach (var made in created) Destroy(null, made);
+                        return Fail("couldn't make a shared texture");
+                    }
+                    var target = new Target { Texture = texture, Mutex = mutex, Handle = handle, Width = width, Height = height, Generation = _generation };
+                    target.Vulkan = vk.Import(handle, width, height, out var why);
+                    if (target.Vulkan == null)
+                    {
+                        D3DShare.Release(mutex);
+                        D3DShare.Release(texture);
+                        foreach (var made in created) Destroy(null, made);
+                        return Fail("Vulkan couldn't use a shared texture (" + why + ")");
+                    }
+                    created.Add(target);
+                }
+                lock (_lock) _targets = created;
+            }
+
+            Target? free;
+            lock (_lock) free = _targets.Where(t => t.State == TargetState.Free).MinBy(t => t.Serial);
+            if (free == null) return true; // the window is behind: this frame is skipped
+            int drawn;
+            if (vk.UsesKeyedMutex)
+            {
+                // Acquired with the key the window left it under, released to the window's key, both on the GPU.
+                drawn = vk.BlitToShared(free.Vulkan!, width, height, free.AcquireKey, keyed: true);
+                if (drawn == 0) return true;
+            }
+            else
+            {
+                if (!D3DShare.Acquire(free.Mutex, free.AcquireKey, 100)) return true;
+                drawn = vk.BlitToShared(free.Vulkan!, width, height, 0, keyed: false);
+                D3DShare.ReleaseSync(free.Mutex, 1);
+                if (drawn == 0)
+                {
+                    lock (_lock) free.AcquireKey = 1;
+                    return true;
+                }
+            }
+            if (drawn < 0) return Fail("couldn't copy the Vulkan picture into a shared texture");
+            lock (_lock)
+            {
+                free.AcquireKey = 1;
+                free.State = TargetState.Ready;
+                free.Serial = ++_serial;
+            }
+            FrameReady?.Invoke();
+            return true;
+        }
+        catch (Exception error)
+        {
+            return Fail(error.Message);
+        }
+    }
+
     private bool Fail(string why)
     {
         Failed = why;
@@ -129,12 +223,13 @@ public sealed class GpuPresenter
 
     private void Destroy(GlContext? gl, Target target)
     {
-        try { gl?.UnregisterShared(_interop, target.GlHandle, target.GlTexture, target.GlFramebuffer); } catch { }
+        if (target.Vulkan != null) { try { _vk?.Unimport(target.Vulkan); } catch { } target.Vulkan = null; }
+        else { try { gl?.UnregisterShared(_interop, target.GlHandle, target.GlTexture, target.GlFramebuffer); } catch { } }
         D3DShare.Release(target.Mutex);
         D3DShare.Release(target.Texture);
     }
 
-    /// Frees everything; on the emulation thread with the GL context current, before it goes.
+    /// Frees everything; on the emulation thread with the GL context current (or the Vulkan device alive), before it goes.
     public void Dispose(GlContext? gl)
     {
         lock (_lock)

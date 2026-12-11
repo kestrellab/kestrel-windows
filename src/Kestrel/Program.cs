@@ -89,6 +89,15 @@ public static class Program
             // BootMii and folder import), and says whether cores\dolphin_libretro.dll boots NAND titles (the package check).
             return Kestrel.Emulation.WiiNand.SelfCheck(args[1]);
         }
+        if (args.Length > 1 && args[0] == "--vulkan-check")
+        {
+            // `KestrelLab.exe --vulkan-check <report.txt>`: whether this PC can run a Vulkan core (report only).
+            var lines = new List<string>();
+            var ok = Kestrel.Emulation.VulkanHost.SelfCheck(lines);
+            lines.Add(ok ? "PASS" : "FAIL");
+            File.WriteAllLines(args[1], lines);
+            return ok ? 0 : 1;
+        }
         if (args.Length > 1 && args[0] == "--play") PlayOnStart = Path.GetFullPath(args[1]);
         if (args.Length > 1 && args[0] == "--open") OpenOnStart = args[1];
         try { Models.Log.Write("Kestrel Lab " + Models.AppVersion.Full); } catch (Exception) { }
