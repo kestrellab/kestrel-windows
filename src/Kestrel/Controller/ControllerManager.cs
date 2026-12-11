@@ -319,7 +319,7 @@ public sealed class ControllerManager
     /// Turns player 1's sensors on only while a Wii game asks for controller gyro, and feeds them to WiiMotion.
     private unsafe void PollMotion()
     {
-        var pad = WiiMotion.WantsControllerGyro && _pads.Count > 0 ? _pads[0] : IntPtr.Zero;
+        var pad = Emulation.WiiMotion.WantsControllerGyro && _pads.Count > 0 ? _pads[0] : IntPtr.Zero;
         if (pad != _motionPad)
         {
             if (_motionPad != IntPtr.Zero && _motionReady && _pads.Contains(_motionPad))
