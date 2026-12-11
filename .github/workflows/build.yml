@@ -74,7 +74,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/cores/${{ matrix.core }}
-          key: core-${{ matrix.core }}-${{ hashFiles('cores/build-core-more.sh', format('cores/patches/{0}-*.patch', matrix.core)) }}
+          key: core-${{ matrix.core }}-${{ hashFiles('cores/build-core-more.sh', format('cores/patches/{0}-*.patch', matrix.core), format('cores/patches/{0}/*.patch', matrix.core == 'uxn' && 'zuxn' || 'none')) }}
 
       - name: Set up MSYS2 (MinGW-w64 GCC)
         if: steps.cache.outputs.cache-hit != 'true'

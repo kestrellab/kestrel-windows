@@ -114,6 +114,16 @@ case "$build" in
       export PATH="$root/build/zig-x86_64-windows-$zigver:$PATH"
     fi
     zig version
+    # Uxn's zuxn library comes from Zig's own fetch (into zig-pkg), so its patches apply there: cores/patches/zuxn.
+    (cd "$src" && zig build --fetch)
+    for patch in "$root"/cores/patches/zuxn/*.patch; do
+      [[ -f "$patch" ]] || continue
+      for pkg in "$src"/zig-pkg/zuxn-*/; do
+        rel="zig-pkg/$(basename "$pkg")"
+        git -C "$src" apply --reverse --check --directory="$rel" "$patch" 2>/dev/null \
+          || { echo "Applying zuxn/$(basename "$patch") in $rel"; git -C "$src" apply --directory="$rel" "$patch"; }
+      done
+    done
     (cd "$src" && zig build --release=fast -Dtarget=x86_64-windows-gnu --prefix "$root/build/zig-$core")
     # build.zig names the library uxn_libretro.so whatever the target; on Windows it is a DLL all the same.
     dll=$(find "$root/build/zig-$core" \( -name '*.dll' -o -name '*.so' \) | head -1)

@@ -1,0 +1,13 @@
+diff --git a/src/lib/varvara/devices/console.zig b/src/lib/varvara/devices/console.zig
+index 07d50f0..13e9791 100644
+--- a/src/lib/varvara/devices/console.zig
++++ b/src/lib/varvara/devices/console.zig
+@@ -2,7 +2,7 @@ const Cpu = @import("uxn-core").Cpu;
+ 
+ const std = @import("std");
+ const process = std.process;
+-const c = if (@import("builtin").link_libc) std.c else struct {
++const c = if (@import("builtin").link_libc and @import("builtin").os.tag != .windows) std.c else struct {
+     const W = struct {
+         pub const NOHANG = 0;
+ 
