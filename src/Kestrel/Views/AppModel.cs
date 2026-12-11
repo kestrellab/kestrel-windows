@@ -237,7 +237,7 @@ public sealed class AppModel
         var known = new FilePickerFileType("Games, BIOS, saves and manuals")
         {
             Patterns = RomIdentifier.KnownExtensions.Concat(Manuals.Extensions)
-                .Concat(new[] { "bin", "rom", "bios", "txt", "dat", "pup", "keys", "srm", "sav", "eep", "sra", "fla", "mcr", "mcd", "dsv", "state", "state1", "state2", "state3", "auto" })
+                .Concat(new[] { "png", "bin", "rom", "bios", "txt", "dat", "pup", "keys", "srm", "sav", "eep", "sra", "fla", "mcr", "mcd", "dsv", "state", "state1", "state2", "state3", "auto" })
                 .Distinct().Select(ext => "*." + ext).ToList(),
         };
         var files = await Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions

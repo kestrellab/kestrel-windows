@@ -202,7 +202,15 @@ public static class CoverArt
         GameSystem.pcEngine => "NEC_-_PC_Engine_-_TurboGrafx_16",
         GameSystem.atari2600 => "Atari_-_2600",
         GameSystem.lynx => "Atari_-_Lynx",
-        GameSystem.wonderSwan => "Bandai_-_WonderSwan",
+        GameSystem.wonderSwan => "Bandai_-_WonderSwan_Color",
+        GameSystem.jaguar => "Atari_-_Jaguar",
+        GameSystem.virtualBoy => "Nintendo_-_Virtual_Boy",
+        GameSystem.ngp => "SNK_-_Neo_Geo_Pocket_Color",
+        GameSystem.sg1000 => "Sega_-_SG-1000",
+        // Named after MAME's titles ("Street Fighter II_ The World Warrior (World 910522)"), as are the Neo Geo's.
+        GameSystem.arcade => "MAME",
+        GameSystem.neoGeo => "SNK_-_Neo_Geo",
+        GameSystem.neoGeoCD => "SNK_-_Neo_Geo_CD",
         // The later batches' collections (MoreSystems.CoverRepository). No Switch collection in the database (as on iOS).
         _ => MoreSystems.CoverRepository(system),
     };

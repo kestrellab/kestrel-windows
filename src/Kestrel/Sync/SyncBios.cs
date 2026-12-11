@@ -13,6 +13,18 @@ public static class SyncBios
     public const string Ps3Prefix = "PS3/dev_flash/";
     private static readonly string[] SwitchKeys = { "Switch/system/prod.keys", "Switch/system/title.keys" };
     private static readonly string[] Nested = { "Azahar/sysdata/aes_keys.txt", "Azahar/sysdata/seeddb.bin", "vita/vita_keys.txt" };
+    /// The folders the later consoles' cores open their ROMs from (Settings › System files installs them there), and
+    /// where NAOMI disc images go ("NAOMI/disks/", beside the System folder). A file directly inside one is the player's.
+    private static readonly string[] NestedFolders =
+    {
+        "bluemsx/Machines/Shared Roms/", "vice/C64/", "vice/VIC20/", "vice/C128/", "vice/PLUS4/", "vice/PET/", "vice/DRIVES/",
+        "atari800/", "hatari/", "minivmac/", "xmil/", "np2kai/", "applewin/", "geartowns/", "b2/", "x16/", "m2000/", "bk/",
+        "ep128emu/roms/", "dc/", NaomiDisks,
+    };
+    private const string NaomiDisks = "NAOMI/disks/";
+
+    private static string? InNestedFolder(string path) => NestedFolders.FirstOrDefault(folder =>
+        path.StartsWith(folder, StringComparison.Ordinal) && path.Length > folder.Length && !path[folder.Length..].Contains('/'));
 
     private static string SystemRoot => Models.AppPaths.SystemFiles;
     private static string RyujinxRoot => Path.Combine(Models.AppPaths.Root, "Emulators", "Ryujinx");
@@ -40,7 +52,8 @@ public static class SyncBios
         var native = path.Replace('/', Path.DirectorySeparatorChar);
         if (SwitchKeys.Contains(path) || IsSwitchFirmware(path)) return Path.Combine(RyujinxRoot, native[SwitchPrefix.Length..]);
         if (IsPs3Firmware(path)) return Path.Combine(Rpcs3Root, native["PS3/".Length..]);
-        if (!path.Contains('/') || Nested.Contains(path)
+        if (InNestedFolder(path) == NaomiDisks) return Path.Combine(Models.AppPaths.Root, native);
+        if (!path.Contains('/') || Nested.Contains(path) || InNestedFolder(path) != null
             || (path.StartsWith("pcsx2/bios/", StringComparison.Ordinal) && !path["pcsx2/bios/".Length..].Contains('/')))
             return Path.Combine(SystemRoot, native);
         return null;
@@ -58,6 +71,14 @@ public static class SyncBios
         if (Directory.Exists(ps2))
             foreach (var file in Directory.EnumerateFiles(ps2, "*.bin")) Add("pcsx2/bios/" + Path.GetFileName(file), file);
         foreach (var path in Nested) Add(path, Path.Combine(SystemRoot, path.Replace('/', Path.DirectorySeparatorChar)));
+        // The later consoles' ROMs in their cores' folders, and the NAOMI disc images.
+        foreach (var file in Models.SystemFile.NestedInstalled())
+        {
+            var inSystem = Path.GetRelativePath(SystemRoot, file);
+            var relative = inSystem.StartsWith("..", StringComparison.Ordinal) ? Path.GetRelativePath(Models.AppPaths.Root, file) : inSystem;
+            var path = relative.Replace(Path.DirectorySeparatorChar, '/');
+            if (InNestedFolder(path) != null) Add(path, file);
+        }
         foreach (var path in SwitchKeys) Add(path, Path.Combine(RyujinxRoot, path[SwitchPrefix.Length..].Replace('/', Path.DirectorySeparatorChar)));
         var registered = Path.Combine(RyujinxRoot, "bis", "system", "Contents", "registered");
         if (Directory.Exists(registered))

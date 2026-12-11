@@ -548,6 +548,13 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     };
 
     /// The full paths of this kind's files that are in place.
+    /// Every installed file kept in a subfolder of the System folder (Dreamcast and the later kinds), and the NAOMI
+    /// disc images, as full paths: what Cloud Sync carries beyond the files at the top of the System folder.
+    public static IEnumerable<string> NestedInstalled() =>
+        All.Where(file => file.Id == "dcBIOS").SelectMany(file => file.Installed.Select(name => Path.Combine(DreamcastFolder, name)))
+            .Concat(Later.SelectMany(file => file.LaterInstalled()))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
     private IEnumerable<string> LaterInstalled()
     {
         if (Id == "naomiBIOS")

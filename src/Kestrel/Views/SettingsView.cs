@@ -478,7 +478,7 @@ public sealed class SettingsView : IPage
     /// The iPhone's System files page: what each console can use, whether it's added, and Add / Replace / Remove.
     private void BuildSystemFiles(StackPanel form)
     {
-        form.Children.Add(KTheme.Body("Kestrel Lab never includes or downloads these files. Dump them from consoles you own, then add them here. PlayStation 3, Switch, Saturn and PC Engine CD games need theirs; everything else runs without.", 13, opacity: 0.65)
+        form.Children.Add(KTheme.Body("Kestrel Lab never includes or downloads these files. Dump them from consoles you own, then add them here. PlayStation 3, Switch, Saturn, PC Engine CD, NAOMI and most computers' games need theirs; consoles marked Optional or Recommended run without.", 13, opacity: 0.65)
             .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(4, 0, 4, 4); }));
         string? previous = null;
         foreach (var file in SystemFile.All)
@@ -487,7 +487,7 @@ public sealed class SettingsView : IPage
             var heading = file.Id == "pceCD" ? "PC Engine CD" : file.System.Name();
             var rows = new List<Control>
             {
-                Row(file.Title, Chevron(installed.Count > 0 ? "Added · " + string.Join(", ", installed) : file.Required ? "Needed" : file.Id is "ps2BIOS" or "switchFirmware" ? "Recommended" : "Optional"), () => _ = AddSystemFile(file), Icons.Key),
+                Row(file.Title, Chevron(installed.Count > 0 ? "Added · " + string.Join(", ", installed) : file.Required ? "Needed" : file.Recommended ? "Recommended" : "Optional"), () => _ = AddSystemFile(file), Icons.Key),
                 Row(installed.Count > 0 ? "Replace…" : "Add…", null, () => _ = AddSystemFile(file), Icons.Plus),
             };
             // Switch firmware is often a folder of .nca files rather than a ZIP.
@@ -512,7 +512,7 @@ public sealed class SettingsView : IPage
             : (await _app.Window.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
             {
                 Title = title,
-                AllowMultiple = file.Id is "dsBIOS" or "dcBIOS" or "ps2BIOS" or "n3dsSeeds",
+                AllowMultiple = file.AllowsMultiple,
             })).Select(p => p.TryGetLocalPath());
         var paths = picked.OfType<string>().ToList();
         if (paths.Count == 0) return;
