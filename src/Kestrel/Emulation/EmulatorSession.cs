@@ -477,6 +477,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
                 core.Start(content);
                 SaveStateStore.Playing(game.Id, coreName, game.System, core.Version);
                 session.RefreshFastSpeed();
+                DiscordPresence.Playing(game);
                 // Ports that take another device than the joypad, and the keyboards on ports of their own (Fuse, 81),
                 // plugged in after the load.
                 foreach (var (port, device) in Computers.PortDevices(coreName).Concat(Engines.PortDevices(coreName))) core.SetPortDevice(port, device);
@@ -708,6 +709,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
     /// Shuts down on this thread, where the core has always run: after the loop ends, and after a fault too.
     private void Finish()
     {
+        DiscordPresence.Stopped();
         WiiMotion.Configure(null, null);
         LibretroCore.Rumble = null;
         _pad.StopRumble();

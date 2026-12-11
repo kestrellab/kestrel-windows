@@ -196,6 +196,7 @@ public sealed class SwitchGame : IHostedGame
     {
         if (Volatile.Read(ref _closing) > 0)
             throw new InvalidOperationException("Ryujinx is still closing the last Switch game. Try again in a moment; if it keeps saying this, restart Kestrel Lab.");
+        DiscordPresence.Playing(Game);
         await Task.Run(() =>
         {
             TimerResolution.Acquire();
@@ -320,6 +321,7 @@ public sealed class SwitchGame : IHostedGame
     {
         var game = Interlocked.Exchange(ref _game, null);
         if (game == null) return;
+        DiscordPresence.Stopped();
         _pad.StopRumble();
         Interlocked.Increment(ref _closing);
         try { ((IDisposable)game).Dispose(); }

@@ -207,6 +207,8 @@ public sealed class AppSettings
     public bool WiiStickSwing { get; set; }
     /// How fast fast-forward runs (2 to 8 times), for games without their own (GamePreferences.FastForwardSpeed).
     public int FastForwardSpeed { get; set; } = 4;
+    /// Discord shows the game being played (Emulation.DiscordPresence); off until the player turns it on.
+    public bool DiscordPresence { get; set; }
 
     public static string AutoSaveLabel(int seconds) => seconds switch
     {

@@ -75,6 +75,7 @@ public sealed class HostedWindowGame : IHostedGame
         _height = height;
         var process = _emulator.Start(Game);
         _process = process;
+        DiscordPresence.Playing(Game);
         // Ends with Kestrel Lab, however Kestrel Lab ends.
         _job = Native.CreateJobObjectW(IntPtr.Zero, null);
         if (_job != IntPtr.Zero)
@@ -312,6 +313,7 @@ public sealed class HostedWindowGame : IHostedGame
     {
         if (_closing) return;
         _closing = true;
+        DiscordPresence.Stopped();
         var process = _process;
         if (process != null)
         {
