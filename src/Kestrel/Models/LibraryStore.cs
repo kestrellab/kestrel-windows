@@ -168,6 +168,9 @@ public sealed class AppSettings
     public double MusicLevel { get; set; }
     /// Settings › Playing › Sound delay in milliseconds (the iPhone's sound.latency); 60 is Automatic.
     public int SoundLatencyMs { get; set; } = 60;
+    /// Settings › Playing › Follow the display: games keep time with the monitor's refresh instead of the sound card
+    /// when their frame rate fits it (smoother scrolling; EmulatorSession, DisplayClock). Off by default.
+    public bool FollowDisplay { get; set; }
     /// Settings › Playing › Performance profile (the iPhone's performanceProfile): "quality", "balanced" or "performance".
     public string PerformanceProfile { get; set; } = "balanced";
     /// Settings › Playing › Run-ahead (the iPhone's runAhead.frames): 0 off, 1 or 2 frames, for the consoles that can.
