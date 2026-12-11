@@ -528,6 +528,9 @@ public static class RomIdentifier
                 if (HasMegaDriveHeader(path)) return GameSystem.genesis;
                 if (Text(path, 1, 9) == "ATARI7800") return GameSystem.atari7800;
                 if (Head(path, 0, 2) is [0xAA, 0x55] or [0x55, 0xAA] && size <= 32 * 1024) return GameSystem.colecoVision;
+                // No header: the folder it is in may name its console (Kestrel Lab's own Games\atari7800, or a player's
+                // "Atari 7800" or "Atari 2600" folder) before any guess.
+                if (BinFolderSystem(path) is GameSystem named) return named;
                 // Headerless Atari 2600 and 7800 dumps, by size and the 6502's vectors at the end: a guess, so only for
                 // files the player chose.
                 if (!strict && AtariCartridge(path, size) is GameSystem atari) return atari;
@@ -786,6 +789,26 @@ public static class RomIdentifier
     }
 
     /// "SEGA" in the Mega Drive header's system name field at 0x100 (" SEGA" on a few).
+    /// The cartridge consoles whose games are often plain .bin files, and that a folder's name can pick.
+    private static readonly GameSystem[] BinCartridgeSystems =
+    {
+        GameSystem.genesis, GameSystem.atari2600, GameSystem.atari5200, GameSystem.atari7800, GameSystem.colecoVision,
+        GameSystem.masterSystem, GameSystem.sg1000, GameSystem.intellivision,
+    };
+
+    /// The console the .bin's folder is named after: the GameSystem's own name (Kestrel Lab's Games folders) or its
+    /// display name ("Atari 7800"), ignoring case, spaces and dashes.
+    private static GameSystem? BinFolderSystem(string path)
+    {
+        static string Plain(string text) => new(text.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+        var folder = System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(path) ?? "");
+        if (folder.Length == 0) return null;
+        var name = Plain(folder);
+        foreach (var system in BinCartridgeSystems)
+            if (name == Plain(system.ToString()) || name == Plain(system.Name())) return system;
+        return null;
+    }
+
     private static bool HasMegaDriveHeader(string path) => Text(path, 0x100, 4) == "SEGA" || Text(path, 0x101, 4) == "SEGA";
 
     /// Headerless Atari 7800 and 2600 dumps (RomIdentifier.atariCartridge). The 7800's carts end at $FFFF with the BIOS's

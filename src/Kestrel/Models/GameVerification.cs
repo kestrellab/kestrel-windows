@@ -295,6 +295,32 @@ public static class GameVerification
         _ => $"Couldn't check this game: {r.Detail ?? "try again later"}",
     };
 
+    /// The consoles a header-less cartridge file could be from (a .bin or .rom says nothing by itself).
+    private static readonly GameSystem[] LookAlikes =
+    {
+        GameSystem.genesis, GameSystem.atari2600, GameSystem.atari7800, GameSystem.atari5200, GameSystem.colecoVision,
+        GameSystem.masterSystem, GameSystem.sg1000, GameSystem.intellivision,
+    };
+
+    /// For a game filed under the wrong console (a header-less .bin taken for a Mega Drive game): when it isn't in its
+    /// own console's list but is in another's, that console and the list's name for it. Null otherwise (also for
+    /// discs and the formats a header names). Reads the file once per console tried, in the background.
+    public static async Task<(GameSystem System, string Name)?> SuggestSystemAsync(Game game, CancellationToken cancel = default)
+    {
+        var ext = Path.GetExtension(game.Path).TrimStart('.').ToLowerInvariant();
+        if (ext is not ("bin" or "rom") || !LookAlikes.Contains(game.System) || !File.Exists(game.Path)) return null;
+        if (new FileInfo(game.Path).Length > 8L << 20) return null;
+        var own = For(game) ?? await VerifyAsync(game, cancel);
+        if (own.Status != VerifyStatus.notInDatabase) return null;
+        foreach (var other in LookAlikes)
+        {
+            if (other == game.System) continue;
+            var result = await CheckAsync(game.Path, other, cancel);
+            if (result.Status == VerifyStatus.verified && result.DatabaseName != null) return (other, result.DatabaseName);
+        }
+        return null;
+    }
+
     private static VerifyResult Result(VerifyStatus status, string? name, string source, string? detail = null) => new(status, name, source, DateTime.UtcNow, detail);
 
     private static string SourceName(string folder) => folder == Redump ? RedumpName : NoIntroName;
@@ -895,6 +921,9 @@ public static class GameVerification
             if (result.Detail != null) lines.Add($"detail: {result.Detail}");
             foreach (var dat in Dats.Values) lines.Add($"list: {dat.Source} {dat.Name}, version {dat.Version}, {dat.Games.Count} entries");
             lines.Add($"describe: {Describe(result)}");
+            if (result.Status == VerifyStatus.notInDatabase
+                && SuggestSystemAsync(new Game { Title = Path.GetFileNameWithoutExtension(path), System = system, Path = Path.GetFullPath(path) }).GetAwaiter().GetResult() is { } other)
+                lines.Add($"suggested: {other.System.Name()} ({other.Name})");
             lines.Add($"time: {clock.ElapsedMilliseconds} ms");
             File.WriteAllLines(report, lines);
             return result.Status == VerifyStatus.unavailable ? 1 : 0;
