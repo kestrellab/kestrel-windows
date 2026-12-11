@@ -13,7 +13,7 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc, settings, cheats, playerOne, achievements }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc, settings, cheats, playerOne, achievements, online }
     /// The cheats panel (iOS GameCheatsView): three actions, then the game's cheats.
     private List<GameCheat>? _cheats;
     private int _cheatIndex;
@@ -347,7 +347,8 @@ public sealed class PlayerWindow : Window
     private async void AutoSaveTick()
     {
         var interval = _app.Settings.AutoSaveSeconds;
-        if (interval <= 0 || _paused || _session.Fault != null || _autoSaving) return;
+        // A joiner's game is the host's: it isn't kept as this PC's auto-save.
+        if (interval <= 0 || _paused || _session.Fault != null || _autoSaving || _session.PlayedAsGuest) return;
         if (++_playedSeconds < interval) return;
         _playedSeconds = 0;
         _autoSaving = true;
@@ -729,7 +730,16 @@ public sealed class PlayerWindow : Window
                 b.Background = KTheme.Tint(0.045);
                 b.Tag = "plain";
             }) : null;
-            actions = UI.VStack(6, resume, heading, top, saves, time, discRow, settingsRow, achievementsRow, playerRow, hint);
+            // Kestrel netplay: host this game for friends with a code, or leave.
+            var net = _session.Netplay;
+            Control? onlineRow = net != null || (_session.SupportsNetplay && Netplay.LobbyClient.Available && !_session.PlayedAsGuest)
+                ? ActionRow(PauseItem.online, net == null ? "Play online · friends join with a code"
+                    : net.IsHost ? $"Online · room {net.Code} · {net.Players} playing · stop" : "Online · leave the game", Icons.Wifi).With(b =>
+                {
+                    b.Background = KTheme.Tint(0.045);
+                    b.Tag = "plain";
+                }) : null;
+            actions = UI.VStack(6, resume, heading, top, saves, time, discRow, settingsRow, achievementsRow, onlineRow, playerRow, hint);
         }
 
         var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
@@ -1440,7 +1450,8 @@ public sealed class PlayerWindow : Window
             PauseItem.disc => (4, 0),
             PauseItem.settings => (5, 0),
             PauseItem.achievements => (6, 0),
-            PauseItem.playerOne => (7, 0),
+            PauseItem.online => (7, 0),
+            PauseItem.playerOne => (8, 0),
             _ => (5, 1),
         };
         var places = _actionViews.Keys.ToList();
@@ -1505,6 +1516,9 @@ public sealed class PlayerWindow : Window
                 break;
             case PauseItem.settings:
                 OpenSettings();
+                break;
+            case PauseItem.online:
+                await ToggleOnlineAsync();
                 break;
             case PauseItem.playerOne:
                 _app.Pad.PassPlayerOne();
@@ -1572,10 +1586,50 @@ public sealed class PlayerWindow : Window
         Close();
     }
 
+    /// Hosts this game in a new room (the code is copied for the player to send), or leaves netplay.
+    private async Task ToggleOnlineAsync()
+    {
+        if (_session.Netplay is { } current)
+        {
+            _session.Netplay = null;
+            current.Dispose();
+            ShowToast(current.IsHost ? "Stopped playing online" : "Left the online game");
+            BuildPauseCard();
+            return;
+        }
+        if (Achievements.IsHardcore) { ShowToast("Online play isn't available in RetroAchievements hardcore"); return; }
+        ShowToast("Opening a room…");
+        var game = _session.Game;
+        try
+        {
+            var info = new Netplay.NetplayGame(game.Title, game.System.ToString(), game.Sha256, game.ContentKey, game.SizeBytes, _session.CoreName,
+                _session.Core.GameOptions ?? new Dictionary<string, string>());
+            var net = await Netplay.NetplaySession.HostAsync(info, _app.Settings.NetplayName);
+            AttachNetplay(net);
+            _session.Netplay = net;
+            try { if (Clipboard is { } clipboard) await clipboard.SetTextAsync(net.Code); } catch (Exception) { }
+            ShowToast($"Room {net.Code} (copied). Friends choose Join a friend's game and enter it.", 6);
+        }
+        catch (Exception error) { ShowToast("Couldn't open a room: " + error.Message, 4); }
+        BuildPauseCard();
+    }
+
+    /// Netplay's news as toasts; when it ends, the game goes on alone.
+    public void AttachNetplay(Netplay.NetplaySession net)
+    {
+        net.Notice += text => Dispatcher.UIThread.Post(() => { if (!_closing) ShowToast(text, 3); });
+        net.Ended += why => Dispatcher.UIThread.Post(() =>
+        {
+            if (_session.Netplay == net) _session.Netplay = null;
+            if (!_closing) { ShowToast(why + ". Playing on alone.", 4); if (_paused) BuildPauseCard(); }
+        });
+    }
+
     private void Shutdown()
     {
         if (_closing) return;
         _closing = true;
+        if (_session.Netplay is { } online) { _session.Netplay = null; online.Dispose(); }
         StopWatchingAchievements();
         _app.Pad.GameHasInput = false;
         _app.Pad.ActiveSystem = null;

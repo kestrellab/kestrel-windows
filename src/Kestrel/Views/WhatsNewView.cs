@@ -43,6 +43,8 @@ public sealed class WhatsNewView : IPage
             "Make your own lists of games (right-click a game › Collections) and pick them beside the consoles, plus Favorites, genre and release year, filled in from the libretro database or by you on the game page."),
         (Icons.Controller, "Phones as controllers",
             "Settings › Controls › Phones as controllers: scan the code and your phone becomes a controller in its browser, up to four phones, with rumble where the phone can."),
+        (Icons.Wifi, "Play online",
+            "Pause a game and choose Play online for a room code; a friend joins it from Settings › Playing › Online. No port forwarding. PSP ad hoc is there too."),
         (Icons.Key, "Your Wii's system storage",
             "Settings › System files › Wii imports a BootMii backup of your own Wii (Miis, saves, channels), and opens its Mii Channel."),
         (Icons.Tray, "PS3 packages",

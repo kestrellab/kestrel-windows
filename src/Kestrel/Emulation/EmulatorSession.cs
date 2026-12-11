@@ -196,7 +196,7 @@ public static class CoreCatalog
 }
 
 /// One game running: the core on its own thread, paced by the sound card, with battery saves and save states.
-public sealed class EmulatorSession : IDisposable
+public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
 {
     private const int OutputRate = 48000;
     /// How much sound waits in the queue before the next frame runs: the latency, and what keeps the pace.
@@ -233,6 +233,36 @@ public sealed class EmulatorSession : IDisposable
         or GameSystem.masterSystem or GameSystem.gameGear or GameSystem.pcEngine or GameSystem.atari2600 or GameSystem.lynx
         or GameSystem.ngp or GameSystem.wonderSwan or GameSystem.virtualBoy or GameSystem.atari7800 or GameSystem.atari5200
         or GameSystem.pokemonMini or GameSystem.msx;
+
+    /// This game can be played online with Kestrel netplay: the same consoles and cores as run-ahead (their save states
+    /// are quick and complete, and they run the same way on every PC).
+    public bool SupportsNetplay => RunAheadConsole(Game.System) && RunAheadCores.Contains(_coreName) && !Core.UsesGpu;
+    public string CoreName => _coreName;
+
+    /// Kestrel netplay, while this game is hosted or joined: its buttons come from there, one frame at a time.
+    public Netplay.NetplaySession? Netplay
+    {
+        get => _netplay;
+        // A joiner plays the host's game, saves and all: nothing of it is written over this PC's own saves.
+        set { _netplay = value; if (value is { IsHost: false }) _playedAsGuest = true; }
+    }
+    private Netplay.NetplaySession? _netplay;
+    private bool _playedAsGuest;
+    public bool PlayedAsGuest => _playedAsGuest;
+
+    byte[]? Netplay.INetplayGame.Serialize() => Core.Serialize();
+    bool Netplay.INetplayGame.Unserialize(byte[] state)
+    {
+        _historyWork.Wait();
+        _history.Clear();
+        return Core.Unserialize(state);
+    }
+    (int buttons, short lx, short ly, short rx, short ry) Netplay.INetplayGame.LocalInput() =>
+        (ButtonsFor(0), _pad.Axis(0, 0, 0), _pad.Axis(0, 0, 1), _pad.Axis(0, 1, 0), _pad.Axis(0, 1, 1));
+    double Netplay.INetplayGame.Fps => Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
+
+    private int GameButtons(int port) => Netplay is { Active: true } net ? net.Buttons(port) : ButtonsFor(port);
+    private short GameAxis(int port, int index, int axis) => Netplay is { Active: true } net ? net.Axis(port, index, axis) : _pad.Axis(port, index, axis);
 
     /// This game can run ahead: its console and core, drawn in software.
     public bool SupportsRunAhead => RunAheadConsole(Game.System) && RunAheadCores.Contains(_coreName) && !Core.UsesGpu;
@@ -371,7 +401,7 @@ public sealed class EmulatorSession : IDisposable
     }
 
     /// Loads the core and the game on the session's own thread. Throws with a message for the player.
-    public static Task<EmulatorSession> StartAsync(Game game, ControllerManager pad, int[] padTable)
+    public static Task<EmulatorSession> StartAsync(Game game, ControllerManager pad, int[] padTable, IReadOnlyDictionary<string, string>? optionsOverride = null)
     {
         var dll = CoreCatalog.CorePath(game) ?? throw new InvalidOperationException(CoreCatalog.Unplayable(game.System));
         if (MissingSystemFile(game) is string missing) throw new InvalidOperationException(missing);
@@ -402,15 +432,17 @@ public sealed class EmulatorSession : IDisposable
                 // Options that follow the game file (a computer's model, PUAE's Kickstart) under the game's own.
                 var options = Computers.FileOptions(game.System, coreName, content);
                 foreach (var (key, value) in GamePreferences.For(game.Id).CoreOptions(game)) options[key] = value;
+                // Joining a netplay game: the host's core options, so both PCs run it the same way.
+                if (optionsOverride != null) foreach (var (key, value) in optionsOverride) options[key] = value;
                 // A computer that writes to its disks plays the game's own copy of them; an engine may open its game
                 // through a layout of its own (Computers.LaunchFile, Engines.LaunchFile).
                 content = Computers.Cores.Contains(coreName) ? Computers.LaunchFile(coreName, content, saves) : Engines.LaunchFile(coreName, content);
                 var core = LibretroCore.Load(dll, systemFolder != null ? AppPaths.Ensure(systemFolder) : AppPaths.SystemFiles, saves);
                 core.GameOptions = options;
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable, _coreName = coreName };
-                core.Buttons = session.ButtonsFor;
+                core.Buttons = session.GameButtons;
                 LibretroCore.Rumble = pad.SetRumble;
-                core.Axis = pad.Axis;
+                core.Axis = session.GameAxis;
                 core.UsesComputerInput = game.System.HasKeyboard() || game.System.UsesMouse();
                 LibretroCore.Computer.ReleaseAll();
                 core.Start(content);
@@ -493,7 +525,15 @@ public sealed class EmulatorSession : IDisposable
                 }
                 continue;
             }
-            if ((RewindHeld || PadRewindHeld) && CanRewind)
+            // Netplay: every player's buttons for this frame must be here first.
+            var net = Netplay is { Active: true } online ? online : null;
+            if (net != null && !net.BeforeFrame(this))
+            {
+                Thread.Sleep(1);
+                frameStart = _clock.Elapsed.TotalSeconds;
+                continue;
+            }
+            if ((RewindHeld || PadRewindHeld) && CanRewind && net == null)
             {
                 StepBack();
                 frameStart = _clock.Elapsed.TotalSeconds;
@@ -503,7 +543,7 @@ public sealed class EmulatorSession : IDisposable
 
             // Fast-forward runs several frames per pass and keeps only the last one's sound, so the sound card still
             // sets the pace and the speed is the number of frames.
-            var steps = EffectiveSpeed;
+            var steps = net != null ? 1 : EffectiveSpeed;
             Core.FastForwarding = steps > 1;
             var count = 0;
             if (Core.PendingAudio > input.Length) input = new short[Core.PendingAudio];
@@ -512,7 +552,8 @@ public sealed class EmulatorSession : IDisposable
                 for (var step = 0; step < steps && !_stopping; step++)
                 {
                     var runStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-                    RunFrame(alone: steps == 1);
+                    RunFrame(alone: steps == 1 && net == null);
+                    net?.AfterFrame();
                     if (_achievements) Achievements.Frame();
                     _speedRunTicks += System.Diagnostics.Stopwatch.GetTimestamp() - runStarted;
                     _speedFrames++;
@@ -799,6 +840,7 @@ public sealed class EmulatorSession : IDisposable
 
     private void SaveBattery()
     {
+        if (_playedAsGuest) return;
         var ram = Core.SaveRam;
         if (ram.IsEmpty) return;
         if (_lastBattery != null && ram.SequenceEqual(_lastBattery)) return;
@@ -874,7 +916,7 @@ public sealed class EmulatorSession : IDisposable
     /// Refused in RetroAchievements hardcore (the player sees why: HardcoreNote).
     public Task<bool> LoadStateAsync(byte[] state) => Invoke(() =>
     {
-        if (Achievements.BlocksAssists) return false;
+        if (Achievements.BlocksAssists || Netplay is { Active: true }) return false;
         _historyWork.Wait();
         _history.Clear();
         var loaded = Core.Unserialize(state);

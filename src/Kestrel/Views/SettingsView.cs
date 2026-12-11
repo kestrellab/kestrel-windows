@@ -306,7 +306,21 @@ public sealed class SettingsView : IPage
                 settings.Save();
                 Build();
             };
-            var onlineRows = new List<Control> { Row("PSP ad hoc", adhoc, () => adhoc.SelectedIndex = (adhoc.SelectedIndex + 1) % modes.Length, Icons.Wifi) };
+            var onlineRows = new List<Control>();
+            if (Netplay.LobbyClient.Available)
+            {
+                onlineRows.Add(Row("Join a friend's game…", Chevron(""), () => _ = JoinOnlineAsync(), Icons.Wifi));
+                var name = new TextBox { Text = settings.NetplayName, MinWidth = 190, MaxLength = 40, Watermark = "Your name" };
+                name.LostFocus += (_, _) =>
+                {
+                    var text = name.Text?.Trim() ?? "";
+                    if (text.Length == 0 || text == settings.NetplayName) return;
+                    settings.NetplayName = text;
+                    settings.Save();
+                };
+                onlineRows.Add(Row("Your name online", name, () => name.Focus()));
+            }
+            onlineRows.Add(Row("PSP ad hoc", adhoc, () => adhoc.SelectedIndex = (adhoc.SelectedIndex + 1) % modes.Length, Icons.Wifi));
             if (settings.PspAdHoc == "public")
             {
                 var server = new ComboBox { ItemsSource = Emulation.PspAdHoc.PublicServers, MinWidth = 190,
@@ -327,7 +341,8 @@ public sealed class SettingsView : IPage
                 onlineRows.Add(Row("Friend's address", address, () => address.Focus()));
             }
             form.Children.Add(Section("Online",
-                "PSP ad hoc lets PSP games that play together nearby (Monster Hunter, Mario Kart-style racers, Pokémon-style trades) play over the internet. Community server: everyone on that server can find each other in the game's own multiplayer menu. Host: your friend chooses Join and enters your address (your router may need port forwarding; Kestrel Lab asks it with UPnP). Takes effect when a PSP game starts. Kestrel netplay for other consoles is on its way.",
+                (Netplay.LobbyClient.Available ? "Kestrel netplay: in a game, pause and choose Play online to get a code; a friend with their own copy of the game chooses Join a friend's game and enters it. Up to 4 players, for NES, SNES, Mega Drive, Game Boy, GBA, PlayStation, DS and the other consoles run-ahead works on. Players connect directly, or through Kestrel Lab's relay when a router won't allow that; no port forwarding. A joiner's own saves are never touched. " : "")
+                + "PSP ad hoc lets PSP games that play together nearby (Monster Hunter, Mario Kart-style racers, Pokémon-style trades) play over the internet. Community server: everyone on that server can find each other in the game's own multiplayer menu. Host: your friend chooses Join and enters your address (your router may need port forwarding; Kestrel Lab asks it with UPnP). Takes effect when a PSP game starts.",
                 onlineRows.ToArray()));
         }
 
@@ -732,6 +747,13 @@ public sealed class SettingsView : IPage
                 (n.system == GameSystem.gamecube ? "GameCube and Wii" : n.system.Name()) + ": " + n.note, 13, opacity: 0.75)
             .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(16, 10); })).ToArray()));
         form.Children.Add(Section(null, null, Row("Open the System folder", Chevron(""), () => OpenFolder(AppPaths.SystemFiles), Icons.Folder)));
+    }
+
+    private async System.Threading.Tasks.Task JoinOnlineAsync()
+    {
+        var code = await TextPrompt.AskAsync(_app.Window, "Join a friend's game", "Your friend's room code", "");
+        if (string.IsNullOrWhiteSpace(code)) return;
+        await _app.JoinOnlineAsync(code);
     }
 
     // MARK: Wii system storage (the iPhone's WiiSystemSection)

@@ -683,6 +683,41 @@ public sealed class AppModel
         await PlayAsync(game);
     }
 
+    private (Netplay.NetplaySession session, Netplay.NetplayGame game)? _joining;
+
+    /// Joins a friend's netplay room: the host says what game it is, and this PC opens its own copy of it.
+    public async Task JoinOnlineAsync(string code)
+    {
+        if (!Netplay.LobbyClient.Available) { Window.ShowToast("Online play isn't set up in this copy of Kestrel Lab"); return; }
+        if (_playing != null) { Window.ShowToast("Close the game you're playing first"); return; }
+        Window.ShowToast("Joining…");
+        (Netplay.NetplaySession session, Netplay.NetplayGame game) joined;
+        try { joined = await Netplay.NetplaySession.JoinAsync(code, Settings.NetplayName); }
+        catch (Exception error) { Window.ShowToast("Couldn't join: " + error.Message); return; }
+        var wanted = joined.game;
+        var game = Library.Games.Where(g => g.System.ToString() == wanted.System).FirstOrDefault(g =>
+            (g.Sha256 != null && g.Sha256 == wanted.Sha256)
+            || (g.ContentKey != null && g.ContentKey == wanted.ContentKey)
+            || (string.Equals(g.Title, wanted.Title, StringComparison.OrdinalIgnoreCase) && g.SizeBytes == wanted.SizeBytes));
+        if (game == null)
+        {
+            await joined.session.DeclineAsync("they don't have the game");
+            Window.ShowToast($"To join, add your own copy of {wanted.Title} to your library");
+            return;
+        }
+        var core = CoreCatalog.CorePath(game) is string dll ? Path.GetFileNameWithoutExtension(dll) : "";
+        if (!string.Equals(core, wanted.Core, StringComparison.OrdinalIgnoreCase))
+        {
+            await joined.session.DeclineAsync("they play it with another emulator core");
+            Window.ShowToast($"Your friend plays this with another emulator core ({wanted.Core}). Choose the same one in the game's settings.");
+            return;
+        }
+        _joining = (joined.session, wanted);
+        await PlayAsync(game);
+        // It didn't start: tell the host.
+        if (_joining is { } stuck) { _joining = null; await stuck.session.DeclineAsync("the game didn't start on their PC"); }
+    }
+
     public async Task PlayAsync(Game game)
     {
         if (_launching) return;
@@ -723,9 +758,12 @@ public sealed class AppModel
         launch.Show();
         launch.Activate();
         EmulatorSession session;
-        try { session = await EmulatorSession.StartAsync(game, Pad, Controls.PadTable(game.System)); }
+        var joining = _joining;
+        _joining = null;
+        try { session = await EmulatorSession.StartAsync(game, Pad, Controls.PadTable(game.System), joining?.game.Options); }
         catch (Exception error)
         {
+            if (joining is { } failed) _ = failed.session.DeclineAsync("the game didn't start on their PC");
             launch.Close();
             Window.Show();
             Window.Activate();
@@ -737,6 +775,12 @@ public sealed class AppModel
         var started = DateTime.UtcNow;
         _playing = game.Id;
         var player = new PlayerWindow(this, session);
+        if (joining is { } join)
+        {
+            player.AttachNetplay(join.session);
+            session.Netplay = join.session;
+            _ = join.session.AcceptAsync();
+        }
         player.Closed += (_, _) =>
         {
             game.PlaySeconds += (DateTime.UtcNow - started).TotalSeconds;

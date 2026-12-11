@@ -1,0 +1,947 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace Kestrel.Netplay;
+
+/// What the host is playing: the joiner needs the same game, core and core options.
+public sealed record NetplayGame(string Title, string System, string? Sha256, string? ContentKey, long SizeBytes, string Core, Dictionary<string, string> Options)
+{
+    public JsonObject ToJson()
+    {
+        var options = new JsonObject();
+        foreach (var (key, value) in Options) options[key] = value;
+        return new JsonObject
+        {
+            ["title"] = Title, ["system"] = System, ["sha256"] = Sha256, ["contentKey"] = ContentKey,
+            ["size"] = SizeBytes, ["core"] = Core, ["options"] = options,
+        };
+    }
+
+    public static NetplayGame? From(JsonNode? json)
+    {
+        if (json is not JsonObject o) return null;
+        var options = new Dictionary<string, string>();
+        if (o["options"] is JsonObject list) foreach (var (key, value) in list) if (value != null) options[key] = value.ToString();
+        return new NetplayGame(o["title"]?.ToString() ?? "", o["system"]?.ToString() ?? "", o["sha256"]?.ToString(), o["contentKey"]?.ToString(),
+            o["size"]?.GetValue<long>() ?? 0, o["core"]?.ToString() ?? "", options);
+    }
+}
+
+/// What the emulator thread lends netplay each frame.
+public interface INetplayGame
+{
+    byte[]? Serialize();
+    bool Unserialize(byte[] state);
+    /// This PC's Player 1 controller: buttons (libretro joypad bits) and the two sticks (left x, y, right x, y).
+    (int buttons, short lx, short ly, short rx, short ry) LocalInput();
+    double Fps { get; }
+}
+
+/// Kestrel netplay (docs/netplay.md): every PC runs the same game from the same start, and before each frame they all
+/// have every player's buttons for it ("lockstep"), so the games stay identical. Each PC's buttons are sent a few
+/// frames before they're used (the input delay, set from the connection's round trip) so nobody waits on a good
+/// connection. The host's PC is the hub: it collects everyone's buttons and sends each frame's full set to the others,
+/// sends its game's state when someone joins, and compares a fingerprint of the game every few seconds, sending its
+/// state again if a PC has drifted. Packets go directly between PCs (UDP, through each router with STUN), or through
+/// the owner's TURN relay when routers won't allow that.
+public sealed class NetplaySession : IDisposable
+{
+    public const int MaxPlayers = 4;
+    private const int Ring = 512;
+    private const byte Mark = 0xC5;
+    private const byte KindProbe = 1, KindProbeAck = 2, KindInputs = 3, KindReliable = 4, KindAck = 5, KindPing = 6, KindPong = 7;
+    private const byte MsgHello = 10, MsgBegin = 12, MsgChunk = 13, MsgReady = 14, MsgGo = 15, MsgCheck = 16, MsgResync = 17, MsgLeave = 18;
+    private const int ChunkSize = 1000, CheckEvery = 300;
+
+    public bool IsHost { get; }
+    public string Code { get; private set; } = "";
+    public int LocalSlot { get; private set; }
+    public NetplayGame? Game { get; private set; }
+    /// Running in step with the others (or hosting alone): the game reads its buttons from here.
+    public bool Active { get; private set; }
+    /// Shown to the player: someone joined, left, the game is being sent, waiting for someone.
+    public event Action<string>? Notice;
+    /// Netplay ended (the host left, or the connection was lost); the game goes on alone.
+    public event Action<string>? Ended;
+
+    private readonly TaskCompletionSource<NetplayGame> _gameKnown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly object _lock = new();
+    private readonly string _name;
+    private readonly LobbyClient _lobby = new();
+    private readonly NetSocket _socket = new();
+    private readonly Peer?[] _peers = new Peer?[MaxPlayers];
+    private readonly Thread _ticker;
+    private volatile bool _closed;
+    private int _token;
+    private string? _hostLobbyId;
+    private readonly List<string> _stunUrls = new();
+    private readonly List<(string url, string user, string password)> _turnServers = new();
+    private readonly TaskCompletionSource _addressesReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _helloSent;
+    private double _fps = 60;
+
+    // Lockstep (under _lock).
+    private int _generation, _delay, _frame, _nextLocal, _confirmed = -1;
+    private int _activeMask = 1;
+    private readonly int[,] _buttons = new int[MaxPlayers, Ring];
+    private readonly short[,,] _axes = new short[MaxPlayers, Ring, 4];
+    private readonly int[,] _frameOf = new int[MaxPlayers, Ring];
+    private readonly int[] _maskOf = new int[Ring];
+    private readonly int[] _current = new int[MaxPlayers];
+    private readonly short[,] _currentAxes = new short[MaxPlayers, 4];
+    private readonly string?[] _names = new string?[MaxPlayers];
+
+    // Syncing: the host wants its state taken; a joiner has a state to load; fingerprints to compare.
+    private bool _wantState, _syncing;
+    private byte[]? _pendingState;
+    private Dictionary<int, byte[]>? _chunks;
+    private int _chunkCount, _stateLength;
+    private readonly Dictionary<int, byte[]> _localChecks = new(), _hostChecks = new();
+    private DateTime _lastResync = DateTime.MinValue;
+    private DateTime? _stalledSince;
+    private bool _stallNoticed;
+
+    private sealed class Peer
+    {
+        public int Slot;
+        public string LobbyId = "";
+        public string Name = "Player";
+        public List<IPEndPoint> Candidates = new();
+        public IPEndPoint? Path;
+        public bool Relay;
+        public DateTime ProbingUntil;
+        public DateTime LastHeard = DateTime.UtcNow;
+        public double Rtt = 100;
+        public DateTime LastPing;
+        public bool Hello, Ready, InGame;
+        // Reliable messages.
+        public int SendSeq, ReceiveNext;
+        public readonly SortedDictionary<int, (byte[] packet, DateTime sent)> Unacked = new();
+        public readonly Queue<byte[]> Outbox = new();
+        public readonly Dictionary<int, byte[]> Early = new();
+        // Inputs. The host: the newest of their frames it holds (TheyHave) and of its sets they hold (WeHave).
+        // A joiner: the newest of its own frames the host holds (TheyHave).
+        public int TheyHave = -1, WeHave = -1;
+    }
+
+    private NetplaySession(bool host, string name)
+    {
+        IsHost = host;
+        _name = string.IsNullOrWhiteSpace(name) ? Environment.MachineName : name.Trim();
+        for (var p = 0; p < MaxPlayers; p++) for (var i = 0; i < Ring; i++) _frameOf[p, i] = -1;
+        _socket.Received += OnPacket;
+        _lobby.Message += OnLobby;
+        _ticker = new Thread(Tick) { IsBackground = true, Name = "netplay" };
+    }
+
+    /// Hosts the game that's running: a new room, with this PC as Player 1.
+    public static async Task<NetplaySession> HostAsync(NetplayGame game, string name)
+    {
+        var code = await LobbyClient.NewRoomAsync();
+        var session = new NetplaySession(true, name) { Game = game, Code = code, LocalSlot = 0, _token = RandomNumberGenerator.GetInt32(int.MaxValue) };
+        session._names[0] = session._name;
+        try { await session._lobby.ConnectAsync(code, session._name); }
+        catch (Exception) { session.Dispose(); throw; }
+        session._ticker.Start();
+        lock (session._lock) { session.Active = true; session.ResetInputs(0, 1); }
+        return session;
+    }
+
+    /// Joins a friend's room; finishes with the host's game once the host has said what it is.
+    public static async Task<(NetplaySession session, NetplayGame game)> JoinAsync(string code, string name)
+    {
+        var session = new NetplaySession(false, name) { Code = code.Trim().ToUpperInvariant() };
+        try
+        {
+            await session._lobby.ConnectAsync(session.Code, session._name);
+            session._ticker.Start();
+            var known = await Task.WhenAny(session._gameKnown.Task, Task.Delay(TimeSpan.FromSeconds(20)));
+            if (known != session._gameKnown.Task) throw new TimeoutException("No one answered in that room. Check the code with your friend.");
+            return (session, await session._gameKnown.Task);
+        }
+        catch (Exception)
+        {
+            session.Dispose();
+            throw;
+        }
+    }
+
+    /// The joiner can't play the host's game (not in its library, another core): tells the host why, and stops.
+    public async Task DeclineAsync(string why)
+    {
+        if (_hostLobbyId != null) await _lobby.SignalAsync(_hostLobbyId, new JsonObject { ["kind"] = "no", ["why"] = why });
+        Dispose();
+    }
+
+    /// The joiner has the game open: sends its addresses to the host and starts connecting.
+    public async Task AcceptAsync()
+    {
+        await GatherAsync();
+        if (_hostLobbyId == null) return;
+        lock (_lock) { Active = true; _syncing = true; }
+        await _lobby.SignalAsync(_hostLobbyId, new JsonObject { ["kind"] = "hello", ["candidates"] = Candidates() });
+    }
+
+    public int Players { get { lock (_lock) return 1 + _peers.Count(p => p is { InGame: true }); } }
+
+    // MARK: Lobby
+
+    private void OnLobby(JsonObject message)
+    {
+        switch (message["t"]?.ToString())
+        {
+            case "joined":
+                if (message["iceServers"] is JsonArray servers)
+                    foreach (var server in servers.OfType<JsonObject>())
+                    {
+                        var urls = server["urls"] is JsonArray many ? many.Select(u => u?.ToString() ?? "").ToList() : new List<string> { server["urls"]?.ToString() ?? "" };
+                        foreach (var url in urls)
+                        {
+                            if (url.StartsWith("stun:", StringComparison.OrdinalIgnoreCase)) _stunUrls.Add(url);
+                            else if (url.StartsWith("turn:", StringComparison.OrdinalIgnoreCase))
+                                _turnServers.Add((url, server["username"]?.ToString() ?? "", server["credential"]?.ToString() ?? ""));
+                        }
+                    }
+                if (!IsHost) _hostLobbyId = message["host"]?.ToString();
+                _ = Task.Run(GatherCoreAsync);
+                break;
+            case "peer" when IsHost:
+                _ = WelcomeAsync(message["id"]?.ToString() ?? "", message["name"]?.ToString() ?? "Player");
+                break;
+            case "left" when !IsHost:
+                if (message["id"]?.ToString() == _hostLobbyId && _peers[0]?.Path == null) End("The host left");
+                break;
+            case "full":
+                _gameKnown.TrySetException(new InvalidOperationException("That room is full"));
+                break;
+            case "signal":
+                if (message["data"] is JsonObject data) OnSignal(message["from"]?.ToString() ?? "", data);
+                break;
+        }
+    }
+
+    private async Task WelcomeAsync(string lobbyId, string name)
+    {
+        Peer peer;
+        lock (_lock)
+        {
+            var slot = Enumerable.Range(1, MaxPlayers - 1).FirstOrDefault(s => _peers[s] == null);
+            if (slot == 0)
+            {
+                _ = _lobby.SignalAsync(lobbyId, new JsonObject { ["kind"] = "full" });
+                return;
+            }
+            peer = new Peer { Slot = slot, LobbyId = lobbyId, Name = name };
+            _peers[slot] = peer;
+        }
+        Notice?.Invoke($"{name} is joining…");
+        await GatherAsync();
+        await _lobby.SignalAsync(lobbyId, new JsonObject
+        {
+            ["kind"] = "welcome", ["slot"] = peer.Slot, ["token"] = _token, ["game"] = Game!.ToJson(), ["candidates"] = Candidates(), ["host"] = _name,
+        });
+    }
+
+    private void OnSignal(string from, JsonObject data)
+    {
+        List<IPAddress>? permit = null;
+        switch (data["kind"]?.ToString())
+        {
+            case "welcome" when !IsHost:
+                _hostLobbyId = from;
+                var host = new Peer { Slot = 0, LobbyId = from, Name = data["host"]?.ToString() ?? "Host" };
+                host.Candidates = ParseCandidates(data["candidates"]);
+                host.ProbingUntil = DateTime.UtcNow.AddSeconds(25);
+                lock (_lock)
+                {
+                    LocalSlot = data["slot"]?.GetValue<int>() ?? 1;
+                    _token = data["token"]?.GetValue<int>() ?? 0;
+                    _peers[0] = host;
+                    _names[0] = host.Name;
+                    _names[LocalSlot] = _name;
+                }
+                permit = host.Candidates.Select(c => c.Address).ToList();
+                if (NetplayGame.From(data["game"]) is { } game) { Game = game; _gameKnown.TrySetResult(game); }
+                else _gameKnown.TrySetException(new InvalidOperationException("The host's game couldn't be read"));
+                break;
+            case "full" when !IsHost:
+                _gameKnown.TrySetException(new InvalidOperationException("That room is full"));
+                break;
+            case "hello" when IsHost:
+                lock (_lock)
+                {
+                    var peer = _peers.FirstOrDefault(p => p?.LobbyId == from);
+                    if (peer == null) return;
+                    peer.Candidates = ParseCandidates(data["candidates"]);
+                    peer.ProbingUntil = DateTime.UtcNow.AddSeconds(25);
+                    permit = peer.Candidates.Select(c => c.Address).ToList();
+                }
+                break;
+            case "no" when IsHost:
+                lock (_lock)
+                {
+                    var peer = _peers.FirstOrDefault(p => p?.LobbyId == from);
+                    if (peer == null) return;
+                    _peers[peer.Slot] = null;
+                    Notice?.Invoke($"{peer.Name} can't join: {data["why"]}");
+                }
+                break;
+        }
+        if (permit != null) _ = _socket.PermitAsync(permit.Where(IsPublic));
+    }
+
+    private Task GatherAsync() => Task.WhenAny(_addressesReady.Task, Task.Delay(TimeSpan.FromSeconds(8)));
+
+    /// This PC's addresses: on its own networks, as the internet sees it (STUN), and its relay (TURN).
+    private async Task GatherCoreAsync()
+    {
+        try
+        {
+            var work = new List<Task>();
+            foreach (var url in _stunUrls.Take(2))
+                work.Add(Task.Run(async () => { if (await NetSocket.ResolveAsync(url) is { } server) await _socket.MapAsync(server); }));
+            foreach (var (url, user, password) in _turnServers)
+            {
+                if (await NetSocket.ResolveAsync(url) is not { } server) continue;
+                work.Add(Task.Run(async () =>
+                {
+                    var relay = await _socket.AllocateAsync(server, user, password);
+                    Models.Log.Write(relay != null ? "netplay: relay ready" : "netplay: the relay didn't answer");
+                }));
+                break;
+            }
+            await Task.WhenAny(Task.WhenAll(work), Task.Delay(TimeSpan.FromSeconds(6)));
+        }
+        catch (Exception error) { Models.Log.Write("netplay: " + error.Message); }
+        finally { _addressesReady.TrySetResult(); }
+    }
+
+    private JsonArray Candidates()
+    {
+        var list = new JsonArray();
+        foreach (var endpoint in _socket.LocalEndpoints()) list.Add(endpoint.ToString());
+        if (_socket.Mapped is { } mapped) list.Add(mapped.ToString());
+        if (_socket.Relayed is { } relayed) list.Add(relayed.ToString());
+        return list;
+    }
+
+    private static List<IPEndPoint> ParseCandidates(JsonNode? node) =>
+        node is JsonArray list ? list.Select(c => IPEndPoint.TryParse(c?.ToString() ?? "", out var e) ? e : null).OfType<IPEndPoint>().Distinct().ToList() : new();
+
+    private static bool IsPublic(IPAddress address)
+    {
+        if (address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(address)) return false;
+        var b = address.GetAddressBytes();
+        return b[0] != 10 && !(b[0] == 172 && b[1] >= 16 && b[1] < 32) && !(b[0] == 192 && b[1] == 168) && !(b[0] == 169 && b[1] == 254)
+            && !(b[0] == 100 && b[1] >= 64 && b[1] < 128);
+    }
+
+    // MARK: Packets
+
+    private byte[] Packet(byte kind, int extra)
+    {
+        var packet = new byte[7 + extra];
+        packet[0] = Mark;
+        packet[1] = kind;
+        packet[2] = (byte)LocalSlot;
+        BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(3), _token);
+        return packet;
+    }
+
+    private void SendTo(Peer peer, byte[] packet)
+    {
+        if (peer.Path is { } path) _socket.Send(path, peer.Relay, packet);
+    }
+
+    private void OnPacket(IPEndPoint from, bool relayed, byte[] data)
+    {
+        if (data.Length < 7 || data[0] != Mark || _closed) return;
+        var kind = data[1];
+        var slot = data[2];
+        if (slot >= MaxPlayers) return;
+        lock (_lock)
+        {
+            if (BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(3)) != _token) return;
+            var peer = IsHost ? _peers[slot] : _peers[0];
+            if (peer == null || (IsHost && slot == 0) || (!IsHost && slot != 0)) return;
+            peer.LastHeard = DateTime.UtcNow;
+            // A direct path beats the relay; otherwise the first path that answers is kept.
+            if (kind is KindProbe or KindProbeAck && (peer.Path == null || (peer.Relay && !relayed)))
+            {
+                var first = peer.Path == null;
+                peer.Path = from;
+                peer.Relay = relayed;
+                Models.Log.Write($"netplay: {(first ? "connected to" : "found a direct path to")} {peer.Name} " + (relayed ? "through the relay" : "directly"));
+            }
+            var body = data.AsSpan(7);
+            switch (kind)
+            {
+                case KindProbe:
+                    _socket.Send(from, relayed, Packet(KindProbeAck, 0));
+                    if (!IsHost && !_helloSent) SendHello(peer);
+                    break;
+                case KindProbeAck:
+                    if (!IsHost && !_helloSent) SendHello(peer);
+                    break;
+                case KindPing when body.Length >= 8:
+                    var pong = Packet(KindPong, 8);
+                    body[..8].CopyTo(pong.AsSpan(7));
+                    SendTo(peer, pong);
+                    break;
+                case KindPong when body.Length >= 8:
+                    var rtt = (DateTime.UtcNow.Ticks - BinaryPrimitives.ReadInt64LittleEndian(body)) / (double)TimeSpan.TicksPerMillisecond;
+                    if (rtt >= 0 && rtt < 5000) peer.Rtt = peer.Rtt * 0.8 + rtt * 0.2;
+                    break;
+                case KindAck when body.Length >= 4:
+                    peer.Unacked.Remove(BinaryPrimitives.ReadInt32LittleEndian(body));
+                    break;
+                case KindReliable when body.Length >= 4:
+                    var seq = BinaryPrimitives.ReadInt32LittleEndian(body);
+                    var ack = Packet(KindAck, 4);
+                    BinaryPrimitives.WriteInt32LittleEndian(ack.AsSpan(7), seq);
+                    SendTo(peer, ack);
+                    if (seq < peer.ReceiveNext || seq > peer.ReceiveNext + 4096) break;
+                    peer.Early[seq] = body[4..].ToArray();
+                    while (peer.Early.Remove(peer.ReceiveNext, out var next))
+                    {
+                        peer.ReceiveNext++;
+                        OnReliable(peer, next);
+                        if (_closed) return;
+                    }
+                    break;
+                case KindInputs:
+                    OnInputs(peer, body);
+                    break;
+            }
+        }
+    }
+
+    private void SendHello(Peer host)
+    {
+        _helloSent = true;
+        var name = Encoding.UTF8.GetBytes(_name);
+        var message = new byte[1 + name.Length];
+        message[0] = MsgHello;
+        name.CopyTo(message, 1);
+        host.Outbox.Enqueue(message);
+        Notice?.Invoke($"Connected to {host.Name}" + (host.Relay ? " through the relay" : "") + ". Receiving the game…");
+    }
+
+    private void OnReliable(Peer peer, byte[] message)
+    {
+        if (message.Length == 0) return;
+        var body = message.AsSpan(1);
+        switch (message[0])
+        {
+            case MsgHello when IsHost:
+                peer.Hello = true;
+                peer.Name = Encoding.UTF8.GetString(body);
+                _names[peer.Slot] = peer.Name;
+                Notice?.Invoke($"{peer.Name} joined. Sending the game…");
+                Resync();
+                break;
+            case MsgBegin when !IsHost && body.Length >= 12:
+                _generation = BinaryPrimitives.ReadInt32LittleEndian(body);
+                _stateLength = BinaryPrimitives.ReadInt32LittleEndian(body[4..]);
+                _chunkCount = BinaryPrimitives.ReadInt32LittleEndian(body[8..]);
+                _chunks = new Dictionary<int, byte[]>();
+                _syncing = true;
+                Active = true;
+                break;
+            case MsgChunk when !IsHost && body.Length >= 8 && _chunks != null:
+                if (BinaryPrimitives.ReadInt32LittleEndian(body) != _generation) break;
+                _chunks[BinaryPrimitives.ReadInt32LittleEndian(body[4..])] = body[8..].ToArray();
+                if (_chunks.Count == _chunkCount)
+                {
+                    using var packed = new MemoryStream(Enumerable.Range(0, _chunkCount).SelectMany(i => _chunks[i]).ToArray());
+                    using var unzip = new ZLibStream(packed, CompressionMode.Decompress);
+                    var state = new MemoryStream(_stateLength);
+                    unzip.CopyTo(state);
+                    _pendingState = state.ToArray();
+                    _chunks = null;
+                }
+                break;
+            case MsgReady when IsHost && body.Length >= 4:
+                if (BinaryPrimitives.ReadInt32LittleEndian(body) == _generation) { peer.Ready = true; MaybeGo(); }
+                break;
+            case MsgGo when !IsHost && body.Length >= 6:
+                if (BinaryPrimitives.ReadInt32LittleEndian(body) != _generation) break;
+                var delay = body[4];
+                var mask = body[5];
+                var at = 6;
+                for (var s = 0; s < MaxPlayers; s++)
+                {
+                    if ((mask & (1 << s)) == 0 || at >= body.Length) continue;
+                    var length = Math.Min((int)body[at++], body.Length - at);
+                    _names[s] = Encoding.UTF8.GetString(body.Slice(at, length));
+                    at += length;
+                }
+                ResetInputs(delay, mask);
+                _syncing = false;
+                Notice?.Invoke("Playing with " + string.Join(", ", Others()) + $" · you're Player {LocalSlot + 1}");
+                break;
+            case MsgCheck when !IsHost && body.Length >= 16:
+                if (BinaryPrimitives.ReadInt32LittleEndian(body) != _generation) break;
+                var frame = BinaryPrimitives.ReadInt32LittleEndian(body[4..]);
+                _hostChecks[frame] = body[8..16].ToArray();
+                Compare(frame);
+                break;
+            case MsgResync when IsHost:
+                if (DateTime.UtcNow - _lastResync > TimeSpan.FromSeconds(10))
+                {
+                    Models.Log.Write($"netplay: {peer.Name}'s game drifted; sending it again");
+                    Resync();
+                }
+                break;
+            case MsgLeave:
+                Drop(peer, $"{peer.Name} left");
+                break;
+        }
+    }
+
+    private IEnumerable<string> Others() =>
+        Enumerable.Range(0, MaxPlayers).Where(s => (_activeMask & (1 << s)) != 0 && s != LocalSlot).Select(s => _names[s] ?? "Player");
+
+    // MARK: Lockstep
+
+    /// Starts again from frame 0 with everyone's first `delay` frames empty.
+    private void ResetInputs(int delay, int mask)
+    {
+        _delay = delay;
+        _activeMask = mask;
+        _frame = 0;
+        for (var p = 0; p < MaxPlayers; p++) for (var i = 0; i < Ring; i++) _frameOf[p, i] = -1;
+        for (var f = 0; f < delay; f++)
+        {
+            _maskOf[f % Ring] = mask;
+            for (var p = 0; p < MaxPlayers; p++)
+            {
+                if ((mask & (1 << p)) == 0) continue;
+                _frameOf[p, f % Ring] = f;
+                _buttons[p, f % Ring] = 0;
+                for (var a = 0; a < 4; a++) _axes[p, f % Ring, a] = 0;
+            }
+        }
+        _confirmed = delay - 1;
+        _nextLocal = delay;
+        foreach (var peer in _peers) if (peer != null) { peer.TheyHave = delay - 1; peer.WeHave = delay - 1; }
+        _localChecks.Clear();
+        _hostChecks.Clear();
+    }
+
+    /// The host: everyone's game is sent again (someone joined, left, or a game drifted). Its game waits until all
+    /// have it.
+    private void Resync()
+    {
+        _lastResync = DateTime.UtcNow;
+        _generation++;
+        _syncing = true;
+        _wantState = true;
+        foreach (var peer in _peers) if (peer is { Hello: true }) { peer.Ready = false; peer.InGame = true; }
+    }
+
+    private void SendState(byte[] state)
+    {
+        using var packed = new MemoryStream();
+        using (var zip = new ZLibStream(packed, CompressionLevel.Fastest, leaveOpen: true)) zip.Write(state);
+        var bytes = packed.ToArray();
+        var count = Math.Max(1, (bytes.Length + ChunkSize - 1) / ChunkSize);
+        foreach (var peer in _peers)
+        {
+            if (peer is not { InGame: true }) continue;
+            var begin = new byte[13];
+            begin[0] = MsgBegin;
+            BinaryPrimitives.WriteInt32LittleEndian(begin.AsSpan(1), _generation);
+            BinaryPrimitives.WriteInt32LittleEndian(begin.AsSpan(5), state.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(begin.AsSpan(9), count);
+            peer.Outbox.Enqueue(begin);
+            for (var i = 0; i < count; i++)
+            {
+                var length = Math.Max(0, Math.Min(ChunkSize, bytes.Length - i * ChunkSize));
+                var chunk = new byte[9 + length];
+                chunk[0] = MsgChunk;
+                BinaryPrimitives.WriteInt32LittleEndian(chunk.AsSpan(1), _generation);
+                BinaryPrimitives.WriteInt32LittleEndian(chunk.AsSpan(5), i);
+                Array.Copy(bytes, i * ChunkSize, chunk, 9, length);
+                peer.Outbox.Enqueue(chunk);
+            }
+        }
+        Models.Log.Write($"netplay: sending the game ({state.Length / 1024} KB, {bytes.Length / 1024} KB packed)");
+        MaybeGo();
+    }
+
+    private void MaybeGo()
+    {
+        if (!IsHost || _wantState || !_syncing || _peers.Any(p => p is { InGame: true, Ready: false })) return;
+        var mask = 1;
+        foreach (var peer in _peers) if (peer is { InGame: true }) mask |= 1 << peer.Slot;
+        var frameMs = 1000 / Math.Max(1, _fps);
+        var worst = _peers.Where(p => p is { InGame: true }).Select(p => p!.Rtt).DefaultIfEmpty(0).Max();
+        var delay = mask == 1 ? 0 : Math.Clamp((int)Math.Ceiling(worst / 2 / frameMs) + 2, 2, 8);
+        var names = new List<byte>();
+        for (var s = 0; s < MaxPlayers; s++)
+        {
+            if ((mask & (1 << s)) == 0) continue;
+            var name = Encoding.UTF8.GetBytes(_names[s] ?? "Player").Take(60).ToArray();
+            names.Add((byte)name.Length);
+            names.AddRange(name);
+        }
+        foreach (var peer in _peers)
+        {
+            if (peer is not { InGame: true }) continue;
+            var go = new byte[7 + names.Count];
+            go[0] = MsgGo;
+            BinaryPrimitives.WriteInt32LittleEndian(go.AsSpan(1), _generation);
+            go[5] = (byte)delay;
+            go[6] = (byte)mask;
+            names.CopyTo(go, 7);
+            peer.Outbox.Enqueue(go);
+        }
+        ResetInputs(delay, mask);
+        _syncing = false;
+        if (mask != 1) Notice?.Invoke("Playing with " + string.Join(", ", Others()) + (delay > 3 ? $" · {delay} frames of input delay" : ""));
+    }
+
+    /// Called by the emulator thread before each frame. Takes or loads the game's state when netplay asks, sends this
+    /// PC's buttons, and says whether every player's buttons for the next frame are here.
+    public bool BeforeFrame(INetplayGame game)
+    {
+        bool take;
+        byte[]? load;
+        lock (_lock)
+        {
+            if (_closed || !Active) return true;
+            _fps = game.Fps;
+            take = IsHost && _wantState;
+            _wantState = false;
+            load = _pendingState;
+            _pendingState = null;
+        }
+        // The host's state, taken on the emulator thread.
+        if (take)
+        {
+            var state = game.Serialize();
+            lock (_lock)
+            {
+                if (state != null) SendState(state);
+                else
+                {
+                    Notice?.Invoke("This game can't be played online: it has no save states");
+                    foreach (var peer in _peers.ToList()) if (peer != null) Drop(peer, "");
+                    _syncing = false;
+                }
+            }
+        }
+        if (load != null)
+        {
+            var loaded = game.Unserialize(load);
+            lock (_lock)
+            {
+                if (!loaded) { End("The host's game didn't load on this PC"); return true; }
+                var ready = new byte[5];
+                ready[0] = MsgReady;
+                BinaryPrimitives.WriteInt32LittleEndian(ready.AsSpan(1), _generation);
+                _peers[0]?.Outbox.Enqueue(ready);
+            }
+        }
+        byte[]? state2 = null;
+        var checkAt = -1;
+        lock (_lock)
+        {
+            if (!Active) return true;
+            if (_syncing) return Stalled();
+            if (_frame > 0 && _frame % CheckEvery == 0 && _activeMask != 1 && !_localChecks.ContainsKey(_frame)) checkAt = _frame;
+        }
+        // A fingerprint of the game every few seconds, to find drift.
+        if (checkAt >= 0) state2 = game.Serialize();
+        lock (_lock)
+        {
+            if (!Active) return true;
+            if (_syncing) return Stalled();
+            if (checkAt == _frame && state2 != null)
+            {
+                var hash = SHA1.HashData(state2)[..8];
+                _localChecks[_frame] = hash;
+                if (IsHost) SendCheck(_frame, hash); else Compare(_frame);
+            }
+            // This PC's buttons for `delay` frames from now (once per frame).
+            if (_nextLocal <= _frame + _delay)
+            {
+                var (buttons, lx, ly, rx, ry) = game.LocalInput();
+                while (_nextLocal <= _frame + _delay)
+                {
+                    var i = _nextLocal % Ring;
+                    _frameOf[LocalSlot, i] = _nextLocal;
+                    _buttons[LocalSlot, i] = buttons;
+                    _axes[LocalSlot, i, 0] = lx; _axes[LocalSlot, i, 1] = ly; _axes[LocalSlot, i, 2] = rx; _axes[LocalSlot, i, 3] = ry;
+                    _nextLocal++;
+                }
+                if (IsHost) Confirm();
+                SendInputs();
+            }
+            if (_frame > _confirmed) return Stalled();
+            var at = _frame % Ring;
+            var mask = _maskOf[at];
+            for (var p = 0; p < MaxPlayers; p++)
+            {
+                var present = (mask & (1 << p)) != 0 && _frameOf[p, at] == _frame;
+                _current[p] = present ? _buttons[p, at] : 0;
+                for (var a = 0; a < 4; a++) _currentAxes[p, a] = present ? _axes[p, at, a] : (short)0;
+            }
+            if (_stalledSince != null) { _stalledSince = null; _stallNoticed = false; }
+            return true;
+        }
+    }
+
+    private bool Stalled()
+    {
+        _stalledSince ??= DateTime.UtcNow;
+        if (!_stallNoticed && DateTime.UtcNow - _stalledSince.Value > TimeSpan.FromSeconds(1.5))
+        {
+            _stallNoticed = true;
+            Notice?.Invoke(_syncing ? (IsHost ? "Sending the game…" : "Receiving the game…") : "Waiting for " + string.Join(", ", Waiting().Select(p => p.Name)) + "…");
+        }
+        return false;
+    }
+
+    private List<Peer> Waiting()
+    {
+        if (!IsHost) return _peers[0] is { } host ? new List<Peer> { host } : new List<Peer>();
+        var next = _confirmed + 1;
+        return _peers.Where(p => p is { InGame: true } && _frameOf[p.Slot, next % Ring] != next).Select(p => p!).ToList();
+    }
+
+    /// After a frame ran.
+    public void AfterFrame()
+    {
+        lock (_lock) if (Active && !_syncing) _frame++;
+    }
+
+    /// The host: frames with every player's buttons are final, and go to the others.
+    private void Confirm()
+    {
+        while (true)
+        {
+            var next = _confirmed + 1;
+            var i = next % Ring;
+            for (var s = 0; s < MaxPlayers; s++)
+                if ((_activeMask & (1 << s)) != 0 && _frameOf[s, i] != next) return;
+            _maskOf[i] = _activeMask;
+            _confirmed = next;
+        }
+    }
+
+    /// Up to 24 frames each packet, from the first the other side doesn't have yet (sent every frame and on a timer,
+    /// so a lost packet costs nothing).
+    private void SendInputs()
+    {
+        foreach (var peer in _peers)
+        {
+            if (peer?.Path == null || (IsHost && !peer.InGame)) continue;
+            var to = IsHost ? _confirmed : _nextLocal - 1;
+            var from = Math.Max((IsHost ? peer.WeHave : peer.TheyHave) + 1, to - 23);
+            // Nothing new: the newest frame again, so the other side still hears what this one has.
+            if (to < from) from = to;
+            if (to < 0) continue;
+            var packet = Packet(KindInputs, 9 + (to - from + 1) * (1 + MaxPlayers * 12));
+            var span = packet.AsSpan(7);
+            span[0] = (byte)_generation;
+            BinaryPrimitives.WriteInt32LittleEndian(span[1..], IsHost ? peer.TheyHave : _confirmed);
+            BinaryPrimitives.WriteInt32LittleEndian(span[5..], from);
+            var at = 9;
+            for (var f = from; f <= to; f++)
+            {
+                var i = f % Ring;
+                var mask = IsHost ? _maskOf[i] : 1 << LocalSlot;
+                span[at++] = (byte)mask;
+                for (var s = 0; s < MaxPlayers; s++)
+                {
+                    if ((mask & (1 << s)) == 0) continue;
+                    BinaryPrimitives.WriteInt32LittleEndian(span[at..], _frameOf[s, i] == f ? _buttons[s, i] : 0);
+                    for (var a = 0; a < 4; a++) BinaryPrimitives.WriteInt16LittleEndian(span[(at + 4 + a * 2)..], _axes[s, i, a]);
+                    at += 12;
+                }
+            }
+            SendTo(peer, packet.AsSpan(0, 7 + at).ToArray());
+        }
+    }
+
+    private void OnInputs(Peer peer, ReadOnlySpan<byte> body)
+    {
+        if (body.Length < 9 || body[0] != (byte)_generation || _syncing || !Active) return;
+        var theirAck = BinaryPrimitives.ReadInt32LittleEndian(body[1..]);
+        if (IsHost) peer.WeHave = Math.Max(peer.WeHave, theirAck); else peer.TheyHave = Math.Max(peer.TheyHave, theirAck);
+        var frame = BinaryPrimitives.ReadInt32LittleEndian(body[5..]);
+        var at = 9;
+        while (at < body.Length)
+        {
+            var mask = body[at++];
+            var i = ((frame % Ring) + Ring) % Ring;
+            var fresh = IsHost ? frame == peer.TheyHave + 1 && frame <= _confirmed + Ring / 2 : frame == _confirmed + 1;
+            for (var s = 0; s < MaxPlayers; s++)
+            {
+                if ((mask & (1 << s)) == 0) continue;
+                if (at + 12 > body.Length) return;
+                // The host takes only that player's own buttons; a joiner takes the host's whole frame.
+                if (fresh && (!IsHost || s == peer.Slot))
+                {
+                    _frameOf[s, i] = frame;
+                    _buttons[s, i] = BinaryPrimitives.ReadInt32LittleEndian(body[at..]);
+                    for (var a = 0; a < 4; a++) _axes[s, i, a] = BinaryPrimitives.ReadInt16LittleEndian(body[(at + 4 + a * 2)..]);
+                }
+                at += 12;
+            }
+            if (fresh)
+            {
+                if (IsHost) peer.TheyHave = frame;
+                else { _maskOf[i] = mask; _confirmed = frame; }
+            }
+            frame++;
+        }
+        if (IsHost) Confirm();
+    }
+
+    private void SendCheck(int frame, byte[] hash)
+    {
+        var message = new byte[17];
+        message[0] = MsgCheck;
+        BinaryPrimitives.WriteInt32LittleEndian(message.AsSpan(1), _generation);
+        BinaryPrimitives.WriteInt32LittleEndian(message.AsSpan(5), frame);
+        hash.CopyTo(message, 9);
+        foreach (var peer in _peers) if (peer is { InGame: true }) peer.Outbox.Enqueue(message);
+    }
+
+    private void Compare(int frame)
+    {
+        if (!_localChecks.TryGetValue(frame, out var mine) || !_hostChecks.TryGetValue(frame, out var theirs)) return;
+        _localChecks.Remove(frame);
+        _hostChecks.Remove(frame);
+        if (mine.AsSpan().SequenceEqual(theirs) || _peers[0] is not { } host) return;
+        Models.Log.Write($"netplay: this PC's game drifted at frame {frame}; asking the host to send it again");
+        host.Outbox.Enqueue(new[] { MsgResync });
+    }
+
+    /// The buttons and sticks the game sees on `port` this frame.
+    public int Buttons(int port) => port is >= 0 and < MaxPlayers ? _current[port] : 0;
+    public short Axis(int port, int index, int axis) =>
+        port is >= 0 and < MaxPlayers && index is 0 or 1 && axis is 0 or 1 ? _currentAxes[port, index * 2 + axis] : (short)0;
+
+    // MARK: The netplay thread: connecting, resends, pings, timeouts
+
+    private void Tick()
+    {
+        var lastInputs = DateTime.UtcNow;
+        var lastProbe = DateTime.MinValue;
+        while (!_closed)
+        {
+            Thread.Sleep(15);
+            lock (_lock)
+            {
+                if (_closed) return;
+                var now = DateTime.UtcNow;
+                var probeNow = now - lastProbe > TimeSpan.FromMilliseconds(100);
+                if (probeNow) lastProbe = now;
+                foreach (var peer in _peers.ToList())
+                {
+                    if (peer == null || _closed) continue;
+                    // Connecting: knock on every address it has, directly and through this PC's relay.
+                    if (peer.Candidates.Count > 0 && now < peer.ProbingUntil && (peer.Path == null || peer.Relay) && probeNow)
+                    {
+                        var probe = Packet(KindProbe, 0);
+                        foreach (var candidate in peer.Candidates)
+                        {
+                            _socket.Send(candidate, false, probe);
+                            if (_socket.Relayed != null && IsPublic(candidate.Address)) _socket.Send(candidate, true, probe);
+                        }
+                    }
+                    if (peer.Path == null)
+                    {
+                        if (peer.ProbingUntil != default && now >= peer.ProbingUntil)
+                        {
+                            if (IsHost) { _peers[peer.Slot] = null; Notice?.Invoke($"Couldn't connect to {peer.Name}"); }
+                            else End("Couldn't connect to the host");
+                        }
+                        continue;
+                    }
+                    if (now - peer.LastHeard > TimeSpan.FromSeconds(10)) { Drop(peer, $"Lost the connection to {peer.Name}"); continue; }
+                    if (now - peer.LastPing > TimeSpan.FromMilliseconds(500))
+                    {
+                        peer.LastPing = now;
+                        var ping = Packet(KindPing, 8);
+                        BinaryPrimitives.WriteInt64LittleEndian(ping.AsSpan(7), now.Ticks);
+                        SendTo(peer, ping);
+                    }
+                    // Reliable messages: resend the unanswered, then send more while fewer than 128 are out.
+                    var resend = TimeSpan.FromMilliseconds(Math.Clamp(peer.Rtt * 2, 80, 1000));
+                    foreach (var (seq, entry) in peer.Unacked.ToList())
+                        if (now - entry.sent > resend) { SendTo(peer, entry.packet); peer.Unacked[seq] = (entry.packet, now); }
+                    while (peer.Unacked.Count < 128 && peer.Outbox.TryDequeue(out var message))
+                    {
+                        var packet = Packet(KindReliable, 4 + message.Length);
+                        BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(7), peer.SendSeq);
+                        message.CopyTo(packet, 11);
+                        peer.Unacked[peer.SendSeq++] = (packet, now);
+                        SendTo(peer, packet);
+                    }
+                }
+                if (_closed) return;
+                if (now - lastInputs > TimeSpan.FromMilliseconds(30) && Active && !_syncing) { lastInputs = now; SendInputs(); }
+                // A frame waiting 20 seconds on a player: that player is left behind.
+                if (IsHost && _stalledSince is { } since && !_syncing && now - since > TimeSpan.FromSeconds(20))
+                {
+                    _stalledSince = now;
+                    foreach (var peer in Waiting()) Drop(peer, $"{peer.Name} stopped answering");
+                }
+            }
+        }
+    }
+
+    private void Drop(Peer peer, string why)
+    {
+        if (!IsHost) { End(why); return; }
+        if (_peers[peer.Slot] != peer) return;
+        _peers[peer.Slot] = null;
+        if (why.Length > 0) Notice?.Invoke(why);
+        if (peer.InGame && !_closed)
+        {
+            // The others go on from the host's game as it is now.
+            _activeMask &= ~(1 << peer.Slot);
+            Resync();
+        }
+    }
+
+    private void End(string why)
+    {
+        if (_closed) return;
+        Models.Log.Write("netplay: " + why);
+        _gameKnown.TrySetException(new InvalidOperationException(why));
+        Dispose();
+        Ended?.Invoke(why);
+    }
+
+    public void Dispose()
+    {
+        lock (_lock)
+        {
+            if (_closed) return;
+            // A goodbye, sent three times without waiting for an answer.
+            foreach (var peer in _peers)
+            {
+                if (peer?.Path == null) continue;
+                var packet = Packet(KindReliable, 5);
+                BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(7), peer.SendSeq + peer.Outbox.Count);
+                packet[11] = MsgLeave;
+                for (var i = 0; i < 3; i++) SendTo(peer, packet);
+            }
+            _closed = true;
+            Active = false;
+        }
+        _lobby.Dispose();
+        _socket.Dispose();
+    }
+}

@@ -165,6 +165,8 @@ public sealed class AppSettings
     public bool PhoneControllers { get; set; }
     /// Settings › Online › PSP ad hoc: "off", "public" (a community server), "host" (this PC is the server) or "join".
     public string PspAdHoc { get; set; } = "off";
+    /// The name friends see in Kestrel netplay.
+    public string NetplayName { get; set; } = Environment.UserName;
     public string PspAdHocServer { get; set; } = "socom.cc";
     /// The friend's address for "join".
     public string PspAdHocAddress { get; set; } = "";
