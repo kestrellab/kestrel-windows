@@ -293,6 +293,44 @@ public sealed class SettingsView : IPage
             Row("Ambient glow beside the picture", glow, () => glow.IsChecked = !(glow.IsChecked == true))));
 
         var coreSystems = Emulation.CoreChoice.Systems;
+        // Online (PSP ad hoc first; more consoles follow): nothing here reaches Nintendo or Sony.
+        if (Shows("Playing"))
+        {
+            var modes = new[] { ("off", "Off"), ("public", "Community server"), ("host", "Host for a friend"), ("join", "Join a friend") };
+            var adhoc = new ComboBox { ItemsSource = modes.Select(m => m.Item2).ToArray(), MinWidth = 190,
+                SelectedIndex = Math.Max(0, Array.FindIndex(modes, m => m.Item1 == settings.PspAdHoc)) };
+            adhoc.SelectionChanged += (_, _) =>
+            {
+                if (adhoc.SelectedIndex < 0 || modes[adhoc.SelectedIndex].Item1 == settings.PspAdHoc) return;
+                settings.PspAdHoc = modes[adhoc.SelectedIndex].Item1;
+                settings.Save();
+                Build();
+            };
+            var onlineRows = new List<Control> { Row("PSP ad hoc", adhoc, () => adhoc.SelectedIndex = (adhoc.SelectedIndex + 1) % modes.Length, Icons.Wifi) };
+            if (settings.PspAdHoc == "public")
+            {
+                var server = new ComboBox { ItemsSource = Emulation.PspAdHoc.PublicServers, MinWidth = 190,
+                    SelectedIndex = Math.Max(0, Array.IndexOf(Emulation.PspAdHoc.PublicServers, settings.PspAdHocServer)) };
+                server.SelectionChanged += (_, _) => { if (server.SelectedIndex >= 0) { settings.PspAdHocServer = Emulation.PspAdHoc.PublicServers[server.SelectedIndex]; settings.Save(); } };
+                onlineRows.Add(Row("Server", server, () => server.SelectedIndex = (server.SelectedIndex + 1) % Emulation.PspAdHoc.PublicServers.Length));
+            }
+            if (settings.PspAdHoc == "join")
+            {
+                var address = new TextBox { Text = settings.PspAdHocAddress, MinWidth = 190, Watermark = "Your friend's address" };
+                address.LostFocus += (_, _) =>
+                {
+                    var text = address.Text?.Trim() ?? "";
+                    if (text.Length > 0 && Emulation.PspAdHoc.Digits(text) == null) { _app.Window.ShowToast("That isn't an address like 203.0.113.5"); return; }
+                    settings.PspAdHocAddress = text;
+                    settings.Save();
+                };
+                onlineRows.Add(Row("Friend's address", address, () => address.Focus()));
+            }
+            form.Children.Add(Section("Online",
+                "PSP ad hoc lets PSP games that play together nearby (Monster Hunter, Mario Kart-style racers, Pokémon-style trades) play over the internet. Community server: everyone on that server can find each other in the game's own multiplayer menu. Host: your friend chooses Join and enters your address (your router may need port forwarding; Kestrel Lab asks it with UPnP). Takes effect when a PSP game starts. Kestrel netplay for other consoles is on its way.",
+                onlineRows.ToArray()));
+        }
+
         if (Shows("Playing") && coreSystems.Count > 0) form.Children.Add(Section("Emulator cores",
             "Consoles with more than one engine. Games use the console's choice unless they choose their own in Game settings › Core, while paused. Save states made on one core don't load on another.",
             coreSystems.Select(system => Row(system.Name(), Chevron(Emulation.CoreChoice.DefaultTitle(system)),

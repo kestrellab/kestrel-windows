@@ -163,6 +163,13 @@ public sealed class AppSettings
     public int RunAheadFrames { get; set; }
     /// Settings › Controls › Phones as controllers: phones on the home network can join as controllers.
     public bool PhoneControllers { get; set; }
+    /// Settings › Online › PSP ad hoc: "off", "public" (a community server), "host" (this PC is the server) or "join".
+    public string PspAdHoc { get; set; } = "off";
+    public string PspAdHocServer { get; set; } = "socom.cc";
+    /// The friend's address for "join".
+    public string PspAdHocAddress { get; set; } = "";
+    /// This PC's PSP network address (12 hex digits), made once so two players never share one.
+    public string? PspMacAddress { get; set; }
     /// The menu music track (the iPhone's menuMusic.track): glass, deep, warm, arcade, lofi, ambient or synthwave.
     public string MenuTrack { get; set; } = "glass";
     public bool KeepAwake { get; set; } = true;

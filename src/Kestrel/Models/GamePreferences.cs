@@ -158,6 +158,7 @@ public sealed class GamePreferences
         if (GameLanguages.For(system) is { } console
             && GameLanguages.Resolve(Language, system, AppSettings.Shared?.GameLanguage) is { } spoken && console.ValueFor(spoken) is string word)
             options[console.Key] = word;
+        if (system == GameSystem.psp) foreach (var (key, value) in Emulation.PspAdHoc.Options(AppSettings.Shared)) options[key] = value;
         foreach (var (key, value) in OwnCoreOptions) options[key] = value;
         return options;
     }
