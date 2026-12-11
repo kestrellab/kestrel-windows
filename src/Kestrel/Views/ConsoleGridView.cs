@@ -34,7 +34,8 @@ public sealed class ConsoleGridView : IPage
 
     private readonly AppModel _app;
     private readonly Grid _root = new();
-    private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(20, 0) };
+    // Room above and below inside the scroller (taken back by its margin), so the chosen tab's glow isn't clipped square.
+    private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(20, 26, 20, 34) };
     private readonly ScrollViewer _tabScroll;
     private readonly ScrollViewer _scroll;
     private readonly Border _hintBar;
@@ -86,7 +87,7 @@ public sealed class ConsoleGridView : IPage
             Content = _tabStrip,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Margin = new Thickness(0, 14, 0, 0),
+            Margin = new Thickness(0, -12, 0, -34),
         };
         Grid.SetRow(_tabScroll, 1);
         _root.Children.Add(_tabScroll);
