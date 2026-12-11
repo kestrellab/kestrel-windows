@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Kestrel.Controller;
@@ -23,6 +25,12 @@ public sealed class SettingsView : IPage
     private readonly string? _openedOn;
 
     public const string AddGamesPage = "Add files";
+
+    /// The main page's groups, shown one at a time under a row of bubbles (like the library's console chips), so
+    /// Settings isn't one long scroll. LB and RB (or [ and ]) move between them.
+    private static readonly string[] Categories = { "Display", "Playing", "Library", "Controls", "Data", "About" };
+    private string _category = Categories[0];
+    private bool Shows(string category) => _category == category;
 
     public Control View => _root;
 
@@ -111,6 +119,7 @@ public sealed class SettingsView : IPage
         grid.Children.Add(bar);
 
         var form = new StackPanel { Spacing = 22, Margin = new Thickness(20, 8, 20, 28) };
+        if (_detail == null) form.Children.Add(CategoryChips());
         if (_detail == "Open-source licenses") BuildLicenses(form);
         else if (_detail == "Cloud Sync") BuildCloudSync(form);
         else if (_detail == AddGamesPage) BuildAddGames(form);
@@ -158,27 +167,37 @@ public sealed class SettingsView : IPage
             _app.Library.NotifyChanged();
             if (landscape) _app.FetchCovers();
         };
-        form.Children.Add(Section(null,
+        if (Shows("Display")) form.Children.Add(Section(null,
             "Default is the mouse and keyboard home; Controller is the big grid you move through with a pad. Automatic switches to Controller when a controller connects and back when it disconnects. Tile shape: Portrait shows box covers; Landscape shows wide game art from SteamGridDB (a game without any shows its cover). Hiding names shows covers only.",
             Row("Home layout", layout, () => _app.CycleLayout()),
             Row("Tile shape", shape, () => shape.SelectedIndex = 1 - shape.SelectedIndex),
             Row("Hide game names in the grid", hideNames, () => hideNames.IsChecked = !(hideNames.IsChecked == true))));
 
-        ComboBox EffectPicker(Func<ScreenEffect> get, Action<ScreenEffect> set)
+        // Each picker's sample picture shows its effect as it changes (iOS: the preview above the effect lists).
+        var (handheldPreview, handheldOverlay) = EffectPreview("Handhelds", "EffectSampleHandheld.png", 160, 144, GameSystem.gba, settings.HandheldEffect);
+        var (tvPreview, tvOverlay) = EffectPreview("TV consoles", "EffectSampleTV.png", 256, 224, GameSystem.snes, settings.TvEffect);
+        ComboBox EffectPicker(Func<ScreenEffect> get, Action<ScreenEffect> set, ScreenEffectOverlay overlay)
         {
             var picker = new ComboBox { ItemsSource = ScreenEffects.All.Select(e => e.Title()).ToArray(), SelectedIndex = (int)get(), MinWidth = 140 };
             picker.SelectionChanged += (_, _) =>
             {
                 if (picker.SelectedIndex < 0 || picker.SelectedIndex == (int)get()) return;
                 set((ScreenEffect)picker.SelectedIndex);
+                overlay.Effect = (ScreenEffect)picker.SelectedIndex;
                 settings.Save();
             };
             return picker;
         }
-        var handheldEffect = EffectPicker(() => settings.HandheldEffect, e => settings.HandheldEffect = e);
-        var tvEffect = EffectPicker(() => settings.TvEffect, e => settings.TvEffect = e);
-        form.Children.Add(Section("Screen effects",
-            "How the picture of older consoles looks: an LCD grid like a handheld's screen, a CRT like a tube TV, or scanlines. A game can choose its own in Game settings while it's paused. Later consoles draw at high resolution and aren't offered one.",
+        var handheldEffect = EffectPicker(() => settings.HandheldEffect, e => settings.HandheldEffect = e, handheldOverlay);
+        var tvEffect = EffectPicker(() => settings.TvEffect, e => settings.TvEffect = e, tvOverlay);
+        var previews = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 16, HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(16, 14), Children = { handheldPreview, tvPreview },
+        };
+        if (Shows("Display")) form.Children.Add(Section("Screen effects",
+            "How the picture of older consoles looks: an LCD grid like a handheld's screen, a CRT like a tube TV, or scanlines. The pictures above show each choice. A game can choose its own in Game settings while it's paused. Later consoles draw at high resolution and aren't offered one.",
+            previews,
             Row("Handhelds (Game Boy, DS, PSP…)", handheldEffect, () => handheldEffect.SelectedIndex = (handheldEffect.SelectedIndex + 1) % ScreenEffects.All.Length),
             Row("TV consoles (NES to PlayStation)", tvEffect, () => tvEffect.SelectedIndex = (tvEffect.SelectedIndex + 1) % ScreenEffects.All.Length)));
 
@@ -203,18 +222,18 @@ public sealed class SettingsView : IPage
         };
         var fps = new ToggleSwitch { IsChecked = settings.ShowFrameRate, OnContent = null, OffContent = null };
         fps.IsCheckedChanged += (_, _) => { settings.ShowFrameRate = fps.IsChecked == true; settings.Save(); };
-        form.Children.Add(Section("Playing",
+        if (Shows("Playing")) form.Children.Add(Section("Playing",
             "Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings.",
             Row("Game language", language, () => language.SelectedIndex = (language.SelectedIndex + 1) % (languages.Length + 1)),
             Row("Show the frame rate while playing", fps, () => fps.IsChecked = !(fps.IsChecked == true))));
 
-        form.Children.Add(Section("Box art",
+        if (Shows("Library")) form.Children.Add(Section("Box art",
             "Covers are looked up by the game's name in the libretro-thumbnails collection on GitHub; only the name is sent. Your own picture wins: put a PNG or JPG with the same name beside the game, or in the Covers folder in the data folder.",
             Row("Find box art online", covers, () => covers.IsChecked = !(covers.IsChecked == true)),
             Row("Open the Covers folder", KTheme.Icon(Icons.Folder, 14), () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(CoverArt.Folder) { UseShellExecute = true }))));
 
         var autoLabel = Chevron(AppSettings.AutoSaveLabel(settings.AutoSaveSeconds));
-        form.Children.Add(Section("Saves",
+        if (Shows("Playing")) form.Children.Add(Section("Saves",
             "While you play, the game is saved by itself; the newest 40 are kept for each game, beside your own saves in Load state.",
             Row("Automatic saves", autoLabel, () =>
             {
@@ -224,6 +243,8 @@ public sealed class SettingsView : IPage
                 Build();
             }, Icons.Clock)));
 
+        if (Shows("Library"))
+        {
         var folderRows = new List<Control>();
         foreach (var folder in settings.LibraryFolders.ToList())
         {
@@ -242,26 +263,27 @@ public sealed class SettingsView : IPage
         form.Children.Add(Section("Library",
             "Kestrel Lab plays games where they are and never copies them. It looks for new games in these folders each time it opens.",
             folderRows.ToArray()));
+        }
 
-        form.Children.Add(Section(null, "What each controller button and keyboard key does, for each console.",
+        if (Shows("Controls")) form.Children.Add(Section(null, "What each controller button and keyboard key does, for each console.",
             Row("Controls", Chevron(""), () => { _detail = ControlsPage; _focus = 0; Build(); }, Icons.Controller)));
 
-        form.Children.Add(Section(null, null,
+        if (Shows("Data")) form.Children.Add(Section(null, null,
             Row("Cloud Sync", Chevron(settings.SyncFolder != null ? "Folder" : settings.EffectiveSyncFolder != null ? "iCloud Drive" : "Off"), () => { _detail = "Cloud Sync"; _focus = 0; Build(); }, Icons.Cloud)));
 
-        form.Children.Add(Section(null, "Find game manuals online, from ScreenScraper.",
+        if (Shows("Library")) form.Children.Add(Section(null, "Find game manuals online, from ScreenScraper.",
             Row("Manuals", Chevron(ScreenScraper.IsReady ? "Ready" : "Not set up"), () => { _detail = ManualsPage; _focus = 0; Build(); }, Icons.Document)));
 
-        form.Children.Add(Section(null, "Keys, BIOS and firmware from your own consoles. Most games don't need them.",
+        if (Shows("Data")) form.Children.Add(Section(null, "Keys, BIOS and firmware from your own consoles. Most games don't need them.",
             Row("System files", Chevron(SystemFile.All.Count(f => f.Installed.Count > 0) is var n && n > 0 ? $"{n} added" : ""), () => { _detail = SystemFilesPage; _focus = 0; Build(); }, Icons.Key)));
 
-        form.Children.Add(Section(null,
+        if (Shows("Data")) form.Children.Add(Section(null,
             "Where Kestrel Lab keeps your saves, save states, settings and system files. Changing it moves them there. Your games stay where they are.",
             Row("Data folder", Chevron(ShortPath(AppPaths.Root)), () => _ = ChooseDataFolder(), Icons.Drive),
             Row("Show data folder", Chevron(""), () => OpenFolder(AppPaths.Root), Icons.Folder)));
 
         var padKind = _app.Pad.IsConnected ? _app.Pad.Kind : PadKind.xbox;
-        form.Children.Add(Section("Controller",
+        if (Shows("Controls")) form.Children.Add(Section("Controller",
             _app.Pad.IsConnected ? $"{_app.Pad.Name}, read as a {padKind.Title()}." : "No controller connected; shown for an Xbox controller.",
             Labeled("Move", "D-pad or left stick"), Labeled("Open", padKind.Name(PadAction.confirm)), Labeled("Back", padKind.Name(PadAction.back)),
             Labeled("Favorite", padKind.Name(PadAction.favorite)),
@@ -287,19 +309,19 @@ public sealed class SettingsView : IPage
             dsu.Text = $"{host}:{port}";
             _app.ApplyMotionSettings();
         };
-        form.Children.Add(Section("Wii motion",
+        if (Shows("Controls")) form.Children.Add(Section("Wii motion",
             "Tilt, shake, swing and aim in Wii games with a controller's gyro (DualSense, DualShock 4, Switch Pro, Joy-Con) or a DSU server (a phone app, DS4Windows, BetterJoy). Turn it on per game in its pause card: Game settings › Motion controls. To recenter, point at the middle of the screen and press Recenter.",
             Row("Recenter on the controller", combo, () => combo.SelectedIndex = (combo.SelectedIndex + 1) % AppSettings.RecenterCombos.Length),
             Row("Recenter on the keyboard", recenterKey, () => recenterKey.SelectedIndex = (recenterKey.SelectedIndex + 1) % AppSettings.RecenterKeys.Length),
             Row("DSU server", dsu, () => dsu.Focus())));
 
-        form.Children.Add(Section("Keyboard", "Player 1 can also play on the keyboard.",
+        if (Shows("Controls")) form.Children.Add(Section("Keyboard", "Player 1 can also play on the keyboard.",
             Labeled("Move", "Arrow keys"), Labeled("Open", "Return or Space"), Labeled("Back", "Escape"),
             Labeled("Switch tab", "[ and ]"), Labeled("Quick menu", "M"),
             Labeled("In a game", "Arrows, Z = B, X = A, A = Y, S = X, Q / W = L / R, Return = Start, Right Shift = Select"),
             Labeled("Pause a game", "Escape")));
 
-        form.Children.Add(Section("About",
+        if (Shows("About")) form.Children.Add(Section("About",
             "Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges.",
             Labeled("Version", AppVersion.Full),
             Row("Welcome tour", Chevron(""), () => _app.Window.ShowSheet(new OnboardingView(_app)), Icons.Sparkle),
@@ -773,7 +795,15 @@ public sealed class SettingsView : IPage
         var pieces = SyncLibrary.Pieces(folder);
         var downloadable = new List<(string Key, SyncedGame Game)>();
         var local = _app.Library.Games.Where(g => g.Sha256 != null).Select(g => SyncLibrary.SingleFileKey(g.System.RawValue(), g.Sha256!)).ToHashSet();
-        var rows = library.Games.OrderBy(g => g.Value.Title).Take(200).Select(pair =>
+        // The search box narrows the list by title or console; without a search the first 200 are shown.
+        var query = _cloudQuery.Trim();
+        var matching = library.Games.Where(g => query.Length == 0
+                || g.Value.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (GameSystems.FromRawValue(g.Value.System)?.Name() ?? g.Value.System).Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (GameSystems.FromRawValue(g.Value.System)?.Tag() ?? "").Contains(query, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(g => g.Value.Title).ToList();
+        const int shownAtOnce = 200;
+        var rows = matching.Take(shownAtOnce).Select(pair =>
         {
             var game = pair.Value;
             var saves = library.SavesFor(pair.Key);
@@ -797,8 +827,26 @@ public sealed class SettingsView : IPage
             var accessory = UI.HStack(10, KTheme.Body($"{system} · {size}", 14, opacity: 0.55).With(t => t.VerticalAlignment = VerticalAlignment.Center), box);
             return Row(game.Title, accessory, () => box.IsChecked = !(box.IsChecked == true), Icons.Cloud);
         }).ToArray();
-        _cloudPicked.IntersectWith(downloadable.Select(d => d.Key));
+        // Ticks on games the search hides stay ticked.
+        if (query.Length == 0) _cloudPicked.IntersectWith(downloadable.Select(d => d.Key));
         var top = new List<Control>();
+        if (library.Games.Count > 0)
+        {
+            var search = new TextBox { Text = _cloudQuery, Watermark = $"Search {library.Games.Count} games by name or console", Margin = new Thickness(12, 8) };
+            search.TextChanged += (_, _) =>
+            {
+                _cloudQuery = search.Text ?? "";
+                _cloudSearchTimer?.Dispose();
+                _cloudSearchTimer = DispatcherTimer.RunOnce(() =>
+                {
+                    Build();
+                    // The page is built again with the narrowed list; typing carries on in the new box.
+                    if (_cloudSearchBox is { } box) { box.Focus(); box.CaretIndex = box.Text?.Length ?? 0; }
+                }, TimeSpan.FromMilliseconds(300));
+            };
+            _cloudSearchBox = search;
+            top.Add(search);
+        }
         if (downloadable.Count > 0)
         {
             _cloudDownloadText = KTheme.Body("", 14, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center);
@@ -821,10 +869,14 @@ public sealed class SettingsView : IPage
             UpdateCloudPicked();
         }
         form.Children.Add(Section("Games in the cloud library", "Matched by the game file's contents, as on iPhone. Tick the games that aren't on this PC (one or several) and click Download: they download one after another into your data folder.",
-            rows.Length == 0 ? new[] { Labeled("No games yet", "") } : top.Concat(rows).ToArray()));
+            top.Concat(rows.Length > 0 ? rows : new[] { Labeled(query.Length > 0 ? "No games match" : "No games yet", "") })
+                .Concat(matching.Count > shownAtOnce ? new[] { Labeled($"{matching.Count - shownAtOnce} more", "Search to find them") } : Array.Empty<Control>()).ToArray()));
     }
 
     private readonly HashSet<string> _cloudPicked = new(StringComparer.Ordinal);
+    private string _cloudQuery = "";
+    private TextBox? _cloudSearchBox;
+    private IDisposable? _cloudSearchTimer;
     private TextBlock? _cloudDownloadText;
 
     private void UpdateCloudPicked()
@@ -939,6 +991,50 @@ public sealed class SettingsView : IPage
 
     // MARK: Building blocks
 
+    /// The main page's group bubbles; the chosen one is filled.
+    private Control CategoryChips()
+    {
+        var chips = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        foreach (var category in Categories)
+        {
+            var label = KTheme.Mono(category, 13, FontWeight.SemiBold);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            var chip = KTheme.Capsule(label, category == _category ? KTheme.Brand : KTheme.Tint(0.1), 34, 14).Tap(() => ShowCategory(category));
+            chip.Margin = new Thickness(4);
+            chip.Cursor = new Cursor(StandardCursorType.Hand);
+            chips.Children.Add(chip);
+        }
+        return chips;
+    }
+
+    private void ShowCategory(string category)
+    {
+        if (category == _category) return;
+        _category = category;
+        _focus = 0;
+        Build();
+        _scroll.Offset = default;
+    }
+
+    private static readonly Dictionary<string, Bitmap> EffectSamples = new();
+
+    /// A sample picture (original pixel art made for Kestrel Lab, the iPhone app's) with a screen effect over it, as it
+    /// looks over a game of that kind of console.
+    private static (Control view, ScreenEffectOverlay overlay) EffectPreview(string caption, string file, int width, int height, GameSystem system, ScreenEffect effect)
+    {
+        if (!EffectSamples.TryGetValue(file, out var bitmap))
+            EffectSamples[file] = bitmap = new Bitmap(AssetLoader.Open(new Uri("avares://KestrelLab/Assets/" + file)));
+        const double shown = 210;
+        var image = new Image { Source = bitmap, Stretch = Stretch.Fill };
+        RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.None);
+        var overlay = new ScreenEffectOverlay { Effect = effect };
+        overlay.SetSource(width, height, system);
+        var screen = new Grid { Width = Math.Round(width * shown / height), Height = shown, Children = { image, overlay } };
+        var framed = new Border { Child = screen, CornerRadius = new CornerRadius(10), ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Center };
+        var label = KTheme.Body(caption, 12, opacity: 0.55).With(t => t.HorizontalAlignment = HorizontalAlignment.Center);
+        return (UI.VStack(8, framed, label), overlay);
+    }
+
     private static Control Section(string? header, string? footer, params Control[] rows)
     {
         var card = new StackPanel();
@@ -974,13 +1070,25 @@ public sealed class SettingsView : IPage
         _focusables.Add((ring, action));
         ring.Tapped += (_, e) =>
         {
-            // Let switches and pickers take their own clicks.
-            if (e.Source is Visual source && accessory != null && (source == accessory || accessory.IsVisualAncestorOf(source)) && accessory is not TextBlock && accessory is not StackPanel) return;
+            // Let switches, check boxes, pickers and fields take their own clicks: a click on one is not also the
+            // row's (a check box in a row was ticked by its click, then unticked again by the row's).
+            if (e.Source is Visual source && accessory != null && (source == accessory || accessory.IsVisualAncestorOf(source)) && OwnClick(source, accessory)) return;
             _focus = index;
             action();
         };
         ring.Cursor = new Cursor(StandardCursorType.Hand);
         return ring;
+    }
+
+    /// Whether a click at `source` belongs to a control inside the row's accessory, up to the accessory itself.
+    private static bool OwnClick(Visual source, Control accessory)
+    {
+        for (Visual? at = source; at != null; at = at.GetVisualParent())
+        {
+            if (at is Avalonia.Controls.Primitives.ToggleButton or ToggleSwitch or ComboBox or TextBox or Slider or Button) return true;
+            if (at == accessory) break;
+        }
+        return false;
     }
 
     private static Control Labeled(string title, string value)
@@ -1046,6 +1154,10 @@ public sealed class SettingsView : IPage
             case PadCommand.down: _focus = Math.Min(_focusables.Count - 1, _focus + 1); UpdateFocus(); break;
             case PadCommand.confirm: if (_focus < _focusables.Count) _focusables[_focus].action(); break;
             case PadCommand.back: GoBack(); break;
+            case PadCommand.previousTab or PadCommand.nextTab when _detail == null:
+                var at = Array.IndexOf(Categories, _category) + (command == PadCommand.nextTab ? 1 : -1);
+                ShowCategory(Categories[(at + Categories.Length) % Categories.Length]);
+                break;
         }
     }
 }
