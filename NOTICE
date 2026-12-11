@@ -78,6 +78,7 @@ Avalonia UI          The app's interface              MIT              github.co
 .NET runtime         The app's runtime                MIT              github.com/dotnet/runtime
 SkiaSharp / Skia     Drawing (through Avalonia)       MIT / BSD-3      github.com/mono/SkiaSharp
 HarfBuzzSharp        Text shaping (through Avalonia)  MIT              github.com/mono/SkiaSharp
+Nunito               The rounded heading font         SIL OFL 1.1      github.com/googlefonts/nunito
 
 Each core's own license file and source link are in the cores folder beside it (*.LICENSE.txt, *.SOURCE.txt). A
 core is a separate library the app loads; only the cores a build ships are in its cores folder. The Xbox 360,

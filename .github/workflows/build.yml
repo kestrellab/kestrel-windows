@@ -637,6 +637,24 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # The rounded heading font: Nunito (SIL OFL 1.1) from Google Fonts at a pinned commit, its weights cut from the
+      # variable font with fontTools, embedded in the app (Assets/Fonts).
+      - name: Heading font
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -m pip install -q fonttools==4.55.3
+          $source = 'https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl/nunito/Nunito%5Bwght%5D.ttf'
+          Invoke-WebRequest $source -OutFile Nunito-variable.ttf
+          New-Item -ItemType Directory -Force src/Kestrel/Assets/Fonts | Out-Null
+          foreach ($weight in @(@(500, 'Medium'), @(600, 'SemiBold'), @(700, 'Bold'), @(800, 'ExtraBold'), @(900, 'Black'))) {
+            $out = "src/Kestrel/Assets/Fonts/Nunito-$($weight[1]).ttf"
+            python -m fontTools.varLib.instancer Nunito-variable.ttf "wght=$($weight[0])" --static --update-name-table -q -o $out
+            if ($LASTEXITCODE -ne 0) { python -m fontTools.varLib.instancer Nunito-variable.ttf "wght=$($weight[0])" --static -q -o $out }
+            if ($LASTEXITCODE -ne 0) { Remove-Item -Recurse -Force src/Kestrel/Assets/Fonts; exit 1 }
+          }
+          Get-ChildItem src/Kestrel/Assets/Fonts | Format-Table Name, Length
+
       - name: Publish (self-contained, win-x64)
         # Cover art: Switch covers, and games the box art database lacks, come from SteamGridDB, which needs an API key
         # (the STEAMGRIDDB_KEY secret, as for the iPhone app). Without it the build still works, with fewer covers.

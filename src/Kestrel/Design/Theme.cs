@@ -44,7 +44,17 @@ public static class KTheme
     // iOS uses SF Pro Rounded for display text. Apple's fonts can't ship on Windows, so the display face is Segoe UI
     // Variable Display (Windows 11) or Segoe UI, bold. See PLAN.md.
 
-    public static readonly FontFamily DisplayFamily = new("Segoe UI Variable Display, Segoe UI, Arial");
+    /// Headings are rounded, as the iPhone's are (SF Rounded there): Nunito (SIL OFL), its weights cut from the variable
+    /// font in CI. A local build without it falls back to Segoe UI.
+    public static readonly FontFamily DisplayFamily = HasRounded()
+        ? new("avares://KestrelLab/Assets/Fonts#Nunito, Segoe UI Variable Display, Segoe UI, Arial")
+        : new("Segoe UI Variable Display, Segoe UI, Arial");
+
+    private static bool HasRounded()
+    {
+        try { return Avalonia.Platform.AssetLoader.Exists(new Uri("avares://KestrelLab/Assets/Fonts/Nunito-Bold.ttf")); }
+        catch (Exception) { return false; }
+    }
     public static readonly FontFamily TextFamily = new("Segoe UI Variable Text, Segoe UI, Arial");
     public static readonly FontFamily IconFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 

@@ -25,6 +25,8 @@ public sealed class WhatsNewView : IPage
             "Settings › Display › Menu music has all seven of the iPhone's tracks: Glass, Deep, Warm, Arcade, Lo-fi, Ambient and Synthwave."),
         (Icons.Clock, "Old iPhone save states",
             "Save states from older iPhone builds (packed with LZFSE) now load on PC too."),
+        (Icons.Sparkle, "Rounded headings",
+            "Titles and headings use a rounded font, like the iPhone app's."),
         (Icons.Tray, "PS3 packages",
             "Add a PS3 .pkg (and its .rap licence) and Kestrel Lab installs it with RPCS3, then lists the game. Updates and DLC go in beside their game."),
     };
