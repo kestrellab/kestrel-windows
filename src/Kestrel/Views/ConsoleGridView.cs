@@ -40,8 +40,8 @@ public sealed class ConsoleGridView : IPage
     private readonly TextBlock _focusSubtitle = KTheme.Mono("", 12);
     private readonly StackPanel _hints;
     private readonly TextBlock _brandName = KTheme.Display("kestrel lab", 22);
-    private readonly Border _controllerChip;
-    private readonly TextBlock _controllerName = KTheme.Body("", 12, FontWeight.SemiBold);
+    /// One piece per connected controller, in player order; click to choose Player 1.
+    private readonly ControllerSeatsBadge _controllerChip;
     private readonly List<FocusRing> _tiles = new();
     private List<Item> _items = new();
     private List<Tab> _tabs = new();
@@ -60,9 +60,7 @@ public sealed class ConsoleGridView : IPage
         _root.RowDefinitions = new RowDefinitions("Auto,Auto,*");
 
         // MARK: Top bar
-        _controllerChip = KTheme.Capsule(UI.HStack(6, KTheme.Icon(Icons.Controller, 13), _controllerName), KTheme.Tint(0.1), 30, 10);
-        _controllerName.TextWrapping = TextWrapping.NoWrap;
-        _controllerName.VerticalAlignment = VerticalAlignment.Center;
+        _controllerChip = new ControllerSeatsBadge(app.Pad);
         var status = KTheme.GlassCard(new StatusCluster().Pad(12, 0, 12, 0), 18);
         status.Height = 36;
         status.Tap(() => _app.Window.TogglePanel());
@@ -209,8 +207,7 @@ public sealed class ConsoleGridView : IPage
     {
         var narrow = _root.Bounds.Width is > 0 and < 600;
         _brandName.IsVisible = !narrow;
-        _controllerChip.IsVisible = _app.Pad.IsConnected;
-        _controllerName.Text = narrow ? "" : string.IsNullOrEmpty(_app.Pad.Name) ? "Controller" : _app.Pad.Name;
+        _controllerChip.Narrow = narrow;
         _hints.IsVisible = _app.Pad.IsConnected;
         BuildHints();
         _hintBar.IsVisible = !(_app.Settings.HideGameNames && !_app.Pad.IsConnected);

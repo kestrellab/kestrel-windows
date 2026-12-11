@@ -15,6 +15,12 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Controller, "Up to four controllers, each with its own badge",
+            "The home bar and the pause menu show every connected controller in player order. One shows its name and charge; with more, each badge shrinks to its player number and charge so four fit. Pads with player lights light up their number."),
+        (Icons.Controller, "Choose Player 1 without unplugging",
+            "Click the controller badges and make any controller Player 1; it swaps places with the old one and drives the menus. In a game, the pause menu's Player 1 row passes Player 1 to the next controller."),
+        (Icons.Photo, "Covers without coloured bands",
+            "A cover close to its tile's shape now fills the tile, so Switch covers no longer show red bands above and below. Others sit over a dark blurred copy instead of the console's colour."),
         (Icons.Controller, "Switch games play inside Kestrel Lab",
             "Ryujinx now runs inside Kestrel Lab, as MeloNX does on iPhone: the same loading screen, your controller settings and player order, and the pause card (hold Plus, or press Guide or Esc)."),
         (Icons.Play, "Xbox 360, PS3 and Switch 2 in the game window",

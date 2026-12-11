@@ -78,6 +78,8 @@ internal static unsafe class Sdl
     [DllImport(Lib)] public static extern int SDL_JoystickInstanceID(IntPtr joystick);
     [DllImport(Lib)] public static extern int SDL_JoystickGetDeviceInstanceID(int index);
     [DllImport(Lib)] public static extern int SDL_JoystickCurrentPowerLevel(IntPtr joystick);
+    /// Lights the player number on pads that show one (DualSense, Switch Pro, Wii Remote, Xbox 360).
+    [DllImport(Lib)] public static extern void SDL_GameControllerSetPlayerIndex(IntPtr controller, int player);
     [DllImport(Lib)] public static extern byte SDL_GameControllerGetButton(IntPtr controller, Button button);
     [DllImport(Lib)] public static extern short SDL_GameControllerGetAxis(IntPtr controller, Axis axis);
 

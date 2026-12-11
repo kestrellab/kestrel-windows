@@ -67,6 +67,35 @@ public sealed class ControllerManager
     /// While a game plays, the Guide button asks for the pause menu.
     public Action? OnGuide;
     public event Action? ConnectionChanged;
+
+    /// One connected controller and the player it plays as (iOS ControllerManager.Seat). Power is SDL's level:
+    /// -1 unknown, 0 empty, 1 low, 2 medium, 3 full, 4 wired (charging or no battery), 5 max.
+    public sealed record Seat(int Player, string Name, PadKind Kind, int Power);
+
+    /// The connected controllers in player order (UI thread). Charge is read every 30 seconds.
+    public IReadOnlyList<Seat> Seats { get; private set; } = Array.Empty<Seat>();
+
+    /// Seat changes the UI asks for, carried out on the controller thread (which owns the pads).
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _padOps = new();
+
+    /// Makes Player `player`'s controller Player 1: it trades seats with the current Player 1, and drives the menus.
+    public void MakePlayerOne(int player) => _padOps.Enqueue(() =>
+    {
+        var from = player - 1;
+        if (from <= 0 || from >= _pads.Count) return;
+        (_pads[0], _pads[from]) = (_pads[from], _pads[0]);
+        (_kinds[0], _kinds[from]) = (_kinds[from], _kinds[0]);
+    });
+
+    /// Hands Player 1 to the next controller (the pause menu's Player 1 row): everyone moves up one player and Player 1
+    /// goes last, so pressing it again keeps going round all of them.
+    public void PassPlayerOne() => _padOps.Enqueue(() =>
+    {
+        if (_pads.Count < 2) return;
+        var pad = _pads[0]; var kind = _kinds[0];
+        _pads.RemoveAt(0); _kinds.RemoveAt(0);
+        _pads.Add(pad); _kinds.Add(kind);
+    });
     /// True while a game has the controllers: no menu commands, only button states.
     public volatile bool GameHasInput;
 
@@ -234,7 +263,16 @@ public sealed class ControllerManager
             {
                 if (e.type is Sdl.EventControllerDeviceAdded or Sdl.EventControllerDeviceRemoved) changed = true;
             }
-            if (changed) RefreshPads();
+            // Seats the player rearranged, then a fresh picture of them (and of their charge every 30 seconds).
+            var rearranged = false;
+            while (_padOps.TryDequeue(out var op)) { op(); rearranged = true; }
+            if (rearranged)
+            {
+                // Rumble starts over for the new seats: a motor left running belongs to the old player.
+                for (var port = 0; port < MaxPlayers; port++) _rumbleSent[port] = -1;
+            }
+            if (changed || rearranged) RefreshPads();
+            else if (_powerClock.Elapsed.TotalSeconds >= _nextPowerCheck) PublishSeats();
 
             for (var port = 0; port < MaxPlayers; port++)
             {
@@ -480,15 +518,38 @@ public sealed class ControllerManager
             _pads.Add(pad);
             _kinds.Add(kind);
         }
-        var name = _pads.Count > 0 ? Sdl.String(Sdl.SDL_GameControllerName(_pads[0])) ?? "Controller" : "";
-        var connected = _pads.Count > 0;
+        PublishSeats(force: true);
+    }
+
+    private double _nextPowerCheck;
+    private readonly Stopwatch _powerClock = Stopwatch.StartNew();
+    private string _seatsKey = "";
+
+    /// Tells the UI who is connected, in player order, with each pad's player light set to match.
+    private void PublishSeats(bool force = false)
+    {
+        _nextPowerCheck = _powerClock.Elapsed.TotalSeconds + 30;
         Volatile.Write(ref _padCount, _pads.Count);
-        var firstKind = _kinds.Count > 0 ? _kinds[0] : PadKind.generic;
+        var seats = new List<Seat>();
+        for (var i = 0; i < _pads.Count; i++)
+        {
+            var padName = Sdl.String(Sdl.SDL_GameControllerName(_pads[i])) ?? "Controller";
+            var power = Sdl.SDL_JoystickCurrentPowerLevel(Sdl.SDL_GameControllerGetJoystick(_pads[i]));
+            seats.Add(new Seat(i + 1, padName, _kinds[i], power));
+            try { Sdl.SDL_GameControllerSetPlayerIndex(_pads[i], i < MaxPlayers ? i : -1); } catch (EntryPointNotFoundException) { }
+        }
+        var key = string.Join("|", seats);
+        if (!force && key == _seatsKey) return;
+        _seatsKey = key;
+        var name = seats.Count > 0 ? seats[0].Name : "";
+        var connected = seats.Count > 0;
+        var firstKind = seats.Count > 0 ? seats[0].Kind : PadKind.generic;
         Post(() =>
         {
             IsConnected = connected;
             Name = name;
             Kind = firstKind;
+            Seats = seats;
             ConnectionChanged?.Invoke();
         });
     }

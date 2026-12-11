@@ -11,12 +11,26 @@ public sealed class GameArtwork : Grid
     public GameArtwork(Game game, bool showsTitle = true, bool showsSystemTag = true)
     {
         ClipToBounds = true;
-        Children.Add(new Border { Background = game.System.Gradient() });
-        if (CoverArt.Load(game) is { } picture)
+        var picture = CoverArt.Load(game);
+        // Behind a picture: dark, so any margin isn't tinted by the console's colour (Switch's red showed as bands).
+        Children.Add(new Border { Background = picture != null ? new SolidColorBrush(KTheme.Graphite) : game.System.Gradient() });
+        if (picture != null)
         {
-            // A box scan rarely has the tile's shape: it fills the tile, over a blurred copy for any margin.
-            Children.Add(new Image { Source = picture, Stretch = Stretch.UniformToFill, Opacity = 0.55, Effect = new BlurEffect { Radius = 18 } });
-            Children.Add(new Image { Source = picture, Stretch = Stretch.Uniform });
+            // A cover close to the tile's shape (within 15%) fills it, trimming a little from its edges; one that
+            // isn't sits whole over a blurred copy of itself.
+            var blurred = new Image { Source = picture, Stretch = Stretch.UniformToFill, Opacity = 0.8, Effect = new BlurEffect { Radius = 18 } };
+            var cover = new Image { Source = picture, Stretch = Stretch.Uniform };
+            Children.Add(blurred);
+            Children.Add(cover);
+            var pictureAspect = picture.PixelSize.Width / (double)Math.Max(1, picture.PixelSize.Height);
+            SizeChanged += (_, e) =>
+            {
+                if (e.NewSize.Height <= 0) return;
+                var ratio = pictureAspect / (e.NewSize.Width / e.NewSize.Height);
+                var fill = ratio is > 0.85 and < 1.15;
+                cover.Stretch = fill ? Stretch.UniformToFill : Stretch.Uniform;
+                blurred.IsVisible = !fill;
+            };
             showsTitle = false;
         }
         else Children.Add(new TexelPattern(Seed(game.Title)));

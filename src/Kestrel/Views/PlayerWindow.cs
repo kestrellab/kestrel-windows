@@ -13,7 +13,7 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc, settings, cheats }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc, settings, cheats, playerOne }
     /// The cheats panel (iOS GameCheatsView): three actions, then the game's cheats.
     private List<GameCheat>? _cheats;
     private int _cheatIndex;
@@ -355,7 +355,7 @@ public sealed class PlayerWindow : Window
         _actionViews.Clear();
         var game = _session.Game;
         var header = new DockPanel();
-        var status = new StatusCluster();
+        var status = UI.HStack(10, new ControllerSeatsBadge(_app.Pad, capsules: false) { Narrow = true }, new StatusCluster());
         DockPanel.SetDock(status, Dock.Right);
         header.Children.Add(status);
         header.Children.Add(UI.HStack(6, MainWindow.MarkImage(22), KTheme.Display("Paused", 16, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center)));
@@ -477,7 +477,14 @@ public sealed class PlayerWindow : Window
                 ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind. F12 saves a screenshot."
                 : "Hold Tab to fast-forward. F12 saves a screenshot.", 11.5, opacity: 0.5);
             hint.TextWrapping = TextWrapping.Wrap;
-            actions = UI.VStack(6, resume, heading, top, saves, time, discRow, settingsRow, hint);
+            // More than one controller: pass Player 1 to the next one, round all of them (iOS's pause menu row).
+            var seats = _app.Pad.Seats;
+            Control? playerRow = seats.Count > 1 ? ActionRow(PauseItem.playerOne, $"Player 1 · {seats[0].Name} · pass to the next", Icons.Controller).With(b =>
+            {
+                b.Background = KTheme.Tint(0.045);
+                b.Tag = "plain";
+            }) : null;
+            actions = UI.VStack(6, resume, heading, top, saves, time, discRow, settingsRow, playerRow, hint);
         }
 
         var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
@@ -955,6 +962,7 @@ public sealed class PlayerWindow : Window
             PauseItem.rewind => (3, 1),
             PauseItem.disc => (4, 0),
             PauseItem.settings => (5, 0),
+            PauseItem.playerOne => (6, 0),
             _ => (5, 1),
         };
         var places = _actionViews.Keys.ToList();
@@ -1014,6 +1022,11 @@ public sealed class PlayerWindow : Window
                 break;
             case PauseItem.settings:
                 OpenSettings();
+                break;
+            case PauseItem.playerOne:
+                _app.Pad.PassPlayerOne();
+                // The seats change on the controller thread; the card shows the new Player 1 once they have.
+                DispatcherTimer.RunOnce(() => { if (_paused) BuildPauseCard(); }, TimeSpan.FromMilliseconds(150));
                 break;
             case PauseItem.disc:
                 var disc = await _session.NextDiscAsync();
