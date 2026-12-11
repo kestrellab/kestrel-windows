@@ -222,13 +222,16 @@ public sealed class SettingsView : IPage
         };
         var fps = new ToggleSwitch { IsChecked = settings.ShowFrameRate, OnContent = null, OffContent = null };
         fps.IsCheckedChanged += (_, _) => { settings.ShowFrameRate = fps.IsChecked == true; settings.Save(); };
+        var glow = new ToggleSwitch { IsChecked = settings.AmbientGlow, OnContent = null, OffContent = null };
+        glow.IsCheckedChanged += (_, _) => { settings.AmbientGlow = glow.IsChecked == true; settings.Save(); };
         var clock = new ToggleSwitch { IsChecked = settings.ShowClock, OnContent = null, OffContent = null };
         clock.IsCheckedChanged += (_, _) => { settings.ShowClock = clock.IsChecked == true; settings.Save(); };
         if (Shows("Playing")) form.Children.Add(Section("Playing",
             "Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings.",
             Row("Game language", language, () => language.SelectedIndex = (language.SelectedIndex + 1) % (languages.Length + 1)),
             Row("Show the frame rate while playing", fps, () => fps.IsChecked = !(fps.IsChecked == true)),
-            Row("Show the time while playing", clock, () => clock.IsChecked = !(clock.IsChecked == true))));
+            Row("Show the time while playing", clock, () => clock.IsChecked = !(clock.IsChecked == true)),
+            Row("Ambient glow beside the picture", glow, () => glow.IsChecked = !(glow.IsChecked == true))));
 
         if (Shows("Library")) form.Children.Add(Section("Box art",
             "Covers are looked up by the game's name in the libretro-thumbnails collection on GitHub; only the name is sent. Your own picture wins: put a PNG or JPG with the same name beside the game, or in the Covers folder in the data folder.",

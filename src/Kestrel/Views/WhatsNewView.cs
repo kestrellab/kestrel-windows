@@ -33,6 +33,8 @@ public sealed class WhatsNewView : IPage
             "Settings › Controls › Rumble turns controller rumble off, or makes it gentler."),
         (Icons.Clock, "The time while playing",
             "Settings › Playing › Show the time while playing puts the clock in the corner of the game."),
+        (Icons.Sparkle, "Ambient glow",
+            "NES, SNES, Game Boy and Game Boy Advance games light the bars beside the picture with their own colours, softly, as on iPhone. Settings › Playing turns it off."),
         (Icons.Sliders, "Sort your library",
             "The library sorts by title, recently played, most played or recently added."),
     };

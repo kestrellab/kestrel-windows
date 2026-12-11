@@ -111,6 +111,24 @@ public sealed class PlayerWindow : Window
         };
 
         var root = new Grid();
+        // Ambient glow (iOS AmbientGlow): consoles with a plain picture, drawn from the copied frame, so a GPU core
+        // never reads its picture back for it.
+        if (_app.Settings.AmbientGlow && _gpu == null && session.Game.System is GameSystem.nes or GameSystem.snes
+                or GameSystem.gb or GameSystem.gbc or GameSystem.gba or GameSystem.n64 or GameSystem.psp)
+        {
+            _glow = new Image { Stretch = Stretch.Fill, Opacity = 0, IsHitTestVisible = false, Margin = new Thickness(-60) };
+            RenderOptions.SetBitmapInterpolationMode(_glow, BitmapInterpolationMode.HighQuality);
+            root.Children.Add(_glow);
+            root.Children.Add(new Border
+            {
+                IsHitTestVisible = false,
+                Background = new RadialGradientBrush
+                {
+                    RadiusX = new RelativeScalar(0.75, RelativeUnit.Relative), RadiusY = new RelativeScalar(0.75, RelativeUnit.Relative),
+                    GradientStops = { new GradientStop(Color.FromArgb(40, 0, 0, 0), 0), new GradientStop(Color.FromArgb(200, 0, 0, 0), 1) },
+                },
+            });
+        }
         root.Children.Add(_screen);
         // Already showing in the launch window, so it carries on without a blink.
         root.Children.Add(_loading = new GameLoadingView(session.Game, immediate: true));
@@ -216,7 +234,43 @@ public sealed class PlayerWindow : Window
             }
             if (!SteadyAspect) _screen.Aspect = _prefs.AspectRatio ?? core.AspectRatio;
             _image.InvalidateVisual();
+            if (_glow != null && DateTime.UtcNow - _glowAt >= TimeSpan.FromMilliseconds(100)) SampleGlow(core.Frame, width, height);
         }
+    }
+
+    private Image? _glow;
+    private WriteableBitmap? _glowBitmap;
+    private DateTime _glowAt;
+    private const int GlowWidth = 32, GlowHeight = 18;
+
+    /// A 32x18 average of the picture, ten times a second; stretched over the window with smooth filtering it is soft
+    /// light. About 600 pixels read each time, whatever the game's size.
+    private unsafe void SampleGlow(uint[] frame, int width, int height)
+    {
+        _glowAt = DateTime.UtcNow;
+        _glowBitmap ??= new WriteableBitmap(new PixelSize(GlowWidth, GlowHeight), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+        using (var buffer = _glowBitmap.Lock())
+        {
+            for (var gy = 0; gy < GlowHeight; gy++)
+            {
+                var row = (uint*)((byte*)buffer.Address + gy * buffer.RowBytes);
+                for (var gx = 0; gx < GlowWidth; gx++)
+                {
+                    // Four points inside each cell, averaged.
+                    int r = 0, g = 0, b = 0;
+                    for (var i = 0; i < 4; i++)
+                    {
+                        var x = Math.Min(width - 1, (gx * 4 + (i & 1) * 2 + 1) * width / (GlowWidth * 4));
+                        var y = Math.Min(height - 1, (gy * 4 + (i >> 1) * 2 + 1) * height / (GlowHeight * 4));
+                        var p = frame[y * width + x];
+                        r += (int)(p >> 16 & 0xFF); g += (int)(p >> 8 & 0xFF); b += (int)(p & 0xFF);
+                    }
+                    row[gx] = 0xFF000000u | (uint)(r / 4) << 16 | (uint)(g / 4) << 8 | (uint)(b / 4);
+                }
+            }
+        }
+        if (_glow!.Source == null) { _glow.Source = _glowBitmap; _glow.Opacity = 0.7; }
+        _glow.InvalidateVisual();
     }
 
     /// GameCube and Wii: Dolphin can report 4:3 and 16:9 back and forth as its widescreen guess changes, so a new

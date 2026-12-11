@@ -128,6 +128,8 @@ public sealed class AppSettings
     public GameLanguage? GameLanguage { get; set; }
     /// A frame counter in the corner while playing.
     public bool ShowFrameRate { get; set; }
+    /// Ambient glow: the game's colours, blurred and dimmed, fill the bars beside the picture (iOS ambientGlow).
+    public bool AmbientGlow { get; set; } = true;
     /// The time of day in the corner while playing (iOS showClockInGame).
     public bool ShowClock { get; set; }
     /// Controller rumble (on by default) and its strength, 0.1 to 1 (iOS controllerRumble and its strength).
