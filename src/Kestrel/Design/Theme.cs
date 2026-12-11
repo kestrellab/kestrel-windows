@@ -87,6 +87,16 @@ public static class KTheme
         BorderThickness = new Thickness(1),
     };
 
+    /// A popup's edge: its drop shadow, and a soft glow of the brand's colours around it (violet towards the top left,
+    /// mint towards the bottom right, U blue all round).
+    public static BoxShadows SheetShadow => new(new BoxShadow { OffsetY = 14, Blur = 30, Color = Colors.Black.Opacity(0.5) },
+        new[]
+        {
+            new BoxShadow { Blur = 46, Spread = 1, Color = U.Opacity(0.22) },
+            new BoxShadow { OffsetX = -10, OffsetY = -10, Blur = 40, Color = Violet.Opacity(0.16) },
+            new BoxShadow { OffsetX = 10, OffsetY = 10, Blur = 40, Color = V.Opacity(0.14) },
+        });
+
     public static BoxShadows Shadow(Color color, double radius, double y) =>
         new(new BoxShadow { OffsetX = 0, OffsetY = y, Blur = radius, Color = color });
 

@@ -46,7 +46,7 @@ public sealed class GoogleDriveView : IPage
         {
             CornerRadius = new CornerRadius(28), ClipToBounds = true, MaxWidth = 900, MaxHeight = 760, Margin = new Thickness(32),
             Background = new SolidColorBrush(KTheme.Graphite), BorderBrush = KTheme.Tint(0.16), BorderThickness = new Thickness(1),
-            BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 30, 14), Child = layout,
+            BoxShadow = KTheme.SheetShadow, Child = layout,
         };
         Show();
     }

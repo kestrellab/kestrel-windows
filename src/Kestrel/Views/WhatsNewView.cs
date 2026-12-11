@@ -35,6 +35,8 @@ public sealed class WhatsNewView : IPage
             "Settings › Playing › Show the time while playing puts the clock in the corner of the game."),
         (Icons.Sparkle, "Ambient glow",
             "NES, SNES, Game Boy and Game Boy Advance games light the bars beside the picture with their own colours, softly, as on iPhone. Settings › Playing turns it off."),
+        (Icons.Sparkle, "A soft glow around popups",
+            "Settings, a game's page, the pause card and other popups have a faint glow of Kestrel Lab's colours around them."),
         (Icons.Sliders, "Sort your library",
             "The library sorts by title, recently played, most played or recently added."),
     };
@@ -65,7 +67,7 @@ public sealed class WhatsNewView : IPage
         card.Margin = new Thickness(24, 36);
         card.HorizontalAlignment = HorizontalAlignment.Center;
         card.VerticalAlignment = VerticalAlignment.Center;
-        card.BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.45), 30, 14);
+        card.BoxShadow = KTheme.SheetShadow;
         var button = OnboardingView.Primary("Continue", Close);
         button.Margin = new Thickness(22, 14, 22, 22);
         var layout = new DockPanel();

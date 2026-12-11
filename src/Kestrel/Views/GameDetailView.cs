@@ -33,7 +33,7 @@ public sealed class GameDetailView : IPage
             Margin = new Thickness(32),
             BorderBrush = KTheme.Tint(0.16),
             BorderThickness = new Thickness(1),
-            BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 30, 14),
+            BoxShadow = KTheme.SheetShadow,
         };
         Build();
     }

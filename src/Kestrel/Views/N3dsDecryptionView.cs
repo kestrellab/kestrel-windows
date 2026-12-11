@@ -52,7 +52,7 @@ public sealed class N3dsDecryptionView : IPage
         card.Width = 460;
         card.HorizontalAlignment = HorizontalAlignment.Center;
         card.VerticalAlignment = VerticalAlignment.Center;
-        card.BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.45), 30, 14);
+        card.BoxShadow = KTheme.SheetShadow;
         _root.Children.Add(card);
         Start();
     }

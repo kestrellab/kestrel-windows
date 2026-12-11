@@ -53,7 +53,7 @@ public sealed class CoverPickerView : IPage
             CornerRadius = new CornerRadius(28), ClipToBounds = true, MaxWidth = 1100, MaxHeight = 760, Margin = new Thickness(32),
             Background = new SolidColorBrush(KTheme.Graphite),
             BorderBrush = KTheme.Tint(0.16), BorderThickness = new Thickness(1),
-            BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 30, 14),
+            BoxShadow = KTheme.SheetShadow,
             Child = layout,
         };
         Search();

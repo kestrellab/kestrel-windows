@@ -46,7 +46,7 @@ public sealed class QuickPanel : IPage
         _root.HorizontalAlignment = HorizontalAlignment.Right;
         _root.VerticalAlignment = VerticalAlignment.Top;
         _root.Margin = new Thickness(12, 58, 12, 8);
-        _root.BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.45), 30, 14);
+        _root.BoxShadow = KTheme.SheetShadow;
         Build();
     }
 

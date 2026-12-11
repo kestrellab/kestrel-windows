@@ -325,7 +325,7 @@ public sealed class HostedPlayerWindow : Window
             Background = KTheme.Linear(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 1, RelativeUnit.Relative),
                 (Blend(KTheme.Violet, 0.18), 0), (KTheme.Substrate, 0.5), (Blend(KTheme.U, 0.09), 1)),
             BorderBrush = KTheme.Tint(0.16), BorderThickness = new Thickness(1),
-            BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.45), 15, 5),
+            BoxShadow = KTheme.SheetShadow,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
         _layer.Children.Clear();

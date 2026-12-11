@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
@@ -47,7 +48,7 @@ public sealed class SettingsView : IPage
             Background = new SolidColorBrush(KTheme.Substrate),
             BorderBrush = KTheme.Tint(0.16),
             BorderThickness = new Thickness(1),
-            BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 30, 14),
+            BoxShadow = KTheme.SheetShadow,
         };
         // Cloud Sync's page follows a pass as it runs: the status line live, the page again when it starts and ends.
         var wasSyncing = _app.Syncing;
