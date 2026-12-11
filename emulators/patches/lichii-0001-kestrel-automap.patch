@@ -2,14 +2,14 @@ diff --git a/src/lichii_cmd/lichii.cpp b/src/lichii_cmd/lichii.cpp
 index 10088f8..32dcad1 100644
 --- a/src/lichii_cmd/lichii.cpp
 +++ b/src/lichii_cmd/lichii.cpp
-@@ -678,6 +678,39 @@ extern "C" SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv) {
+@@ -678,6 +678,38 @@ extern "C" SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv) {
          return SDL_APP_FAILURE;
      }
  
 +    // Kestrel Lab: with KESTREL_AUTOMAP set, player 1 uses the first game controller, mapped as the Qt
 +    // frontend's auto-map does, unless the config already maps a controller for player 1.
 +    if (std::getenv("KESTREL_AUTOMAP") != nullptr) {
-+        auto players = Settings::values.players.GetValue();
++        auto& players = Settings::values.players.GetValue(); // a reference: edited in place
 +        auto& player = players[0];
 +        const bool mapped = std::any_of(player.buttons.begin(), player.buttons.end(), [](const std::string& b) {
 +            return b.find("engine:sdl") != std::string::npos;
@@ -27,7 +27,6 @@ index 10088f8..32dcad1 100644
 +                    player.analogs[index] = param.Serialize();
 +                }
 +                player.connected = true;
-+                Settings::values.players.SetValue(players);
 +                LOG_INFO(Frontend, "Kestrel Lab: player 1 on {}", device.Get("display", "a controller"));
 +                found = true;
 +                break;

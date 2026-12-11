@@ -148,6 +148,7 @@ public sealed class PlayerWindow : Window
     {
         if (_closing) return;
         RefreshBitmap();
+        SettleAspect();
         if (_shownSerial >= 0) _loading?.Finish();
         if (_gpu?.Presenter is { Active: false } && _image.Opacity == 0)
         {
@@ -180,9 +181,25 @@ public sealed class PlayerWindow : Window
                 for (var y = 0; y < height; y++)
                     Buffer.MemoryCopy(frame + y * width, (byte*)buffer.Address + y * buffer.RowBytes, buffer.RowBytes, width * 4);
             }
-            _screen.Aspect = _prefs.AspectRatio ?? core.AspectRatio;
+            if (!SteadyAspect) _screen.Aspect = _prefs.AspectRatio ?? core.AspectRatio;
             _image.InvalidateVisual();
         }
+    }
+
+    /// GameCube and Wii: Dolphin can report 4:3 and 16:9 back and forth as its widescreen guess changes, so a new
+    /// aspect is taken only once it has held for 2 s (in both picture paths). Other cores follow the core every frame.
+    private bool SteadyAspect => _session.Game.System is GameSystem.gamecube or GameSystem.wii;
+    private float _aspectSeen;
+    private DateTime _aspectSeenAt;
+
+    private void SettleAspect()
+    {
+        if (!SteadyAspect || _prefs.AspectRatio != null) return;
+        var aspect = _session.Core.AspectRatio;
+        if (aspect <= 0) return;
+        if (Math.Abs(aspect - _aspectSeen) > 0.001f) { _aspectSeen = aspect; _aspectSeenAt = DateTime.UtcNow; return; }
+        if (Math.Abs(_screen.Aspect - aspect) > 0.001 && DateTime.UtcNow - _aspectSeenAt >= TimeSpan.FromSeconds(2))
+            _screen.Aspect = aspect;
     }
 
     /// The current picture as a PNG, for a save state's thumbnail.

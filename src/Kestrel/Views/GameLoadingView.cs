@@ -34,13 +34,12 @@ public sealed class GameLoadingView : Grid
 
         // Backdrop: graphite, the cover blurred and enlarged (or the console's gradient), a brand tint, a dark vignette.
         Children.Add(new Border { Background = KTheme.Solid(KTheme.Graphite) });
-        if (CoverArt.Load(game) is { } cover)
-            Children.Add(new Image
-            {
-                Source = cover, Stretch = Stretch.UniformToFill, Opacity = 0.75, Effect = new BlurEffect { Radius = 22 },
-                RenderTransform = new ScaleTransform(1.2, 1.2),
-            });
-        else Children.Add(new Border { Background = game.System.Gradient(), Opacity = 0.6 });
+        // As on iPhone, the game's artwork view itself (its box art, or the generated cover: gradient, pattern) is blurred,
+        // so every game gets the blurred backdrop, not only those with box art.
+        Children.Add(new GameArtwork(game, showsTitle: false, showsSystemTag: false)
+        {
+            Opacity = 0.75, Effect = new BlurEffect { Radius = 22 }, RenderTransform = new ScaleTransform(1.2, 1.2),
+        });
         Children.Add(new Border
         {
             Background = KTheme.Linear(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 1, RelativeUnit.Relative),

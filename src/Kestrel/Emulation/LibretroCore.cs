@@ -430,6 +430,20 @@ public sealed unsafe class LibretroCore : IDisposable
         return text == null ? IntPtr.Zero : GlContext.ProcAddress(text);
     }
 
+    private string? _lastGeometry;
+    private int _geometryLogs;
+
+    /// GameCube and Wii only: each change of the geometry Dolphin reports, to the log (at most 200 a game).
+    private void LogGeometry(string call, GameGeometry g)
+    {
+        if (Name != "dolphin-emu" || _geometryLogs >= 200) return;
+        var text = $"{g.BaseWidth}x{g.BaseHeight} (max {g.MaxWidth}x{g.MaxHeight}), aspect {g.AspectRatio:0.####}";
+        if (text == _lastGeometry) return;
+        _lastGeometry = text;
+        _geometryLogs++;
+        Models.Log.Write($"geometry: {call} {text}");
+    }
+
     private void UpdateAspect(GameGeometry geometry)
     {
         AspectRatio = geometry.AspectRatio > 0 ? geometry.AspectRatio
@@ -568,9 +582,11 @@ public sealed unsafe class LibretroCore : IDisposable
                 *(IntPtr*)data = LogThunk.Entry;
                 return true;
             case EnvSetGeometry:
+                LogGeometry("SET_GEOMETRY", *(GameGeometry*)data);
                 UpdateAspect(*(GameGeometry*)data);
                 return true;
             case EnvSetSystemAvInfo:
+                LogGeometry("SET_SYSTEM_AV_INFO", ((SystemAvInfo*)data)->Geometry);
                 AvInfo = *(SystemAvInfo*)data;
                 UpdateAspect(AvInfo.Geometry);
                 _gl?.EnsureFramebuffer((int)AvInfo.Geometry.MaxWidth, (int)AvInfo.Geometry.MaxHeight);
