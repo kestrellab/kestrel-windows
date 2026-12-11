@@ -304,8 +304,62 @@ public sealed class ControllerManager
                 held = null;
                 Array.Clear(previous);
             }
+            PollMotion();
             Thread.Sleep(4);
         }
+    }
+
+    // MARK: Wii motion from player 1's gyro
+
+    private IntPtr _motionPad;
+    private bool _motionReady;
+    private ulong _gyroStamp;
+    private long _gyroTicks;
+
+    /// Turns player 1's sensors on only while a Wii game asks for controller gyro, and feeds them to WiiMotion.
+    private unsafe void PollMotion()
+    {
+        var pad = WiiMotion.WantsControllerGyro && _pads.Count > 0 ? _pads[0] : IntPtr.Zero;
+        if (pad != _motionPad)
+        {
+            if (_motionPad != IntPtr.Zero && _motionReady && _pads.Contains(_motionPad))
+            {
+                Sdl.SDL_GameControllerSetSensorEnabled(_motionPad, Sdl.SensorAccel, 0);
+                Sdl.SDL_GameControllerSetSensorEnabled(_motionPad, Sdl.SensorGyro, 0);
+            }
+            _motionPad = pad;
+            _motionReady = false;
+            _gyroStamp = 0;
+            _gyroTicks = 0;
+            if (pad != IntPtr.Zero)
+            {
+                _motionReady = Sdl.SDL_GameControllerHasSensor(pad, Sdl.SensorAccel) != 0 && Sdl.SDL_GameControllerHasSensor(pad, Sdl.SensorGyro) != 0
+                    && Sdl.SDL_GameControllerSetSensorEnabled(pad, Sdl.SensorAccel, 1) == 0 && Sdl.SDL_GameControllerSetSensorEnabled(pad, Sdl.SensorGyro, 1) == 0;
+                Models.Log.Write(_motionReady ? $"motion: {Name}'s gyro is on" : $"motion: {Name} has no gyro SDL can read");
+            }
+        }
+        if (pad == IntPtr.Zero || !_motionReady) return;
+        float* a = stackalloc float[3];
+        float* g = stackalloc float[3];
+        ulong accelStamp, gyroStamp;
+        if (Sdl.SDL_GameControllerGetSensorDataWithTimestamp(pad, Sdl.SensorGyro, &gyroStamp, g, 3) != 0) return;
+        if (Sdl.SDL_GameControllerGetSensorDataWithTimestamp(pad, Sdl.SensorAccel, &accelStamp, a, 3) != 0) return;
+        double dt;
+        if (gyroStamp != 0)
+        {
+            if (gyroStamp == _gyroStamp) return;
+            dt = _gyroStamp == 0 || gyroStamp < _gyroStamp ? 0 : (gyroStamp - _gyroStamp) / 1e6;
+            _gyroStamp = gyroStamp;
+        }
+        else
+        {
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            dt = _gyroTicks == 0 ? 0 : (now - _gyroTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
+            _gyroTicks = now;
+        }
+        // SDL: +X right, +Y up, +Z toward the player, held like a controller. The remote: +X left, +Y back, +Z up.
+        const float gravity = 9.80665f;
+        Emulation.WiiMotion.Feed(-a[0] / gravity, a[2] / gravity, a[1] / gravity, -g[0], g[2], g[1], dt);
     }
 
     private static void Post(Action action) => Dispatcher.UIThread.Post(action);

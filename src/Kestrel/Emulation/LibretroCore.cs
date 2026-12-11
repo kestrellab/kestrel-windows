@@ -25,7 +25,7 @@ public sealed unsafe class LibretroCore : IDisposable
     public const uint MemorySaveRam = 0;
 
     private const uint EnvSetHwRender = 14, EnvGetPreferredHwRender = 56;
-    private const uint EnvGetRumbleInterface = 23;
+    private const uint EnvGetRumbleInterface = 23, EnvGetSensorInterface = 25;
     /// Rumble requests from the core: port, strong motor, strength (0-65535).
     public static Action<int, bool, ushort>? Rumble;
 
@@ -585,6 +585,9 @@ public sealed unsafe class LibretroCore : IDisposable
             case EnvGetAudioVideoEnable:
                 if (data != null) *(int*)data = 3;
                 return true;
+            case EnvGetSensorInterface when WiiMotion.Offered:
+                *(WiiMotion.SensorInterface*)data = WiiMotion.Interface;
+                return true;
             case EnvGetRumbleInterface:
                 *(IntPtr*)data = (IntPtr)(delegate* unmanaged[Cdecl]<uint, int, ushort, byte>)&SetRumbleState;
                 return true;
@@ -836,6 +839,9 @@ public sealed unsafe class LibretroCore : IDisposable
             case DeviceAnalog:
                 return index < 2 && id < 2 ? core.Axis((int)port, (int)index, (int)id) : (short)0;
             case DevicePointer when port == 0 && index == 0:
+                // Wii motion aims while the mouse rests.
+                if (id < 2 && WiiMotion.AimActive && System.Environment.TickCount64 > MouseAimUntil)
+                    return id == 0 ? WiiMotion.AimX : WiiMotion.AimY;
                 return id switch
                 {
                     0 => PointerX,
@@ -855,6 +861,11 @@ public sealed unsafe class LibretroCore : IDisposable
     /// -0x8000 off it. Set by the player window.
     public static volatile short PointerX = -0x8000, PointerY = -0x8000;
     public static volatile bool PointerDown;
+    /// Until when (Environment.TickCount64) the mouse has the pointer after it last moved, over Wii motion aiming.
+    public static long MouseAimUntil;
+
+    /// Plugs a device into a port again (Dolphin asks again whether it has motion sensors). The core's thread only.
+    public void SetPortDevice(uint port, uint device) => _setControllerPortDevice(port, device);
 
     public static string Describe(string dllPath)
     {

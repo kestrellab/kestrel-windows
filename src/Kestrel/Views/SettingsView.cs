@@ -165,6 +165,31 @@ public sealed class SettingsView : IPage
             Labeled("Switch tab", padKind.Has(PadAction.tabs) ? padKind.Name(PadAction.tabs) : "Not on this controller"),
             Labeled("Quick menu", padKind.Name(PadAction.menu)), Labeled("Pause a game", $"Hold {padKind.Name(PadAction.menu)}, or Home")));
 
+        // Wii motion: each Wii game turns it on in its pause card (Game settings > Motion controls).
+        var combo = new ComboBox { ItemsSource = AppSettings.RecenterCombos, SelectedIndex = Math.Max(0, Array.IndexOf(AppSettings.RecenterCombos, settings.RecenterCombo)), MinWidth = 140 };
+        combo.SelectionChanged += (_, _) => { settings.RecenterCombo = AppSettings.RecenterCombos[Math.Max(0, combo.SelectedIndex)]; settings.Save(); _app.ApplyMotionSettings(); };
+        var recenterKey = new ComboBox { ItemsSource = AppSettings.RecenterKeys, SelectedIndex = Math.Max(0, Array.IndexOf(AppSettings.RecenterKeys, settings.RecenterKey)), MinWidth = 140 };
+        recenterKey.SelectionChanged += (_, _) => { settings.RecenterKey = AppSettings.RecenterKeys[Math.Max(0, recenterKey.SelectedIndex)]; settings.Save(); };
+        var dsu = new TextBox { Text = $"{settings.DsuHost}:{settings.DsuPort}", MinWidth = 170 };
+        dsu.LostFocus += (_, _) =>
+        {
+            var text = dsu.Text?.Trim() ?? "";
+            var colon = text.LastIndexOf(':');
+            var host = colon > 0 ? text[..colon] : text;
+            var port = colon > 0 && int.TryParse(text[(colon + 1)..], out var dsuPort) && dsuPort is > 0 and < 65536 ? dsuPort : 26760;
+            if (host.Length == 0) host = "127.0.0.1";
+            settings.DsuHost = host;
+            settings.DsuPort = port;
+            settings.Save();
+            dsu.Text = $"{host}:{port}";
+            _app.ApplyMotionSettings();
+        };
+        form.Children.Add(Section("Wii motion",
+            "Tilt, shake, swing and aim in Wii games with a controller's gyro (DualSense, DualShock 4, Switch Pro, Joy-Con) or a DSU server (a phone app, DS4Windows, BetterJoy). Turn it on per game in its pause card: Game settings › Motion controls. To recenter, point at the middle of the screen and press Recenter.",
+            Row("Recenter on the controller", combo, () => combo.SelectedIndex = (combo.SelectedIndex + 1) % AppSettings.RecenterCombos.Length),
+            Row("Recenter on the keyboard", recenterKey, () => recenterKey.SelectedIndex = (recenterKey.SelectedIndex + 1) % AppSettings.RecenterKeys.Length),
+            Row("DSU server", dsu, () => dsu.Focus())));
+
         form.Children.Add(Section("Keyboard", "Player 1 can also play on the keyboard.",
             Labeled("Move", "Arrow keys"), Labeled("Open", "Return or Space"), Labeled("Back", "Escape"),
             Labeled("Switch tab", "[ and ]"), Labeled("Quick menu", "M"),

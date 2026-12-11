@@ -69,6 +69,12 @@ internal static unsafe class Sdl
     [DllImport(Lib)] public static extern int SDL_GameControllerGetType(IntPtr controller);
     [DllImport(Lib)] public static extern ushort SDL_GameControllerGetVendor(IntPtr controller);
     [DllImport(Lib)] public static extern ushort SDL_GameControllerGetProduct(IntPtr controller);
+    // Motion sensors (SDL 2.0.14; the timestamped read is 2.26). Accelerometer in m/s², gyro in rad/s, with the
+    // controller held in front of you: +X right, +Y up, +Z toward you.
+    public const int SensorAccel = 1, SensorGyro = 2;
+    [DllImport(Lib)] public static extern int SDL_GameControllerHasSensor(IntPtr controller, int type);
+    [DllImport(Lib)] public static extern int SDL_GameControllerSetSensorEnabled(IntPtr controller, int type, int enabled);
+    [DllImport(Lib)] public static extern unsafe int SDL_GameControllerGetSensorDataWithTimestamp(IntPtr controller, int type, ulong* timestamp, float* data, int count);
     [DllImport(Lib)] public static extern int SDL_JoystickInstanceID(IntPtr joystick);
     [DllImport(Lib)] public static extern int SDL_JoystickGetDeviceInstanceID(int index);
     [DllImport(Lib)] public static extern int SDL_JoystickCurrentPowerLevel(IntPtr joystick);

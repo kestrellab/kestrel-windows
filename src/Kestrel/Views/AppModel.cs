@@ -18,9 +18,19 @@ public sealed class AppModel
     public MenuAudio Audio { get; }
     public MainWindow Window { get; }
 
+    /// Wii motion's DSU server and Recenter buttons, from Settings.
+    public void ApplyMotionSettings()
+    {
+        Emulation.DsuClient.Host = Settings.DsuHost;
+        Emulation.DsuClient.Port = Settings.DsuPort;
+        Emulation.EmulatorSession.RecenterButtons = Settings.RecenterCombo;
+        Emulation.DsuClient.Restart();
+    }
+
     public AppModel(MainWindow window)
     {
         Window = window;
+        ApplyMotionSettings();
         Audio = new MenuAudio(() => Settings.SoundLevel, () => Settings.MusicLevel);
         Audio.MusicChanged();
         Pad.OnCommand = command =>

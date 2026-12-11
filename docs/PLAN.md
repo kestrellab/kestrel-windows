@@ -81,6 +81,20 @@ Host work this needs:
   rewind or cheats from Kestrel Lab). PS3 needs the player's own firmware (PS3UPDAT.PUP, installed through
   RPCS3); Xbox 360 needs none. Both need a strong GPU (Vulkan or Direct3D 12).
 
+- **Wii motion and aiming** (2026-12-10, done; the iPhone's phone motion, from PC sources). Per Wii game (pause card,
+  Game settings): Motion controls off / controller gyro / DSU, Aim with motion, sensitivity, invert, Recenter.
+  Sources: player 1's gyro through SDL's sensor API (DualSense, DualShock 4, Switch Pro, Joy-Con), or a DSU
+  ("cemuhook") server, default 127.0.0.1:26760, set in Settings > Wii motion. Accelerometer and gyro reach Dolphin
+  through the libretro sensor interface (Emulation/WiiMotion.cs); aiming integrates the gyro into yaw and pitch from
+  the recentred direction (about ±25° by ±15° across the screen at 1×) into the libretro pointer, with the mouse
+  taking over for 1.5 s after it moves. Recenter: L3 + R3 (or Select + R3 / Select + L3) and Home on the keyboard,
+  both changeable in Settings. Nothing is read, polled or opened while a game has motion off; no other core is
+  offered the sensor interface. Not yet: right-stick aiming (the Wii Remote's right stick tilts and swings),
+  choosing which player's controller gives motion.
+- **Controllers by their labels** (2026-12-10, done): each pad's kind from SDL (Xbox, PlayStation, Nintendo,
+  GameCube-shaped, N64, Wii Remote, Wii Remote and Nunchuk); buttons read by label, hints drawn as that pad's
+  buttons; SDL's Wii Remote driver on.
+
 ## Milestone 3: two-way Cloud Sync
 
 - Port SyncEngine.swift: publish this PC's `device-<UUID>.json`, upload blobs (with 32 MB parts), merge revisions by

@@ -4,7 +4,8 @@ using System.Text.Json.Serialization;
 namespace Kestrel.Models;
 
 /// One game's own settings (iOS GamePreferences), kept by library id in game-preferences.json in the data folder, so
-/// another game on the same core keeps its defaults. Only what a PC can do: no touch, TV, MetalFX or motion rows.
+/// another game on the same core keeps its defaults. Only what a PC can do: no touch, TV or MetalFX rows; motion comes
+/// from a controller's gyro or a DSU server instead of the phone.
 public sealed class GamePreferences
 {
     public enum AspectMode { original, standard, wide }
@@ -20,6 +21,25 @@ public sealed class GamePreferences
     public bool DsSwapScreens { get; set; }
     /// HD texture packs load when the game has one (TexturePacks); this turns them off without removing the pack.
     public bool HdTextures { get; set; } = true;
+
+    /// Wii: where Wii Remote motion comes from (WiiMotion). Off costs nothing.
+    public enum MotionSource { off, gyro, dsu }
+
+    [JsonConverter(typeof(JsonStringEnumConverter<MotionSource>))]
+    public MotionSource Motion { get; set; } = MotionSource.off;
+    /// Wii: pointing the controller moves the Wii pointer (the mouse still wins while it moves).
+    public bool AimWithMotion { get; set; } = true;
+    public double MotionSensitivity { get; set; } = 1;
+    public static readonly double[] Sensitivities = { 0.5, 0.75, 1, 1.25, 1.5, 2 };
+    /// Wii: pointing up moves the pointer down.
+    public bool MotionInvert { get; set; }
+
+    public static string MotionTitle(MotionSource source) => source switch
+    {
+        MotionSource.gyro => "Controller gyro",
+        MotionSource.dsu => "DSU",
+        _ => "Off",
+    };
 
     public static string AspectTitle(AspectMode mode) => mode switch
     {

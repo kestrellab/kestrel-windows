@@ -156,6 +156,7 @@ public sealed class EmulatorSession : IDisposable
             try
             {
                 CoreAssets.Install(dll, AppPaths.SystemFiles);
+                WiiMotion.Configure(game, GamePreferences.For(game.Id));
                 var core = LibretroCore.Load(dll, AppPaths.SystemFiles, AppPaths.Saves);
                 core.GameOptions = GamePreferences.For(game.Id).CoreOptions(game);
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable };
@@ -354,6 +355,7 @@ public sealed class EmulatorSession : IDisposable
     /// Shuts down on this thread, where the core has always run: after the loop ends, and after a fault too.
     private void Finish()
     {
+        WiiMotion.Configure(null, null);
         LibretroCore.Rumble = null;
         _pad.StopRumble();
         while (_jobs.TryDequeue(out var job))
@@ -410,6 +412,7 @@ public sealed class EmulatorSession : IDisposable
     private int ButtonsFor(int port)
     {
         var raw = _pad.PadButtons(port);
+        if (port == 0 && WiiMotion.Enabled) raw = RecenterCombo(raw);
         if (port == 0 && TriggerRewind && (raw & BothTriggers) == BothTriggers) raw &= ~BothTriggers;
         var pad = Remap(raw);
         if (port != 0) return pad;
@@ -433,6 +436,35 @@ public sealed class EmulatorSession : IDisposable
         if (_frame < _startPulseUntil) pad |= start;
         return pad | _pad.KeyboardButtons;
     }
+
+    /// Wii motion's Recenter on the controller: the first button held, then the second pressed. The second
+    /// doesn't reach the game while the first is held (R3 is the Wii Remote's Home).
+    public static string RecenterButtons = "L3 + R3";
+    private bool _recenterHeld;
+    public event Action? Recentered;
+
+    private int RecenterCombo(int raw)
+    {
+        var (first, second) = RecenterButtons switch
+        {
+            "Select + R3" => (ControllerManager.RetroSelect, ControllerManager.RetroR3),
+            "Select + L3" => (ControllerManager.RetroSelect, ControllerManager.RetroL3),
+            "L3 + R3" => (ControllerManager.RetroL3, ControllerManager.RetroR3),
+            _ => (-1, -1),
+        };
+        if (first < 0 || (raw & (1 << first)) == 0) { _recenterHeld = false; return raw; }
+        if ((raw & (1 << second)) != 0)
+        {
+            if (!_recenterHeld) { WiiMotion.Recenter(); Recentered?.Invoke(); }
+            _recenterHeld = true;
+            return raw & ~(1 << second);
+        }
+        _recenterHeld = false;
+        return raw;
+    }
+
+    /// Motion turned on or off: Dolphin asks again for sensors when the Wii Remote is plugged in again.
+    public Task<bool> RefreshMotionAsync() => Invoke(() => { Core.SetPortDevice(0, 1); return true; });
 
     /// The d-pad, sticks and Start keep their jobs; every other button presses what the player's profile says.
     private int Remap(int raw)

@@ -128,6 +128,14 @@ public sealed class AppSettings
     /// Menu music (an ambient chord, as on iPhone); off by default there too.
     public double MusicLevel { get; set; }
     public bool KeepAwake { get; set; } = true;
+    /// Wii motion from a DSU ("cemuhook") server: a phone app, DS4Windows, BetterJoy. Used only by games set to DSU.
+    public string DsuHost { get; set; } = "127.0.0.1";
+    public int DsuPort { get; set; } = 26760;
+    /// Wii motion: the controller buttons and keyboard key that make where the player points the middle of the screen.
+    public string RecenterCombo { get; set; } = "L3 + R3";
+    public string RecenterKey { get; set; } = "Home";
+    public static readonly string[] RecenterCombos = { "L3 + R3", "Select + R3", "Select + L3", "Off" };
+    public static readonly string[] RecenterKeys = { "Home", "End", "F5", "F6", "F7", "F8", "Insert", "Off" };
     /// Look up box art by name in the libretro-thumbnails database (iOS does this on import).
     public bool FetchCovers { get; set; } = true;
     /// Seconds between automatic saves while playing; 0 is off (iOS RewindTimelineView.intervals).

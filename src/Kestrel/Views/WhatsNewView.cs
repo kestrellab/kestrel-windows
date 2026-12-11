@@ -14,6 +14,14 @@ public sealed class WhatsNewView : IPage
 {
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Controller, "Wii motion and aiming",
+            "Tilt, shake and swing in Wii games with a controller's gyro (DualSense, DualShock 4, Switch Pro, Joy-Con) or a DSU server, and aim the pointer by pointing. Turn it on in a Wii game's pause card: Game settings › Motion controls. Recenter with L3 + R3 or Home."),
+        (Icons.Controller, "Every controller reads right",
+            "Buttons go by what's printed on them, so a console's own controller works as standard: a GameCube controller's big A is A. Wii Remotes pair over Bluetooth, and the button hints look like your controller's buttons."),
+        (Icons.Photo, "HD texture packs",
+            "GameCube, Wii, PSP, 3DS and Switch games load HD texture packs. Add one on the game's page or drop it on the window."),
+        (Icons.Folder, "Add files",
+            "Drop anything on the window or in Settings › Add files: games, BIOS and keys, manuals, saves, save states, GameCube memory-card saves and texture packs each go where they belong."),
         (Icons.Controller, "Switch, Xbox 360 and PS3",
             "Switch games play on Ryujinx, Xbox 360 games on Xenia and PS3 games on RPCS3, full screen from your library. Hold Start and Back to come back. Switch needs your prod.keys and PS3 your PS3UPDAT.PUP (Settings › System files)."),
         (Icons.Key, "Encrypted 3DS games",

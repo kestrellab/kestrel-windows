@@ -20,7 +20,7 @@ public sealed class PlayerWindow : Window
     private const int CheatActions = 3;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, resolution, widescreen, dsSwap, hdTextures }
+    private enum SettingRow { aspect, smooth, resolution, widescreen, dsSwap, hdTextures, motion, aimMotion, sensitivity, invert, recenter }
     private readonly GamePreferences _prefs;
     /// The game's own settings, open in the card (iOS GamePreferencesView).
     private List<SettingRow>? _settingRows;
@@ -113,6 +113,7 @@ public sealed class PlayerWindow : Window
             _app.Window.ShowToast("The game stopped because of an error. Details are in the log.");
         });
         _session.Crashed += _ => Stopped();
+        _session.Recentered += () => Dispatcher.UIThread.Post(() => _app.Window.ShowToast("Recentered"));
         if (_session.Fault != null) Stopped();
         _app.Pad.OnGuide = () => { if (_paused) Resume(); else Pause(); };
         _app.Pad.ActiveSystem = _session.Game.System;
@@ -242,6 +243,8 @@ public sealed class PlayerWindow : Window
         LibretroCore.PointerX = inside ? (short)Math.Round(x * 0x7FFF) : (short)-0x8000;
         LibretroCore.PointerY = inside ? (short)Math.Round(y * 0x7FFF) : (short)-0x8000;
         if (down is bool pressed) LibretroCore.PointerDown = pressed && inside;
+        // The mouse has the Wii pointer for 1.5 s after it moves; then motion aiming takes over again.
+        if (inside) LibretroCore.MouseAimUntil = Environment.TickCount64 + 1500;
     }
 
     // MARK: Keyboard
@@ -268,6 +271,12 @@ public sealed class PlayerWindow : Window
         }
         if (e.Key == Key.Escape) { Pause(); return; }
         if (e.Key == Key.F12 && KeyboardButton(e.Key) == null) { SaveScreenshot(); return; }
+        if (WiiMotion.Enabled && e.Key.ToString() == _app.Settings.RecenterKey && KeyboardButton(e.Key) == null)
+        {
+            WiiMotion.Recenter();
+            _app.Window.ShowToast("Recentered");
+            return;
+        }
         if (KeyboardButton(e.Key) is int id) { _app.Pad.SetKeyboardButton(id, true); return; }
         // Keys the player hasn't given to a button: Tab fast-forwards, Backspace rewinds, while held.
         if (e.Key == Key.Tab) _session.FastForwardHeld = true;
@@ -697,12 +706,29 @@ public sealed class PlayerWindow : Window
         if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
         if (TexturePacks.Option(system) != null) _settingRows.Add(SettingRow.hdTextures);
+        AddMotionRows();
         _settingIndex = 0;
         BuildPauseCard();
     }
 
+    /// Wii: motion, and once it's on, how it aims.
+    private void AddMotionRows()
+    {
+        if (_settingRows == null || _session.Game.System != GameSystem.wii) return;
+        _settingRows.RemoveAll(row => row >= SettingRow.motion);
+        _settingRows.Add(SettingRow.motion);
+        if (_prefs.Motion == GamePreferences.MotionSource.off) return;
+        _settingRows.Add(SettingRow.aimMotion);
+        if (_prefs.AimWithMotion) _settingRows.AddRange(new[] { SettingRow.sensitivity, SettingRow.invert, SettingRow.recenter });
+    }
+
     private static string SettingTitle(SettingRow row) => row switch
     {
+        SettingRow.motion => "Motion controls",
+        SettingRow.aimMotion => "Aim with motion",
+        SettingRow.sensitivity => "Aim sensitivity",
+        SettingRow.invert => "Invert aim",
+        SettingRow.recenter => "Recenter (point at the middle, then press)",
         SettingRow.aspect => "Aspect ratio",
         SettingRow.smooth => "Smooth pixels",
         SettingRow.resolution => "Internal resolution",
@@ -723,6 +749,13 @@ public sealed class PlayerWindow : Window
                 ? GamePreferences.ResolutionTitle(system, _prefs.Resolution.Length > 0 ? _prefs.Resolution : r.standard) : "",
             SettingRow.widescreen => OnOff(_prefs.Widescreen),
             SettingRow.hdTextures => !TexturePacks.HasPack(_session.Game) ? "No pack" : OnOff(_prefs.HdTextures),
+            SettingRow.motion => GamePreferences.MotionTitle(_prefs.Motion)
+                + (_prefs.Motion == GamePreferences.MotionSource.off || WiiMotion.Receiving ? ""
+                    : _prefs.Motion == GamePreferences.MotionSource.dsu ? " · no server" : " · no gyro"),
+            SettingRow.aimMotion => OnOff(_prefs.AimWithMotion),
+            SettingRow.sensitivity => $"{_prefs.MotionSensitivity:0.##}×",
+            SettingRow.invert => OnOff(_prefs.MotionInvert),
+            SettingRow.recenter => "Recenter",
             _ => OnOff(_prefs.DsSwapScreens),
         };
     }
@@ -741,12 +774,38 @@ public sealed class PlayerWindow : Window
             case SettingRow.widescreen: _prefs.Widescreen = !_prefs.Widescreen; break;
             case SettingRow.dsSwap: _prefs.DsSwapScreens = !_prefs.DsSwapScreens; break;
             case SettingRow.hdTextures: _prefs.HdTextures = !_prefs.HdTextures; break;
+            case SettingRow.motion:
+                var sources = Enum.GetValues<GamePreferences.MotionSource>();
+                _prefs.Motion = sources[(Array.IndexOf(sources, _prefs.Motion) + step + sources.Length) % sources.Length];
+                _prefs.Save(_session.Game.Id);
+                WiiMotion.Configure(_session.Game, _prefs);
+                AddMotionRows();
+                BuildPauseCard();
+                await _session.RefreshMotionAsync();
+                return;
+            case SettingRow.aimMotion: _prefs.AimWithMotion = !_prefs.AimWithMotion; break;
+            case SettingRow.invert: _prefs.MotionInvert = !_prefs.MotionInvert; break;
+            case SettingRow.sensitivity:
+                var levels = GamePreferences.Sensitivities;
+                var level = Array.IndexOf(levels, _prefs.MotionSensitivity);
+                _prefs.MotionSensitivity = levels[(Math.Max(0, level < 0 ? 2 : level) + step + levels.Length) % levels.Length];
+                break;
+            case SettingRow.recenter:
+                WiiMotion.Recenter();
+                _app.Window.ShowToast("Recentered: where you point now is the middle of the screen");
+                return;
             case SettingRow.resolution when GamePreferences.Resolutions(system) is { } r:
                 var at = Array.IndexOf(r.values, _prefs.Resolution.Length > 0 ? _prefs.Resolution : r.standard);
                 _prefs.Resolution = r.values[(Math.Max(0, at) + step + r.values.Length) % r.values.Length];
                 break;
         }
         _prefs.Save(_session.Game.Id);
+        if (_settingRows[_settingIndex] is SettingRow.aimMotion or SettingRow.sensitivity or SettingRow.invert)
+        {
+            WiiMotion.Configure(_session.Game, _prefs);
+            AddMotionRows();
+            _settingIndex = Math.Min(_settingIndex, _settingRows.Count - 1);
+        }
         ApplyPictureSettings();
         BuildPauseCard();
         await _session.ApplyOptionsAsync(_prefs.CoreOptions(_session.Game));
