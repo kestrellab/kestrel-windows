@@ -366,12 +366,35 @@ public sealed class AppModel
         else if (unknown.Count > 1) parts.Add($"{unknown.Count} files not recognised");
         parts.AddRange(packNotes);
         parts.AddRange(Library.Ps3InstallProblems);
+        // A PS Vita package added without its licence asks for its zRIF next, so it isn't left out with a log line.
+        var unlicensed = gameFiles.Where(file => Emulation.VitaPackages.IsPackage(file) && Library.VitaInstallProblems.Any(problem =>
+            problem.StartsWith(Path.GetFileName(file), StringComparison.OrdinalIgnoreCase) && problem.Contains("needs its licence"))).ToList();
+        parts.AddRange(Library.VitaInstallProblems.Where(problem => !problem.Contains("needs its licence")));
         var text = string.Join("; ", parts) + extras;
         text = text.TrimStart(';', ' ');
         Window.ShowToast(text.Length > 0 ? char.ToUpperInvariant(text[0]) + text[1..] : "Nothing to add");
         _ = Library.HashMissingAsync();
         FetchCovers();
         FindNewManuals();
+        foreach (var package in unlicensed) await InstallVitaWithZrifAsync(package);
+    }
+
+    /// Installs a PS Vita package with a zRIF the player types (their own licence, from their console): Settings ›
+    /// System files, or straight after adding a package that came without its work.bin.
+    public async Task InstallVitaWithZrifAsync(string package)
+    {
+        var zrif = await TextPrompt.AskAsync(Window, "PS Vita licence", $"The zRIF for {Path.GetFileName(package)} (your own licence)", "");
+        if (string.IsNullOrWhiteSpace(zrif)) return;
+        Window.ShowToast("Installing the PS Vita package with Vita3K… this can take a few minutes");
+        var result = await Task.Run(() => Emulation.VitaPackages.Install(new[] { package }, zrif.Trim()));
+        var added = Library.AddVitaGames(result);
+        if (added > 0 || result.AddOns > 0) Library.NotifyChanged();
+        var parts = new List<string>();
+        if (added > 0) parts.Add(added == 1 ? "Added 1 game" : $"Added {added} games");
+        if (result.AddOns > 0) parts.Add(result.AddOns == 1 ? "installed the update or DLC" : $"installed {result.AddOns} updates and DLC");
+        parts.AddRange(result.Problems);
+        Window.ShowToast(parts.Count == 0 ? "Nothing was installed" : string.Join("; ", parts));
+        FetchCovers();
     }
 
     /// What ImportExtras did: the files it took, and a sentence ("; 2 BIOS files; a manual for Jeopardy!") to add

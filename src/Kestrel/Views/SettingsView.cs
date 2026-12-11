@@ -744,6 +744,9 @@ public sealed class SettingsView : IPage
             previous = heading;
         }
         BuildWiiSystem(form);
+        // PS Vita: a package whose licence isn't a file (work.bin) installs with its zRIF typed in.
+        form.Children.Add(Section("PS Vita", "Packages install through Vita3K with their licence: add the .pkg with its work.bin, .rif or a .zrif/.txt holding the zRIF. For a package without one, choose it here and type the zRIF from your own console.",
+            Row("Install a package with its zRIF…", Chevron(""), () => _ = InstallVitaPackageAsync(), Icons.Key)));
         form.Children.Add(Section("Other consoles", null, SystemFile.NothingNeeded.Select(n => (Control)KTheme.Body(
                 (n.system == GameSystem.gamecube ? "GameCube and Wii" : n.system.Name()) + ": " + n.note, 13, opacity: 0.75)
             .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(16, 10); })).ToArray()));
@@ -981,6 +984,18 @@ public sealed class SettingsView : IPage
 
     private GameSystem? DetailSystem => _detail != null && _detail.StartsWith(ConsolePrefix, StringComparison.Ordinal)
         ? GameSystems.FromRawValue(_detail[ConsolePrefix.Length..]) : null;
+
+    private async Task InstallVitaPackageAsync()
+    {
+        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "PS Vita package",
+            FileTypeFilter = new[] { new FilePickerFileType("PS Vita packages") { Patterns = new[] { "*.pkg" } } },
+        });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
+        if (!Emulation.VitaPackages.IsPackage(path)) { _app.Window.ShowToast("That isn't a PS Vita package"); return; }
+        await _app.InstallVitaWithZrifAsync(path);
+    }
 
     private static string _controlsSearch = "";
 

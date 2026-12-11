@@ -442,18 +442,27 @@ public sealed class LibraryStore
         if (vitaPackages.Count > 0)
         {
             var installed = Emulation.VitaPackages.Install(vitaPackages);
-            foreach (var eboot in installed.Games.Where(eboot => !known.Contains(eboot)))
-            {
-                Games.Add(new Game { Title = ConsoleFolders.TitleFor(eboot, GameSystem.vita), System = GameSystem.vita, Path = eboot,
-                                     SizeBytes = FolderSize(Path.GetDirectoryName(eboot)!) });
-                known.Add(eboot);
-                added++;
-            }
+            added += AddVitaGames(installed, known);
             // An update, a DLC, a theme or a licence goes with its game, like a PS3 add-on.
             AddOnsAdded += installed.AddOns + installed.Licences;
             VitaInstallProblems = installed.Problems;
         }
         return (added, unknown);
+    }
+
+    /// The games a PS Vita install made (their eboot.bin in Vita3K's storage), listed once.
+    public int AddVitaGames(Emulation.VitaPackages.Result installed, HashSet<string>? known = null)
+    {
+        known ??= new HashSet<string>(KnownPaths, StringComparer.OrdinalIgnoreCase);
+        var added = 0;
+        foreach (var eboot in installed.Games.Where(eboot => !known.Contains(eboot)))
+        {
+            Games.Add(new Game { Title = ConsoleFolders.TitleFor(eboot, GameSystem.vita), System = GameSystem.vita, Path = eboot,
+                                 SizeBytes = FolderSize(Path.GetDirectoryName(eboot)!) });
+            known.Add(eboot);
+            added++;
+        }
+        return added;
     }
 
     /// Folder names a drive scan never enters, wherever they are.
