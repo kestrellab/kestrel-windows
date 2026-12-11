@@ -55,6 +55,48 @@ Rules for every step: never supply or download games, BIOS, firmware or keys; ne
 servers; build third-party code from source at a pinned revision; a change for one core must not slow another
 (commit notes say what each change touches); test with a separate data folder, never the owner's own.
 
+## Review steps (2026-12-11)
+
+From the review (a survey of 23 emulators and front ends and an audit of the app). The owner asked for all of it, step by
+step. "Emu" steps are the emulators session's (cores, Emulation/*, hosted emulators); "App" steps are the app session's
+(views, library, settings, sync). A step marked both has its parts split as shown. Same rules and loop as above.
+
+| # | Step | Who | How |
+| --- | --- | --- | --- |
+| R1–R5 | Data safety. **Done 2026-12-11** (9552cd3) | App | .bak for library, settings, collections and controls; app-wide error handlers; scan adds on the UI thread; log rotation; README and PLAN brought up to date |
+| R6 | Save states record their core | Emu | The core's name and version in each state; loading one from another core is refused with a sentence, not a crash |
+| R7 | Verified updates | App | When updates install themselves: a signature or hash check on what is downloaded |
+| Q1 | Save state polish | App (Emu: undo buffer) | Undo the last load or save, resume where you left off at launch, a slot count to choose, delete several at once |
+| Q2 | Integer scaling and a window | App | Whole-number scaling as a picture choice; a windowed/full screen toggle for the player |
+| Q3 | Fast-forward speed per game | Emu (App: the row) | 2x to 8x, per game with a Settings default |
+| Q4 | Confirm leaving a game | App | As on the iPhone, when leaving with a controller |
+| Q5 | Play time and recently played | App | Time per game on its page, a recently played row |
+| Q6 | Search in Settings | App | Type to find any setting |
+| Q7 | Discord "now playing" | Emu (App: the switch) | Opt-in, through Discord's local pipe; game and console, no file names |
+| Q8 | Desktop and Steam shortcuts | App | A shortcut that starts the game (`--play`), and an entry for Steam |
+| B1 | TV mode | App | An on-screen keyboard for every text box, controller file pickers, a big-screen home: no mouse or keyboard needed |
+| B2 | One in-game menu for every emulator | Emu | The pause menu (save, load, screenshot, settings, quit) over Xenia, RPCS3, Cemu, Vita3K, Ryujinx and Lichii |
+| B3 | Controls set once for every emulator | Emu | The player's mapping written into each hosted emulator's own config before it starts |
+| B4 | Save vault | App (Emu: hosted save paths) | Backups when a game closes, named versions, one-click restore, hosted emulators' saves included |
+| B5 | Verified games | Emu (App: the badge) | Checksums against No-Intro and Redump; a "verified" mark and a note on bad dumps |
+| B6 | One entry per game | App (Emu: shared memory card) | Multi-disc games as one entry with one memory card; regions and revisions grouped as versions |
+| B7 | Shaders and bezels | Emu (App: the picker) | CRT and LCD shader presets run on the GPU path, and bezel artwork around the picture |
+| B8 | Recording | Emu (App: video previews) | Clips and video of play; short videos in the library |
+| B9 | Browse by genre, year and developer | App | From the metadata already fetched |
+| B10 | Updates and DLC for hosted emulators | App | In progress (Add updates or DLC) |
+| B11 | Convert to RVZ and CHD | Emu | Shrink disc images in place, from the game page |
+| B12 | Frame pacing | Emu | Follow the display (VSync, VRR) as an option; measure stutter; HDR later |
+| B13 | Kid and kiosk modes | App | Hide settings, lock the library |
+| P1 | Languages | App | The iPhone's 9 languages (1,393 strings) |
+| P2 | Crash reports and a watchdog | Emu (App: the report screen) | A frozen game is caught and ended with its save kept |
+| P3 | Rewind everywhere | Emu (App: the timeline) | Rewind for N64, PSP, Dreamcast, Saturn and GameCube (compressed, on a budget); the iPhone's timeline view |
+| P4 | Console-storage saves | Emu | Export and sync for Switch, Wii, Wii U, PSP and Vita |
+| P5 | Online services | Emu | Wii and DS online through replacement servers, Switch local wireless, Dreamcast online |
+| P6 | More formats | Emu (App: the picker) | .nsz and .xcz; a console picker for files that can't be placed |
+| P7 | Picture adjust, menu music, themes | App | As on the iPhone |
+
+Order for Emu: R6, Q3, Q7, B5, B2, B3, B12, B7, B11, B8, P3, P4, P6, P5, P2.
+
 ## Milestone 1 (this version)
 
 - Avalonia app (.NET 9, C#), self-contained win-x64 build from CI.
