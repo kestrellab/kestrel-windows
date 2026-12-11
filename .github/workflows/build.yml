@@ -165,6 +165,7 @@ jobs:
           update: true
           install: >-
             git
+            patch
             mingw-w64-clang-x86_64-clang
             mingw-w64-clang-x86_64-cmake
             mingw-w64-clang-x86_64-lld
@@ -288,7 +289,8 @@ jobs:
         run: |
           dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -o out/KestrelLab -p:KestrelBuild=${{ github.run_number }} -p:KestrelCommit=${{ github.sha }}
           $version = ([xml](Get-Content src/Kestrel/Kestrel.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
-          "Kestrel Lab $version (build ${{ github.run_number }}, ${{ github.sha }})" | Set-Content out/KestrelLab/VERSION.txt
+          New-Item -ItemType Directory -Force out/KestrelLab/about | Out-Null
+          "Kestrel Lab $version (build ${{ github.run_number }}, ${{ github.sha }})" | Set-Content out/KestrelLab/about/VERSION.txt
 
       - uses: actions/upload-artifact@v4
         with:
