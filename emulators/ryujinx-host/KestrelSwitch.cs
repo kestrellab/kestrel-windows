@@ -81,7 +81,8 @@ namespace Kestrel.RyujinxHost
                 Logger.SetEnable(LogLevel.NetLog, false);
                 try
                 {
-                    FileStream file = FileLogTarget.PrepareLogFile(AppDataManager.LogsDirPath);
+                    // In Kestrel Lab's folder for Ryujinx, not beside the exe (where Ryujinx's own app keeps it on Windows).
+                    FileStream file = FileLogTarget.PrepareLogFile(Path.Combine(dataFolder, "Logs"));
                     if (file != null) Logger.AddTarget(new AsyncLogTargetWrapper(new FileLogTarget("file", file), 1000));
                 }
                 catch (Exception error) { _log("Ryujinx log file: " + error.Message); }
@@ -165,6 +166,8 @@ namespace Kestrel.RyujinxHost
         private volatile bool _renderingStarted;
         private int _width = 1280, _height = 720;
         private int _configuredPlayers = -1;
+        private object _configuredHid;
+        private int _inputErrors;
         private bool _disposed;
         private Action<int, int, byte[]> _capture;
 
@@ -218,7 +221,7 @@ namespace Kestrel.RyujinxHost
                 TickSource.RealityTickScalar, 1f);
 
             new Switch(device, horizon, _fileSystem, _renderer.TryMakeThreaded(BackendThreading.Auto), this, CreateAudio(),
-                crash => _message($"The game stopped: {crash}", true));
+                crash => { if (!_disposed) _message($"The game stopped: {crash}", true); });
 
             bool loaded;
             try { loaded = Load(_path); }
@@ -235,7 +238,6 @@ namespace Kestrel.RyujinxHost
 
             Ryujinx.Horizon.Horizon.CurrentProcessBackup = HidService.HidProcess;
             Switch.Current.RefreshInputConfig = () => ConfigurePlayers(force: true);
-            ConfigurePlayers(force: true);
 
             _active = true;
             _renderThread = new Thread(RenderLoop) { Name = "Kestrel Switch render", IsBackground = true };
@@ -366,6 +368,8 @@ namespace Kestrel.RyujinxHost
             {
                 try
                 {
+                    // HID starts on a service thread of its own: wait for it, and set the players up again if it restarts.
+                    if (HidService.HidImpl == null) { Thread.Sleep(5); continue; }
                     ConfigurePlayers(force: false);
                     int count = Math.Max(0, _configuredPlayers);
                     _states.Clear();
@@ -390,11 +394,11 @@ namespace Kestrel.RyujinxHost
                     HidService.HidImpl.Mouse.Update(0, 0);
                     HidService.HidImpl.Touchscreen.Update();
                     HidService.HidImpl.DebugPad.Update();
-                    Switch.Current?.TamperMachine.UpdateInput(_states);
+                    Switch.Current?.TamperMachine?.UpdateInput(_states);
                 }
                 catch (Exception error) when (_active)
                 {
-                    _log("Switch input: " + error.Message);
+                    if (_inputErrors++ < 3) _log("Switch input: " + error);
                     Thread.Sleep(100);
                 }
                 Thread.Sleep(1);
@@ -405,17 +409,21 @@ namespace Kestrel.RyujinxHost
         private void ConfigurePlayers(bool force)
         {
             int count = Math.Clamp(_players?.Invoke() ?? 1, 1, 8);
-            if (!force && count == _configuredPlayers) return;
+            var hid = HidService.HidImpl;
+            if (hid == null) return;
+            if (!force && count == _configuredPlayers && ReferenceEquals(hid, _configuredHid)) return;
             List<InputConfig> configs = new();
             for (int player = 0; player < count; player++)
                 configs.Add(new InputConfig { PlayerIndex = (ConfigPlayerIndex)player, ControllerType = ControllerType.ProController, Id = "kestrel-" + player, Name = "Kestrel Lab" });
-            HidService.HidImpl.RefreshInputConfig(configs);
+            hid.RefreshInputConfig(configs);
             _configuredPlayers = count;
+            _configuredHid = hid;
         }
 
         private void ForwardRumble(int player)
         {
-            var queue = HidService.HidImpl.Npads.GetRumbleQueue((HidPlayerIndex)player);
+            var queue = HidService.HidImpl?.Npads.GetRumbleQueue((HidPlayerIndex)player);
+            if (queue == null) return;
             (Ryujinx.Horizon.Sdk.Hid.Types.Vibration.VibrationValue left, Ryujinx.Horizon.Sdk.Hid.Types.Vibration.VibrationValue right) last = default;
             bool any = false;
             while (queue.TryDequeue(out var value)) { last = value; any = true; }

@@ -98,7 +98,7 @@ public sealed class HostedPlayerWindow : Window
             if (!_paused) _view.IsVisible = true;
         });
         game.MenuRequested += () => Dispatcher.UIThread.Post(() => { if (!_paused && game == _game) _ = PauseAsync(); });
-        game.Message += (text, fatal) => Dispatcher.UIThread.Post(() => { if (game == _game) _ = ShowMessageAsync(text, fatal); });
+        game.Message += (text, fatal) => Dispatcher.UIThread.Post(() => { if (game == _game && !_closing && !_busy) _ = ShowMessageAsync(text, fatal); });
         game.Ended += why => Dispatcher.UIThread.Post(() =>
         {
             if (_closing || game != _game) return;
@@ -405,7 +405,8 @@ public sealed class HostedPlayerWindow : Window
         _root.Children.Insert(_root.Children.IndexOf(_layer), _loading);
         var old = _game;
         _started = false;
-        await Task.Run(old.Dispose);
+        var ending = Task.Run(old.Dispose);
+        if (await Task.WhenAny(ending, Task.Delay(TimeSpan.FromSeconds(15))) != ending) { _busy = false; Close(); return; }
         _game = _make();
         _stopped = false;
         _paused = false;
@@ -491,11 +492,14 @@ public sealed class HostedPlayerWindow : Window
         _loading = new GameLoadingView(Game, "Closing", immediate: true);
         _root.Children.Insert(_root.Children.IndexOf(_layer), _loading);
         var game = _game;
-        await Task.Run(() =>
+        var ending = Task.Run(() =>
         {
             try { game.Dispose(); }
             catch (Exception error) { Log.Write("closing a game: " + error); }
         });
+        // Never a stuck window: an emulator that doesn't end within 15 s is left behind (external ones are killed by then).
+        if (await Task.WhenAny(ending, Task.Delay(TimeSpan.FromSeconds(15))) != ending)
+            Log.Write($"{game.EmulatorName} didn't finish closing within 15 s; returning to the library anyway");
         _stopped = true;
         Close();
     }

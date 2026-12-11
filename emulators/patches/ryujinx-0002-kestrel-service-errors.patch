@@ -1,0 +1,41 @@
+diff --git a/src/Ryujinx.Horizon/Horizon.cs b/src/Ryujinx.Horizon/Horizon.cs
+index a99fc3c..12fa001 100644
+--- a/src/Ryujinx.Horizon/Horizon.cs
++++ b/src/Ryujinx.Horizon/Horizon.cs
+@@ -192,6 +192,14 @@ namespace Ryujinx.Horizon
+         [DllImport("libc")]
+         static extern uint pthread_exit(nint retval);
+ 
++        /// <summary>Kestrel Lab: a service failed; tell the host (as a crash) without ending the process.</summary>
++        public void ReportServiceError(string error, Exception exception)
++        {
++            Logger.Error?.Print(LogClass.Service, $"{error}\n{exception}");
++            Logger.Flush();
++            CrashEmulation?.Invoke(error);
++        }
++
+         public bool TryCrashEmulation(LogClass logClass = LogClass.Application, string error = null)
+         {
+             if (!string.IsNullOrEmpty(error))
+diff --git a/src/Ryujinx.Horizon/Sdk/Sf/Hipc/IpcServer.cs b/src/Ryujinx.Horizon/Sdk/Sf/Hipc/IpcServer.cs
+index 15d5e75..b1d4721 100644
+--- a/src/Ryujinx.Horizon/Sdk/Sf/Hipc/IpcServer.cs
++++ b/src/Ryujinx.Horizon/Sdk/Sf/Hipc/IpcServer.cs
+@@ -25,7 +25,16 @@ namespace Ryujinx.Horizon.Sdk.Sf.Hipc
+             
+             _service.ReadyBarrier.SignalAndWait();
+ 
+-            ServiceRequests();
++            // Kestrel Lab runs Ryujinx inside its own process: an error in a service must not end that process. It is reported
++            // as the game stopping (the host's crash callback), and the service still closes so the emulator can be disposed.
++            try
++            {
++                ServiceRequests();
++            }
++            catch (System.Exception error)
++            {
++                Ryujinx.Horizon.Common.Device.Current?.System?.ReportServiceError($"{GetType().Name}: {error.GetType().Name}: {error.Message}", error);
++            }
+             
+             Close();
+ 

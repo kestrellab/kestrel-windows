@@ -163,6 +163,8 @@ Host work this needs:
     F12 screenshots and the software keyboard as for other games.
   - Missing keys or firmware are said before anything starts; errors while starting or playing (Ryujinx's error
     applet, a crash) show on Kestrel Lab's card with Back to library. Firmware is installed in-process too.
+    ryujinx-0002 catches an error in any of Ryujinx's services (which would otherwise end Kestrel Lab's whole
+    process) and reports it as the game stopping; closing never waits more than 15 s for Ryujinx.
   - CI: `KestrelLab.exe --switch-check` loads the bridge on an empty data folder in the package job.
 - The player's own `prod.keys`, `title.keys` and firmware only, added through Settings > System files, never
   downloaded or bundled. No online services: guest internet access is off and Ryujinx blocks Nintendo's hosts
