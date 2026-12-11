@@ -328,6 +328,9 @@ public sealed class LibraryStore
     /// How many Switch updates and DLC the last AddFiles kept for their games.
     public int AddOnsAdded { get; private set; }
 
+    /// Why PS3 packages in the last AddFiles couldn't be installed (RPCS3 missing, a package it refused), for the toast.
+    public List<string> Ps3InstallProblems { get; private set; } = new();
+
     /// Adds files the player picked one by one. Returns how many were added and the names Kestrel Lab couldn't place.
     public (int added, List<string> unknown) AddFiles(IEnumerable<string> files)
     {
@@ -335,11 +338,14 @@ public sealed class LibraryStore
         var added = 0;
         var unknown = new List<string>();
         var addOns = new List<string>();
+        var ps3Packages = new List<string>();
         foreach (var file in files)
         {
             if (known.Contains(file) || !File.Exists(file)) continue;
             // A Switch update or DLC goes with its game, wherever the file is: it's remembered, not listed.
             if (SwitchContent.IsAddOn(file)) { addOns.Add(file); continue; }
+            // A PS3 package or licence is installed into RPCS3 below; the game it installs is what the library lists.
+            if (Emulation.Ps3Packages.Handles(file)) { ps3Packages.Add(file); continue; }
             if (RomIdentifier.Classify(file) is not GameSystem system)
             {
                 unknown.Add(Path.GetFileName(file));
@@ -355,6 +361,21 @@ public sealed class LibraryStore
         }
         if (addOns.Count > 0) SwitchContent.Remember(addOns);
         AddOnsAdded = addOns.Count;
+        Ps3InstallProblems = new List<string>();
+        if (ps3Packages.Count > 0)
+        {
+            var installed = Emulation.Ps3Packages.Install(ps3Packages);
+            foreach (var eboot in installed.Games.Where(eboot => !known.Contains(eboot)))
+            {
+                Games.Add(new Game { Title = ConsoleFolders.TitleFor(eboot, GameSystem.ps3), System = GameSystem.ps3, Path = eboot,
+                                     SizeBytes = FolderSize(Path.GetDirectoryName(Path.GetDirectoryName(eboot)!)!) });
+                known.Add(eboot);
+                added++;
+            }
+            // An update, a DLC or a licence goes with its game, like a Switch add-on.
+            AddOnsAdded += installed.AddOns + installed.Licences;
+            Ps3InstallProblems = installed.Problems;
+        }
         return (added, unknown);
     }
 
