@@ -140,7 +140,7 @@ public sealed class OnboardingView : IPage
         _bar.Children.Add(dots);
         if (IsLast)
         {
-            _bar.Children.Add(Primary("Add games", () => Close(addGames: true)));
+            _bar.Children.Add(Primary("Add files", () => Close(addGames: true)));
             _bar.Children.Add(KTheme.Body("Start playing", 16, FontWeight.SemiBold, 0.85)
                 .With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Padding = new Thickness(12, 8); t.Background = Brushes.Transparent; })
                 .Tap(() => Close(addGames: false)));
@@ -196,7 +196,7 @@ public sealed class OnboardingView : IPage
                 return UI.VStack(18,
                     Card(
                         Step(1, "Keep your games in a folder", "On this PC or a drive plugged into it. ZIP and 7z archives work too."),
-                        Step(2, "Add the folder", "Settings › Add games › Add a folder. Kestrel Lab looks in it and its subfolders, and again each time it opens."),
+                        Step(2, "Add the folder", "Settings › Add files › Add a folder, or drop the folder on the window. Kestrel Lab looks in it and its subfolders, and again each time it opens."),
                         Step(3, "Kestrel Lab does the rest", "Each game goes under its console, with its cover art. BIOS files and manuals in the folder are picked up too.")),
                     Note("Kestrel Lab plays games where they are and never copies them. It can also look for games on a whole drive."));
             case Page.play:

@@ -28,7 +28,7 @@ public sealed class HomeView : IPage
         var buttons = UI.HStack(10,
             UI.GlassIconButton(Icons.Grid, () => _app.SetLayout(AppSettings.LayoutMode.grid)).With(b => ToolTip.SetTip(b, "Switch to grid layout")),
             UI.GlassIconButton(Icons.Sliders, () => _app.Window.TogglePanel()).With(b => ToolTip.SetTip(b, "Quick menu")),
-            UI.GlassIconButton(Icons.Plus, () => _ = _app.AddGamesAsync()).With(b => ToolTip.SetTip(b, "Add games")),
+            UI.GlassIconButton(Icons.Plus, () => _ = _app.AddGamesAsync()).With(b => ToolTip.SetTip(b, "Add files")),
             UI.GlassIconButton(Icons.Gear, () => _app.Window.ShowSettings()).With(b => ToolTip.SetTip(b, "Settings")));
         _search = new TextBox
         {
@@ -115,7 +115,7 @@ public sealed class HomeView : IPage
 
     private Control EmptyLibrary()
     {
-        var button = KTheme.Capsule(UI.HStack(8, KTheme.Icon(Icons.Tray, 17), KTheme.Display("Add games", 17).With(t => t.VerticalAlignment = VerticalAlignment.Center))
+        var button = KTheme.Capsule(UI.HStack(8, KTheme.Icon(Icons.Tray, 17), KTheme.Display("Add files", 17).With(t => t.VerticalAlignment = VerticalAlignment.Center))
             .With(s => s.HorizontalAlignment = HorizontalAlignment.Center), KTheme.Brand, 52, 16);
         button.CornerRadius = new CornerRadius(16);
         button.Tap(() => _ = _app.AddGamesAsync());

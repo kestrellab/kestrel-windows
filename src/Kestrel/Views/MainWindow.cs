@@ -70,6 +70,16 @@ public sealed class MainWindow : Window
         root.Children.Add(_toast);
         Content = root;
 
+        // Files and folders dropped anywhere on the window are read the way the Add files page reads them.
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = e.Data.Contains(DataFormats.Files) ? DragDropEffects.Copy : DragDropEffects.None);
+        AddHandler(DragDrop.DropEvent, (_, e) =>
+        {
+            if (e.Handled) return;
+            e.Handled = true;
+            if (DroppedPaths(e) is { Count: > 0 } paths) _ = Model.ImportAsync(paths);
+        });
+
         AddHandler(KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, (_, e) => Model.Pad.KeyUp(e.Key), Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Deactivated += (_, _) => Model.Pad.ResetKeys();
@@ -197,6 +207,11 @@ public sealed class MainWindow : Window
         _panelLayer.IsVisible = false;
         if (_sheet != null) _sheet.Activate(); else _home?.Activate();
     }
+
+    /// The local files and folders in a drop.
+    public static List<string> DroppedPaths(DragEventArgs e) =>
+        (e.Data.GetFiles() ?? Enumerable.Empty<Avalonia.Platform.Storage.IStorageItem>())
+            .Select(item => item.TryGetLocalPath()).OfType<string>().ToList();
 
     public void ShowToast(string message)
     {

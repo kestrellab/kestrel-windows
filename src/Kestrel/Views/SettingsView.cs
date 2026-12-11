@@ -22,7 +22,7 @@ public sealed class SettingsView : IPage
     /// The page the sheet was opened on (Add games from the + button), so Back closes the sheet from there.
     private readonly string? _openedOn;
 
-    public const string AddGamesPage = "Add games";
+    public const string AddGamesPage = "Add files";
 
     public Control View => _root;
 
@@ -137,7 +137,7 @@ public sealed class SettingsView : IPage
                 Build();
             }, Icons.Folder));
         }
-        folderRows.Add(Row("Add games", Chevron(""), () => { _detail = AddGamesPage; _focus = 0; Build(); }, Icons.Tray));
+        folderRows.Add(Row("Add files", Chevron(""), () => { _detail = AddGamesPage; _focus = 0; Build(); }, Icons.Tray));
         folderRows.Add(Row("Look for new games", null, () => _ = _app.RescanAsync(report: true), Icons.Sync));
         form.Children.Add(Section("Library",
             "Kestrel Lab plays games where they are and never copies them. It looks for new games in these folders each time it opens.",
@@ -272,10 +272,11 @@ public sealed class SettingsView : IPage
     {
         _scanText = null;
         _builtForScan = _app.ScanningDrive;
+        form.Children.Add(DropZone());
         form.Children.Add(Section(null,
-            "Games are played from where they are and never copied, so they take no extra space. Folders are checked for new games each time Kestrel Lab opens. BIOS files go where their console looks for them, and manuals (PDF) go to the game they're named after.",
-            Row("Game files, BIOS or manuals", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFilesAsync()), Icons.Document),
-            Row("A folder", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFolderAsync()), Icons.Folder)));
+            "Drop files or folders above, or pick them here. Each file is read for what it is: games are played from where they are and never copied; BIOS files and keys go where their console looks; manuals go to the game they're named after; in-game saves (.srm, .sav, GameCube .gci and the like) and save states go to their game, the old save kept as a backup; a GameCube or Wii HD texture pack folder (named after the game ID, like GM4E01) is linked for Dolphin without copying it. Folders of games are checked for new games each time Kestrel Lab opens.",
+            Row("Add files", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFilesAsync()), Icons.Document),
+            Row("Add a folder", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFolderAsync()), Icons.Folder)));
 
         var rows = new List<Control>();
         foreach (var drive in Drives())
@@ -296,6 +297,33 @@ public sealed class SettingsView : IPage
         form.Children.Add(Section("Scan a drive",
             "Looks once through the whole drive, except Windows, installed programs and app data, and adds every game it recognises. A large drive takes a few minutes; you can keep using Kestrel Lab meanwhile.",
             rows.ToArray()));
+    }
+
+    /// Where files and folders can be dropped (the whole window takes drops too).
+    private Control DropZone()
+    {
+        var text = UI.VStack(6,
+            KTheme.Icon(Icons.Tray, 28).With(i => i.HorizontalAlignment = HorizontalAlignment.Center),
+            KTheme.Display("Drop files or folders here", 17, FontWeight.SemiBold).With(t => t.HorizontalAlignment = HorizontalAlignment.Center),
+            KTheme.Body("Games, BIOS and keys, manuals, saves, save states and HD texture packs", 12.5, opacity: 0.6).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+        var zone = new Border
+        {
+            Child = text, Padding = new Thickness(16, 26), Margin = new Thickness(0, 0, 0, 14), CornerRadius = new CornerRadius(14),
+            Background = KTheme.Tint(0.035), BorderThickness = new Thickness(2), BorderBrush = KTheme.Tint(0.16),
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        DragDrop.SetAllowDrop(zone, true);
+        zone.AddHandler(DragDrop.DragEnterEvent, (_, e) => { zone.BorderBrush = new SolidColorBrush(KTheme.V); zone.Background = KTheme.Tint(0.09); });
+        zone.AddHandler(DragDrop.DragLeaveEvent, (_, e) => { zone.BorderBrush = KTheme.Tint(0.16); zone.Background = KTheme.Tint(0.035); });
+        zone.AddHandler(DragDrop.DropEvent, (_, e) =>
+        {
+            zone.BorderBrush = KTheme.Tint(0.16);
+            zone.Background = KTheme.Tint(0.035);
+            e.Handled = true;
+            if (MainWindow.DroppedPaths(e) is { Count: > 0 } paths) _ = AfterwardsRebuild(_app.ImportAsync(paths));
+        });
+        zone.Tap(() => _ = AfterwardsRebuild(_app.AddFilesAsync()));
+        return zone;
     }
 
     private async System.Threading.Tasks.Task AfterwardsRebuild(System.Threading.Tasks.Task task)
@@ -335,7 +363,7 @@ public sealed class SettingsView : IPage
     /// Goes to a page the way a row does ("Settings" is the main page). For --open's page walks.
     public void Navigate(string page)
     {
-        _detail = page == "Settings" ? null : page;
+        _detail = page == "Settings" ? null : page == "Add games" ? AddGamesPage : page;
         _focus = 0;
         Build();
     }

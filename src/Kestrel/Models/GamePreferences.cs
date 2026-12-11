@@ -57,6 +57,8 @@ public sealed class GamePreferences
         var options = new Dictionary<string, string>();
         if (Resolutions(system) is { } resolution && resolution.values.Contains(Resolution)) options[resolution.key] = Resolution;
         if (system is GameSystem.gamecube or GameSystem.wii && Widescreen) options["dolphin_widescreen_hack"] = "enabled";
+        // HD texture packs: Dolphin looks for them only when asked, and asking costs a folder scan at start.
+        if (system is GameSystem.gamecube or GameSystem.wii && TexturePacks.Any()) options["dolphin_load_custom_textures"] = "enabled";
         if (system == GameSystem.nds) options["melonds_screen_layout"] = DsSwapScreens ? "Bottom/Top" : "Top/Bottom";
         return options;
     }

@@ -65,53 +65,87 @@ public sealed class AppModel
     {
         var folders = await Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            Title = "Add a folder of games",
-            AllowMultiple = false,
+            Title = "Add a folder",
+            AllowMultiple = true,
         });
-        var path = folders.FirstOrDefault()?.TryGetLocalPath();
-        if (path == null) return;
-        if (!Settings.LibraryFolders.Contains(path, StringComparer.OrdinalIgnoreCase))
-        {
-            Settings.LibraryFolders.Add(path);
-            Settings.Save();
-        }
-        var added = await Task.Run(() => Library.Scan(path));
-        Library.NotifyChanged();
-        // BIOS files and manuals kept beside the games are picked up too.
-        var extras = await Task.Run(() => ImportExtras(FilesIn(path).Where(file => Manuals.IsManual(file) || SystemFile.Recognise(file) != null), quietUnmatched: true));
-        Window.ShowToast((added == 0 ? "No new games in that folder" : added == 1 ? "Added 1 game" : $"Added {added} games") + extras.Summary);
-        _ = Library.HashMissingAsync();
-        FetchCovers();
+        var paths = folders.Select(folder => folder.TryGetLocalPath()).OfType<string>().ToList();
+        if (paths.Count > 0) await ImportAsync(paths);
     }
 
-    /// The player picks one or more game files; each is played from where it is.
+    /// The player picks files: games, BIOS and keys, manuals, saves and save states, each read for what it is.
     public async Task AddFilesAsync()
     {
-        var games = new FilePickerFileType("Games, BIOS and manuals")
+        var known = new FilePickerFileType("Games, BIOS, saves and manuals")
         {
-            Patterns = RomIdentifier.KnownExtensions.Concat(Manuals.Extensions).Concat(new[] { "bin", "rom", "bios", "txt", "dat", "pup", "keys" }).Distinct().Select(ext => "*." + ext).ToList(),
+            Patterns = RomIdentifier.KnownExtensions.Concat(Manuals.Extensions)
+                .Concat(new[] { "bin", "rom", "bios", "txt", "dat", "pup", "keys", "srm", "sav", "eep", "sra", "fla", "mcr", "mcd", "dsv", "state", "state1", "state2", "state3", "auto" })
+                .Distinct().Select(ext => "*." + ext).ToList(),
         };
         var files = await Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Add games, BIOS files or manuals",
+            Title = "Add files",
             AllowMultiple = true,
-            FileTypeFilter = new[] { games, FilePickerFileTypes.All },
+            FileTypeFilter = new[] { FilePickerFileTypes.All, known },
         });
         var paths = files.Select(file => file.TryGetLocalPath()).OfType<string>().ToList();
-        if (paths.Count == 0) return;
-        // BIOS files and manuals go to their places; everything else is offered to the library as a game.
-        var extras = await Task.Run(() => ImportExtras(paths, quietUnmatched: false));
-        var gamePaths = paths.Except(extras.Taken).ToList();
-        var (added, unknown) = gamePaths.Count == 0 ? (0, new List<string>()) : await Task.Run(() => Library.AddFiles(gamePaths));
-        Library.NotifyChanged();
-        var gamesText = gamePaths.Count == 0 ? "" : unknown.Count switch
+        if (paths.Count > 0) await ImportAsync(paths);
+    }
+
+    /// Everything brought in by the pickers or dropped on the window, files and folders mixed:
+    /// - a folder is added to the library folders (scanned on every launch); its BIOS files, manuals, saves and
+    ///   states are picked up too, saves and states only for games that have none yet;
+    /// - a file is read for what it is: a game (played from where it is), a BIOS or key file (installed where its
+    ///   console looks), a manual, an in-game save (replaces the game's own, which is kept as .bak) or a save state
+    ///   (added as a new save).
+    public async Task ImportAsync(IReadOnlyList<string> paths)
+    {
+        var folders = paths.Where(Directory.Exists).ToList();
+        var files = paths.Where(File.Exists).ToList();
+        var added = 0;
+        var unknown = new List<string>();
+        // HD texture packs (GameCube and Wii) are linked for Dolphin, not added as game folders.
+        var packs = await Task.Run(() => folders.Where(TexturePacks.IsPack).ToList());
+        folders = folders.Except(packs).ToList();
+        var packNotes = new List<string>();
+        foreach (var pack in packs)
         {
-            0 => added == 0 ? "Already in your library" : added == 1 ? "Added 1 game" : $"Added {added} games",
-            1 when added == 0 => $"Kestrel Lab can't tell which console {unknown[0]} is for",
-            _ => $"Added {added}; {unknown.Count} not recognised as games",
-        };
-        var text = (gamesText + extras.Summary).TrimStart(';', ' ');
-        if (text.Length > 0) Window.ShowToast(char.ToUpperInvariant(text[0]) + text[1..]);
+            try { packNotes.Add($"linked the HD texture pack for {await Task.Run(() => TexturePacks.Add(pack))}"); }
+            catch (Exception error) { packNotes.Add(error.Message); }
+        }
+        foreach (var folder in folders)
+        {
+            if (!Settings.LibraryFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
+            {
+                Settings.LibraryFolders.Add(folder);
+                Settings.Save();
+            }
+            added += await Task.Run(() => Library.Scan(folder));
+        }
+        // Games first, so saves and manuals in the same drop find the games they belong to.
+        var gameFiles = files.Where(path => SystemFile.Recognise(path) == null && !Manuals.IsManual(path) && !SaveImport.Handles(path)).ToList();
+        if (gameFiles.Count > 0)
+        {
+            var (count, notGames) = await Task.Run(() => Library.AddFiles(gameFiles));
+            added += count;
+            unknown.AddRange(notGames);
+        }
+        Library.NotifyChanged();
+        var extras = await Task.Run(() =>
+        {
+            var fromFiles = ImportExtras(files.Except(gameFiles), quietUnmatched: false, replaceSaves: true);
+            var inFolders = folders.SelectMany(FilesIn).Where(file => Manuals.IsManual(file) || SystemFile.Recognise(file) != null || SaveImport.Handles(file));
+            var fromFolders = ImportExtras(inFolders, quietUnmatched: true, replaceSaves: false);
+            return fromFiles.Summary + fromFolders.Summary;
+        });
+        var parts = new List<string>();
+        if (gameFiles.Count > 0 || folders.Count > 0)
+            parts.Add(added == 0 ? (folders.Count > 0 ? "no new games" : "already in your library") : added == 1 ? "added 1 game" : $"added {added} games");
+        if (unknown.Count == 1) parts.Add($"can't tell which console {unknown[0]} is for");
+        else if (unknown.Count > 1) parts.Add($"{unknown.Count} files not recognised");
+        parts.AddRange(packNotes);
+        var text = string.Join("; ", parts) + extras;
+        text = text.TrimStart(';', ' ');
+        Window.ShowToast(text.Length > 0 ? char.ToUpperInvariant(text[0]) + text[1..] : "Nothing to add");
         _ = Library.HashMissingAsync();
         FetchCovers();
     }
@@ -122,12 +156,15 @@ public sealed class AppModel
 
     /// Installs BIOS files where their cores look and matches manuals to games by name. Files that aren't either are
     /// left for the library. Runs off the UI thread.
-    private Extras ImportExtras(IEnumerable<string> paths, bool quietUnmatched)
+    private Extras ImportExtras(IEnumerable<string> paths, bool quietUnmatched, bool replaceSaves = false)
     {
         var taken = new List<string>();
         var bios = new List<string>();
         var manuals = new List<string>();
         var unmatched = new List<string>();
+        var saves = new List<string>();
+        var states = new List<string>();
+        var unplaced = new List<string>();
         var games = Library.Games.ToList();
         foreach (var path in paths)
         {
@@ -137,6 +174,29 @@ public sealed class AppModel
                 {
                     file.Install(path);
                     bios.Add($"{file.System.Name()} {file.Title.Split(' ')[0]}");
+                    taken.Add(path);
+                }
+                else if (SaveImport.Handles(path))
+                {
+                    if (SaveImport.IsGci(path))
+                    {
+                        // Found in a folder: only a save the card doesn't have yet. Handed over: it replaces.
+                        var (gci, title) = replaceSaves ? SaveImport.ImportGci(path) : (SaveImport.Result.Kept, "");
+                        if (gci == SaveImport.Result.Save) saves.Add(title + " (GameCube memory card)");
+                        else if (gci == SaveImport.Result.Unreadable) unplaced.Add($"{title} isn't a GameCube save Kestrel Lab can read");
+                        taken.Add(path);
+                        continue;
+                    }
+                    var (result, game) = SaveImport.Import(path, games, replaceSaves);
+                    switch (result)
+                    {
+                        case SaveImport.Result.Save: saves.Add(game!.DisplayTitle); break;
+                        case SaveImport.Result.State: states.Add(game!.DisplayTitle); break;
+                        case SaveImport.Result.Kept: break;
+                        case SaveImport.Result.WrongConsole: unplaced.Add($"{game!.System.Name()} saves for {game.DisplayTitle} live in the emulator's own memory card"); break;
+                        case SaveImport.Result.Unreadable: unplaced.Add($"couldn't read {Path.GetFileName(path)}"); break;
+                        default: if (!quietUnmatched) unplaced.Add($"couldn't tell which game {Path.GetFileName(path)} is for"); break;
+                    }
                     taken.Add(path);
                 }
                 else if (Manuals.IsManual(path))
@@ -154,6 +214,10 @@ public sealed class AppModel
         }
         var parts = new List<string>();
         if (bios.Count > 0) parts.Add(bios.Count == 1 ? $"added the {bios[0]}" : $"added {bios.Count} BIOS files");
+        if (saves.Count > 0) parts.Add(saves.Count == 1 ? $"added the save for {saves[0]}" : $"added {saves.Count} saves");
+        if (states.Count > 0) parts.Add(states.Count == 1 ? $"added a save state for {states[0]}" : $"added {states.Count} save states");
+        parts.AddRange(unplaced.Take(2));
+        if (unplaced.Count > 2) parts.Add($"{unplaced.Count - 2} more files not added");
         if (manuals.Count > 0) parts.Add(manuals.Count == 1 ? $"added the manual for {manuals[0]}" : $"added {manuals.Count} manuals");
         if (unmatched.Count > 0 && !quietUnmatched)
             parts.Add(unmatched.Count == 1 ? $"couldn't tell which game {unmatched[0]} is for; add it from the game's page" : $"couldn't match {unmatched.Count} manuals to games; add them from each game's page");
@@ -296,7 +360,7 @@ public sealed class AppModel
         var folders = Settings.LibraryFolders.ToList();
         if (report)
         {
-            if (folders.Count == 0) { Window.ShowToast("No game folders yet. Add one in Add games."); return; }
+            if (folders.Count == 0) { Window.ShowToast("No game folders yet. Add one in Settings › Add files."); return; }
             Window.ShowToast(folders.Count == 1 ? "Looking in your game folder…" : $"Looking in your {folders.Count} game folders…");
         }
         var added = await Task.Run(() => folders.Sum(folder => Library.Scan(folder)));
