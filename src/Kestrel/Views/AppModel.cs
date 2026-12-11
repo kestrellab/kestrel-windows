@@ -808,6 +808,16 @@ public sealed class AppModel
     {
         if (ExternalEmulator.For(game.System) is { } emulator)
         {
+            // Xenia asks once, in a box of its own, that its users respect its policy: Kestrel Lab asks it here instead,
+            // and passes the answer on so Xenia goes straight into the game.
+            if (game.System == GameSystem.xbox360 && !XeniaNotice.Acknowledged)
+            {
+                if (!await TextPrompt.ConfirmAsync(Window, "Xenia's notice",
+                        "Xenia is not for enabling illegal activity, and support is unavailable for illegally obtained software. Play games you own: Xenia's quickstart guide explains how to use digital or physical games from your own Xbox 360.",
+                        "I agree", "Cancel"))
+                    return;
+                XeniaNotice.Acknowledge();
+            }
             PlayHosted(game, emulator);
             return;
         }

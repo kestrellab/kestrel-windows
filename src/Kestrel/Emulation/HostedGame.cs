@@ -153,6 +153,8 @@ public sealed class HostedWindowGame : IHostedGame
 
     private static bool LooksLikeError(IntPtr window, string text)
     {
+        // Xenia's one-time notice (answered in Kestrel Lab first, so it shouldn't appear) isn't an error.
+        if (text.Contains("DISCLAIMER", StringComparison.Ordinal)) return false;
         if (Native.ClassName(window) == "#32770") return true; // a Win32 message box: Xenia's errors
         var lower = text.ToLowerInvariant();
         return new[] { "error", "fatal", "fail", "firmware", "missing", "unable", "cannot", "can't", "couldn't", "crash", "exception", "invalid", "not found", "not installed" }
