@@ -678,7 +678,7 @@ jobs:
         shell: pwsh
         run: |
           git clone -q --depth 1 --branch lzfse-1.0 https://github.com/lzfse/lzfse.git lzfse-ref
-          cmake -S lzfse-ref -B lzfse-ref/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 | Out-Null
+          cmake -S lzfse-ref -B lzfse-ref/build "-DCMAKE_BUILD_TYPE=Release" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" | Out-Null
           cmake --build lzfse-ref/build --config Release | Out-Null
           $lzfse = Get-ChildItem lzfse-ref/build -Recurse -Filter lzfse.exe | Select-Object -First 1
           New-Item -ItemType Directory -Force lzfse-test | Out-Null
