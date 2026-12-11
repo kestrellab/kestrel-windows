@@ -207,7 +207,7 @@ public sealed class SettingsView : IPage
         };
         var tracks = Enum.GetValues<MenuTrack>();
         var track = new ComboBox { ItemsSource = tracks.Select(t => t.Title()).ToArray(), MinWidth = 140,
-            SelectedIndex = Math.Max(0, Array.IndexOf(tracks, Enum.TryParse<MenuTrack>(settings.MenuTrack, out var chosen) ? chosen : MenuTrack.glass)) };
+            SelectedIndex = Math.Max(0, Array.IndexOf(tracks, Enum.TryParse<MenuTrack>(settings.MenuTrack, out var savedTrack) ? savedTrack : MenuTrack.glass)) };
         var trackNote = KTheme.Body(tracks[Math.Max(0, track.SelectedIndex)].Summary(), 13).With(t => t.Opacity = 0.6);
         track.SelectionChanged += (_, _) =>
         {
