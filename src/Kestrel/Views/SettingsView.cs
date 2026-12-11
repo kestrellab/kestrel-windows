@@ -273,6 +273,15 @@ public sealed class SettingsView : IPage
             settings.RunAheadFrames = aheads[runAhead.SelectedIndex].Item1;
             settings.Save();
         };
+        var speeds = Emulation.EmulatorSession.FastForwardChoices;
+        var fastSpeed = new ComboBox { ItemsSource = speeds.Select(x => $"{x}x").ToArray(), MinWidth = 160,
+            SelectedIndex = Math.Max(0, Array.IndexOf(speeds, settings.FastForwardSpeed)) };
+        fastSpeed.SelectionChanged += (_, _) =>
+        {
+            if (fastSpeed.SelectedIndex < 0) return;
+            settings.FastForwardSpeed = speeds[fastSpeed.SelectedIndex];
+            settings.Save();
+        };
         var latencies = new[] { (60, "Automatic"), (40, "Low (40 ms)"), (90, "High (90 ms)"), (130, "Very high (130 ms)") };
         var latency = new ComboBox { ItemsSource = latencies.Select(l => l.Item2).ToArray(), MinWidth = 160,
             SelectedIndex = Math.Max(0, Array.FindIndex(latencies, l => l.Item1 == settings.SoundLatencyMs)) };
@@ -288,6 +297,7 @@ public sealed class SettingsView : IPage
             Row("Game language", language, () => language.SelectedIndex = (language.SelectedIndex + 1) % (languages.Length + 1)),
             Row("Performance profile", profile, () => profile.SelectedIndex = (profile.SelectedIndex + 1) % profiles.Length),
             Row("Run-ahead", runAhead, () => runAhead.SelectedIndex = (runAhead.SelectedIndex + 1) % aheads.Length),
+            Row("Fast-forward speed", fastSpeed, () => fastSpeed.SelectedIndex = (fastSpeed.SelectedIndex + 1) % speeds.Length),
             Row("Sound delay", latency, () => latency.SelectedIndex = (latency.SelectedIndex + 1) % latencies.Length),
             Row("Show the frame rate while playing", fps, () => fps.IsChecked = !(fps.IsChecked == true)),
             Row("Show the time while playing", clock, () => clock.IsChecked = !(clock.IsChecked == true)),

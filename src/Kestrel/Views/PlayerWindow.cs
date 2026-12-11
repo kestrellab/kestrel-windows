@@ -22,7 +22,7 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, wiiController, wiiMotionPlus, wiiSwing, graphics, core, coreOptions, controls, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, graphics, core, coreOptions, controls, motion, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     /// Game settings › Controller layout: what each button does on this console, changeable while playing.
@@ -1319,6 +1319,7 @@ public sealed class PlayerWindow : Window
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
         if (TexturePacks.Option(system) != null) _settingRows.Add(SettingRow.hdTextures);
         if (_session.SupportsRunAhead) _settingRows.Add(SettingRow.runAhead);
+        _settingRows.Add(SettingRow.fastSpeed);
         if (system is GameSystem.gamecube or GameSystem.wii or GameSystem.psp or GameSystem.n3ds) _settingRows.Add(SettingRow.graphics);
         if (Emulation.CoreChoice.Supports(system)) _settingRows.Add(SettingRow.core);
         if (_session.Core.OptionList().Options.Count > 0) _settingRows.Add(SettingRow.coreOptions);
@@ -1359,6 +1360,7 @@ public sealed class PlayerWindow : Window
         SettingRow.effect => "Screen effect",
         SettingRow.language => "Language",
         SettingRow.runAhead => "Run-ahead",
+        SettingRow.fastSpeed => "Fast-forward speed",
         SettingRow.graphics => "Graphics",
         _ => "Swap screens",
     };
@@ -1371,6 +1373,7 @@ public sealed class PlayerWindow : Window
         {
             SettingRow.aspect => GamePreferences.AspectTitle(_prefs.Aspect),
             SettingRow.smooth => OnOff(_prefs.SmoothPixels),
+            SettingRow.fastSpeed => $"{_prefs.FastForwardSpeedFor()}x" + (_prefs.FastForwardSpeed == null ? " (default)" : ""),
             SettingRow.runAhead => RunAheadTitle(_prefs.RunAhead ?? _app.Settings.RunAheadFrames) + (_prefs.RunAhead == null ? " (default)" : ""),
             SettingRow.language => GameLanguages.Resolve(_prefs.Language, system, _app.Settings.GameLanguage)?.Title() + (_prefs.Language == null ? " (default)" : ""),
             SettingRow.effect => _prefs.EffectFor(system, _app.Settings).Title() + (_prefs.Effect == null ? " (default)" : ""),
@@ -1468,6 +1471,16 @@ public sealed class PlayerWindow : Window
                 var aheadAt = Array.IndexOf(picks, _prefs.RunAhead);
                 _prefs.RunAhead = picks[(aheadAt + step + picks.Length) % picks.Length];
                 _session.RunAheadChoice = _prefs.RunAhead ?? _app.Settings.RunAheadFrames;
+                break;
+            }
+            case SettingRow.fastSpeed:
+            {
+                // Each speed, then back to following Settings.
+                var picks = EmulatorSession.FastForwardChoices.Select(s => (int?)s).Append(null).ToArray();
+                var at = Array.IndexOf(picks, _prefs.FastForwardSpeed);
+                _prefs.FastForwardSpeed = picks[(at + step + picks.Length) % picks.Length];
+                _prefs.Save(_session.Game.Id);
+                _session.RefreshFastSpeed();
                 break;
             }
             case SettingRow.hdTextures: _prefs.HdTextures = !_prefs.HdTextures; break;
@@ -1755,8 +1768,8 @@ public sealed class PlayerWindow : Window
                 BuildPauseCard();
                 break;
             case PauseItem.speed:
-                // 1x, 2x, 4x as on iPhone; the card stays open to pick.
-                _session.Speed = _session.Speed == 1 ? 2 : _session.Speed == 2 ? 4 : 1;
+                // 1x, then up to the game's fast-forward speed (Game settings); the card stays open to pick.
+                _session.Speed = _session.NextSpeed(_session.Speed);
                 BuildPauseCard();
                 break;
             case PauseItem.rewind:
