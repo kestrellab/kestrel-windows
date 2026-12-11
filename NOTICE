@@ -58,6 +58,10 @@ PCSX2 (libretro)     PlayStation 2 (with a BIOS)      GPL-3.0+         github.co
                                                                        with cores/patches/pcsx2-*.patch
 n3ds-crypto          Decrypting the player's 3DS      GPL-3.0+         github.com/kestrellab/switch-interp-lab
                      games with their own keys                         (Tools/n3ds-crypto) at 0f21c31dcbae5bdbc48990070ed06be19e646922
+rcheevos             RetroAchievements (in            MIT              github.com/RetroAchievements/rcheevos
+                     cores\kestrel_ra.dll)                              at v12.5.0 (1433173220a7eaede6a9ed7a18e94117be1821e0)
+                     with Kestrel Lab's own layer over it (native/kestrel-ra) and libretro.h (MIT) from
+                     github.com/libretro/libretro-common at ae22debd425c33fe355ac2e51d9a140d7e8b3fa6
 Xenia Canary         Xbox 360 (a separate program     BSD-3-Clause     github.com/xenia-canary/xenia-canary
                      in emulators\xenia)                               at 47c5fe5dc793e91ad6dc0f319a50705bae994b6b
 RPCS3                PlayStation 3 (a separate        GPL-2.0          github.com/RPCS3/rpcs3

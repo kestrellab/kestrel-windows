@@ -75,9 +75,19 @@ public static class Program
             File.WriteAllLines(args[1], lines);
             return failed ? 1 : 0;
         }
+        if (args.Length > 1 && args[0] == "--ra-check")
+        {
+            // `KestrelLab.exe --ra-check <report.txt>`: loads cores\kestrel_ra.dll and sets up RetroAchievements without
+            // the network or a sign-in (the package check).
+            var (ok, lines) = Kestrel.Emulation.Achievements.SelfCheck();
+            File.WriteAllLines(args[1], lines);
+            return ok ? 0 : 1;
+        }
         if (args.Length > 1 && args[0] == "--play") PlayOnStart = Path.GetFullPath(args[1]);
         if (args.Length > 1 && args[0] == "--open") OpenOnStart = args[1];
         try { Models.Log.Write("Kestrel Lab " + Models.AppVersion.Full); } catch (Exception) { }
+        // RetroAchievements signs in with its saved token, if there is one; with none it loads nothing.
+        Kestrel.Emulation.Achievements.Start();
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

@@ -212,6 +212,9 @@ public sealed class EmulatorSession : IDisposable
     private volatile bool _stopping;
     private volatile bool _paused;
     private uint _audioDevice;
+    /// RetroAchievements checks this game (someone is signed in and its console has achievements): set once at the start,
+    /// so the loop costs nothing more when it doesn't.
+    private bool _achievements;
     private byte[]? _lastBattery;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private double _resamplePosition;
@@ -350,7 +353,11 @@ public sealed class EmulatorSession : IDisposable
                 var identity = core.CheatIdentity();
                 if (identity.DiscId is string disc) game.MediaId = disc;
                 else if (identity.TitleId != 0) game.MediaId = identity.TitleId.ToString("X16");
-                if (GameCheats.Supports(game.System)) core.InstallCheats(game.System, GameCheats.For(game.Id));
+                // RetroAchievements: only while someone is signed in, and for the consoles it knows (Achievements.ConsoleId).
+                // A DOS game is identified by the zip the player added. In hardcore no cheats go in.
+                session._achievements = Achievements.GameStarted(game, game.System == GameSystem.dos ? game.Path : content,
+                    core.MemoryDataFunction, core.MemorySizeFunction);
+                if (GameCheats.Supports(game.System) && !Achievements.BlocksAssists) core.InstallCheats(game.System, GameCheats.For(game.Id));
                 session.LoadBattery();
                 if (pad.AudioAvailable) session._audioDevice = Sdl.OpenOutput(OutputRate, 1024);
                 ready.SetResult(session);
@@ -358,6 +365,7 @@ public sealed class EmulatorSession : IDisposable
             catch (Exception error)
             {
                 Log.Write($"start {game.Path}: {error}");
+                if (session?._achievements == true) { try { Achievements.GameStopped(); } catch (Exception) { } }
                 try { session?.Core.Dispose(); } catch (Exception) { }
                 ready.SetException(error);
                 TimerResolution.Release();
@@ -396,6 +404,7 @@ public sealed class EmulatorSession : IDisposable
         var lastBatterySave = frameStart;
         var output = new List<short>(4096);
         var input = new short[65536];
+        var lastAchievementIdle = frameStart;
         while (!_stopping)
         {
             while (_jobs.TryDequeue(out var job)) job();
@@ -403,6 +412,12 @@ public sealed class EmulatorSession : IDisposable
             {
                 Thread.Sleep(5);
                 frameStart = _clock.Elapsed.TotalSeconds;
+                // Keeps RetroAchievements' connection alive while the game is paused.
+                if (_achievements && frameStart - lastAchievementIdle >= 1)
+                {
+                    lastAchievementIdle = frameStart;
+                    Achievements.Idle();
+                }
                 continue;
             }
             if ((RewindHeld || PadRewindHeld) && CanRewind)
@@ -425,6 +440,7 @@ public sealed class EmulatorSession : IDisposable
                 {
                     var runStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                     Core.Run();
+                    if (_achievements) Achievements.Frame();
                     _speedRunTicks += System.Diagnostics.Stopwatch.GetTimestamp() - runStarted;
                     _speedFrames++;
                     _framesRun++;
@@ -432,6 +448,14 @@ public sealed class EmulatorSession : IDisposable
                     _frame++;
                     if (step < steps - 1) Core.TakeAudio(input);
                     RecordCheckpoint();
+                }
+                // Hardcore was turned on mid-game: rcheevos asks for the game to start again.
+                if (_achievements && Achievements.TakeResetRequest())
+                {
+                    _historyWork.Wait();
+                    _history.Clear();
+                    Core.Reset();
+                    Achievements.Reset();
                 }
             }
             catch (Exception error)
@@ -547,6 +571,12 @@ public sealed class EmulatorSession : IDisposable
             try { job(); } catch (Exception error) { Log.Write("job: " + error.Message); }
         }
         try { SaveBattery(); } catch (Exception error) { Log.Write("battery: " + error.Message); }
+        // With the core still loaded: RetroAchievements keeps the game's list and lets go of its memory.
+        if (_achievements)
+        {
+            _achievements = false;
+            try { Achievements.GameStopped(); } catch (Exception error) { Log.Write("retroachievements: " + error.Message); }
+        }
         if (_audioDevice != 0) Sdl.SDL_CloseAudioDevice(_audioDevice);
         _audioDevice = 0;
         try { Core.Dispose(); } catch (Exception error) { Log.Write("core: " + error.Message); }
@@ -751,9 +781,24 @@ public sealed class EmulatorSession : IDisposable
     });
 
     /// A loaded state or a restart starts a new timeline: the rewind checkpoints go.
-    public Task<bool> LoadStateAsync(byte[] state) => Invoke(() => { _historyWork.Wait(); _history.Clear(); return Core.Unserialize(state); });
+    public Task<bool> LoadStateAsync(byte[] state) => Invoke(() =>
+    {
+        _historyWork.Wait();
+        _history.Clear();
+        var loaded = Core.Unserialize(state);
+        // The game's memory jumped: RetroAchievements starts its checks again rather than unlock on the jump.
+        if (loaded && _achievements) Achievements.Reset();
+        return loaded;
+    });
 
-    public Task<bool> RestartAsync() => Invoke(() => { _historyWork.Wait(); _history.Clear(); Core.Reset(); return true; });
+    public Task<bool> RestartAsync() => Invoke(() =>
+    {
+        _historyWork.Wait();
+        _history.Clear();
+        Core.Reset();
+        if (_achievements) Achievements.Reset();
+        return true;
+    });
 
     /// Stops the game: the session's thread saves the battery, closes the sound and unloads the core.
     /// The emulation thread has stopped: its last save is written and the core unloaded (Dolphin writes its card then).

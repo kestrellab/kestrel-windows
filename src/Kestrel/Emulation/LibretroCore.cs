@@ -201,6 +201,11 @@ public sealed unsafe class LibretroCore : IDisposable
     private delegate* unmanaged<uint, void*> _getMemoryData;
     private delegate* unmanaged<uint, nuint> _getMemorySize;
 
+    /// The core's own retro_get_memory_data and retro_get_memory_size, which RetroAchievements reads the game's memory
+    /// through when the core gives no memory map (passed to kestrel_ra.dll as they are).
+    internal IntPtr MemoryDataFunction => (IntPtr)_getMemoryData;
+    internal IntPtr MemorySizeFunction => (IntPtr)_getMemorySize;
+
     // MARK: State
 
     private static LibretroCore? _current;
@@ -314,6 +319,8 @@ public sealed unsafe class LibretroCore : IDisposable
         Version = Read(info.LibraryVersion) ?? "";
         NeedsFullPath = info.NeedFullpath != 0;
 
+        // A memory map belongs to the game that sent it; never let this game be read through the last one's.
+        if (Achievements.WantsMemoryMap) Achievements.SetMemoryMap(null);
         Trace?.Invoke("set_environment");
         _setEnvironment((IntPtr)(delegate* unmanaged[Cdecl]<uint, void*, byte>)&Environment);
         Trace?.Invoke("init");
@@ -659,9 +666,12 @@ public sealed unsafe class LibretroCore : IDisposable
             case EnvGetLanguage:
                 if (data != null) *(uint*)data = 0; // English
                 return true;
+            case EnvSetMemoryMaps:
+                // Where the game's memory is, for RetroAchievements: kept only while someone is signed in.
+                if (data != null && Achievements.WantsMemoryMap) Achievements.SetMemoryMap(data);
+                return true;
             case EnvSetInputDescriptors:
             case EnvSetControllerInfo:
-            case EnvSetMemoryMaps:
             case EnvSetSubsystemInfo:
             case EnvSetSerializationQuirks:
             case EnvSetPerformanceLevel:
