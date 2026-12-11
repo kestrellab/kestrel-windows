@@ -767,6 +767,13 @@ jobs:
           name: KestrelLab-win-x64
           path: KestrelLab
 
+      # The package job doesn't wait for MAME, so its zip may lack it; the release adds it.
+      - uses: actions/download-artifact@v4
+        if: steps.due.outputs.due == 'true'
+        with:
+          name: core-mame
+          path: KestrelLab/cores
+
       - name: Publish the release
         if: steps.due.outputs.due == 'true'
         run: |
