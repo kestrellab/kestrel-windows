@@ -93,7 +93,8 @@ public static class SwitchHost
         if (game != null && IsHomebrew(game.Path)) return null;
         if (!File.Exists(SwitchKeysFile))
             return "Needs keys: add prod.keys from your own Switch in Settings › System files › Nintendo Switch.";
-        if (!FirmwareInstalled)
+        // KESTREL_SWITCH_SKIP_FIRMWARE=1 (testing only): start anyway, to see what Ryujinx itself says without firmware.
+        if (!FirmwareInstalled && Environment.GetEnvironmentVariable("KESTREL_SWITCH_SKIP_FIRMWARE") != "1")
             return "Needs firmware: add your own Switch's firmware in Settings › System files › Nintendo Switch.";
         return null;
     }
