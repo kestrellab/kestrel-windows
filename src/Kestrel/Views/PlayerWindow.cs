@@ -22,7 +22,7 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, core, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     private Dictionary<string, string> _coreCategories = new();
@@ -1030,6 +1030,7 @@ public sealed class PlayerWindow : Window
         if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
         if (TexturePacks.Option(system) != null) _settingRows.Add(SettingRow.hdTextures);
+        if (Emulation.CoreChoice.Supports(system)) _settingRows.Add(SettingRow.core);
         if (_session.Core.OptionList().Options.Count > 0) _settingRows.Add(SettingRow.coreOptions);
         AddMotionRows();
         _settingIndex = 0;
@@ -1059,6 +1060,7 @@ public sealed class PlayerWindow : Window
         SettingRow.resolution => "Internal resolution",
         SettingRow.widescreen => "Widescreen",
         SettingRow.hdTextures => "HD textures",
+        SettingRow.core => "Core",
         SettingRow.coreOptions => "Core options",
         SettingRow.effect => "Screen effect",
         SettingRow.language => "Language",
@@ -1086,6 +1088,8 @@ public sealed class PlayerWindow : Window
             SettingRow.sensitivity => $"{_prefs.MotionSensitivity:0.##}×",
             SettingRow.invert => OnOff(_prefs.MotionInvert),
             SettingRow.recenter => "Recenter",
+            SettingRow.core => _prefs.Core is string own && Emulation.CoreChoice.Options(system).Any(o => o.Core == own)
+                ? Emulation.CoreChoice.Name(own, system) : $"Use default ({Emulation.CoreChoice.DefaultTitle(system)})",
             SettingRow.coreOptions => _prefs.OwnCoreOptions.Count == 0 ? "Defaults" : $"{_prefs.OwnCoreOptions.Count} changed",
             _ => OnOff(_prefs.DsSwapScreens),
         };
@@ -1102,6 +1106,18 @@ public sealed class PlayerWindow : Window
                 _prefs.Aspect = modes[(Array.IndexOf(modes, _prefs.Aspect) + step + modes.Length) % modes.Length];
                 break;
             case SettingRow.smooth: _prefs.SmoothPixels = !_prefs.SmoothPixels; break;
+            case SettingRow.core:
+            {
+                // The default, then each core this copy has; the game starts on the new one next time.
+                var cores = new string?[] { null }.Concat(Emulation.CoreChoice.Options(system).Select(o => (string?)o.Core)).ToArray();
+                var at = Math.Max(0, Array.IndexOf(cores, _prefs.Core));
+                _prefs.Core = cores[(at + step + cores.Length) % cores.Length];
+                var next = Emulation.CoreChoice.For(_session.Game, _prefs);
+                _app.Window.ShowToast(next != null && !Emulation.CoreChoice.CanRun(next, _session.Game)
+                    ? "That core can't open this game's file, so it keeps the automatic one"
+                    : "Restart the game to play it on this core. Save states from the other core won't load.");
+                break;
+            }
             case SettingRow.language when GameLanguages.For(system) is { } console:
                 // The console's languages, then back to following Settings.
                 var spoken = console.Languages.Select(l => (GameLanguage?)l).Append(null).ToArray();

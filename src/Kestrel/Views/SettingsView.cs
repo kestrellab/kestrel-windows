@@ -107,7 +107,7 @@ public sealed class SettingsView : IPage
     {
         _focusables.Clear();
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        var title = KTheme.Display(DetailSystem is GameSystem shown ? shown.Name() : _detail ?? "Settings", 17, FontWeight.SemiBold);
+        var title = KTheme.Display(DetailSystem is GameSystem shown ? shown.Name() : CoreSystem is GameSystem cores ? cores.Name() + " cores" : _detail ?? "Settings", 17, FontWeight.SemiBold);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.VerticalAlignment = VerticalAlignment.Center;
         var atTop = _detail == null || _detail == _openedOn;
@@ -128,6 +128,7 @@ public sealed class SettingsView : IPage
         else if (_detail == SystemFilesPage) BuildSystemFiles(form);
         else if (_detail == ManualsPage) BuildManuals(form);
         else if (DetailSystem is GameSystem system) BuildConsoleControls(form, system);
+        else if (CoreSystem is GameSystem coreSystem) BuildCoreDefault(form, coreSystem);
         else BuildMain(form);
         _scroll.Content = form;
         // The scroll view moves from the old page's grid to the new one; a control can only have one parent.
@@ -234,6 +235,11 @@ public sealed class SettingsView : IPage
             Row("Show the time while playing", clock, () => clock.IsChecked = !(clock.IsChecked == true)),
             Row("Ambient glow beside the picture", glow, () => glow.IsChecked = !(glow.IsChecked == true))));
 
+        var coreSystems = Emulation.CoreChoice.Systems;
+        if (Shows("Playing") && coreSystems.Count > 0) form.Children.Add(Section("Emulator cores",
+            "Consoles with more than one engine. Games use the console's choice unless they choose their own in Game settings › Core, while paused. Save states made on one core don't load on another.",
+            coreSystems.Select(system => Row(system.Name(), Chevron(Emulation.CoreChoice.DefaultTitle(system)),
+                () => { _detail = CoresPrefix + system.RawValue(); _focus = 0; Build(); }, Icons.Controller)).ToArray()));
         if (Shows("Library")) form.Children.Add(Section("Box art",
             "Covers are looked up by the game's name in the libretro-thumbnails collection on GitHub; only the name is sent. Your own picture wins: put a PNG or JPG with the same name beside the game, or in the Covers folder in the data folder.",
             Row("Find box art online", covers, () => covers.IsChecked = !(covers.IsChecked == true)),
@@ -635,6 +641,31 @@ public sealed class SettingsView : IPage
 
     private const string ControlsPage = "Controls";
     private const string ConsolePrefix = "Controls:";
+    private const string CoresPrefix = "Cores:";
+
+    private GameSystem? CoreSystem => _detail != null && _detail.StartsWith(CoresPrefix, StringComparison.Ordinal)
+        ? GameSystems.FromRawValue(_detail[CoresPrefix.Length..]) : null;
+
+    /// One console's cores (the iPhone's CoreDefaultList): Automatic where the pick depends on the BIOS or the file, then
+    /// each core, the chosen one ticked. Games without a core of their own follow the choice.
+    private void BuildCoreDefault(StackPanel form, GameSystem system)
+    {
+        var automatic = Emulation.CoreChoice.AutomaticSummary(system);
+        var entries = new List<(string? core, string title, string summary)>();
+        if (automatic != null) entries.Add((null, "Automatic", automatic));
+        entries.AddRange(Emulation.CoreChoice.Options(system).Select(option => ((string?)option.Core, option.Name, option.Summary)));
+        var chosen = Emulation.CoreChoice.SystemDefault(system) ?? entries.FirstOrDefault().core;
+        var rows = entries.Select(entry =>
+        {
+            var tick = entry.core == chosen ? KTheme.Icon(Icons.Check, 16, new SolidColorBrush(KTheme.V)) : null;
+            var text = UI.VStack(2, KTheme.Body(entry.title, 15),
+                KTheme.Body(entry.summary, 12.5, opacity: 0.6).With(t => t.TextWrapping = TextWrapping.Wrap));
+            text.Margin = new Thickness(0, 8);
+            return Row(entry.title, tick, () => { Emulation.CoreChoice.SetSystemDefault(system, entry.core); Build(); }, content: text);
+        }).ToArray();
+        form.Children.Add(Section(system.Name(),
+            Emulation.CoreChoice.SwitchNote(system) + " Games use this core unless they choose their own in Game settings › Core.", rows));
+    }
     /// The button whose key is being chosen, while waiting for a key.
     private int? _capturing;
 
@@ -1118,7 +1149,7 @@ public sealed class SettingsView : IPage
         return stack;
     }
 
-    private Control Row(string title, Control? accessory, Action action, string? glyph = null)
+    private Control Row(string title, Control? accessory, Action action, string? glyph = null, Control? content = null)
     {
         var dock = new DockPanel { MinHeight = 44, Margin = new Thickness(16, 0) };
         if (accessory != null)
@@ -1132,7 +1163,7 @@ public sealed class SettingsView : IPage
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         label.VerticalAlignment = VerticalAlignment.Center;
         // The iOS settings tint each row's icon teal (.tealIcon).
-        dock.Children.Add(glyph == null ? label : UI.HStack(12, KTheme.Icon(glyph, 16, new SolidColorBrush(KTheme.V)), label));
+        dock.Children.Add(content ?? (glyph == null ? label : UI.HStack(12, KTheme.Icon(glyph, 16, new SolidColorBrush(KTheme.V)), label)));
         var ring = new FocusRing(dock, 14, 1.0, 2);
         var index = _focusables.Count;
         _focusables.Add((ring, action));

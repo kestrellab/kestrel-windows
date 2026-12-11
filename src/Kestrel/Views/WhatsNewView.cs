@@ -15,6 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Sliders, "Choose the emulator",
+            "Consoles with more than one emulator (NES, Super NES, Game Boy, GBA, PlayStation, DS, Saturn, PS2 and more) can use another: pick a default per console in Settings › Emulator cores, or one per game in Game settings › Core while paused. Includes Nestopia, FCEUmm, bsnes, SameBoy, Gambatte, gpSP, SwanStation, Beetle PSX, DeSmuME and Yabause."),
         (Icons.Controller, "Every iPhone system, now on PC",
             "Cassette Vision, IBM PC/XT, TI-83 (with your own ROM), Quake II and its mission packs, and game music (NSF, SPC, VGM and more)."),
         (Icons.Keyboard, "Home computers",
