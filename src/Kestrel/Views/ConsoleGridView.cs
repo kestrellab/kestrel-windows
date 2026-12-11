@@ -42,6 +42,8 @@ public sealed class ConsoleGridView : IPage
     private readonly TextBlock _focusSubtitle = KTheme.Mono("", 12);
     private readonly StackPanel _hints;
     private readonly TextBlock _brandName = KTheme.Display("kestrel lab", 22);
+    /// "385 games across 12 consoles", under the name.
+    private readonly TextBlock _summary = KTheme.Body("", 12, opacity: 0.6);
     /// One piece per connected controller, in player order; click to choose Player 1.
     private readonly ControllerSeatsBadge _controllerChip;
     private readonly List<FocusRing> _tiles = new();
@@ -71,8 +73,7 @@ public sealed class ConsoleGridView : IPage
             UI.GlassIconButton(Icons.List, () => _app.SetLayout(AppSettings.LayoutMode.touch)),
             UI.GlassIconButton(Icons.Gear, () => _app.Window.ShowSettings()));
         var topBar = new DockPanel { Margin = new Thickness(20, 8, 20, 0), LastChildFill = false };
-        var brand = UI.HStack(12, MainWindow.MarkImage(30), _brandName);
-        _brandName.VerticalAlignment = VerticalAlignment.Center;
+        var brand = UI.HStack(12, MainWindow.MarkImage(30), UI.VStack(0, _brandName, _summary).With(s => s.VerticalAlignment = VerticalAlignment.Center));
         DockPanel.SetDock(brand, Dock.Left);
         DockPanel.SetDock(right, Dock.Right);
         topBar.Children.Add(brand);
@@ -198,6 +199,8 @@ public sealed class ConsoleGridView : IPage
     {
         if (_landscape != _app.Settings.LandscapeTiles) Dispatcher.UIThread.Post(Layout);
         _tabs = BuildTabs();
+        var all = _app.Library.Games;
+        _summary.Text = Strings.GamesAcrossConsoles(all.Count, all.Select(g => g.System).Distinct().Count());
         if (!_startedOnHomeTab)
         {
             _startedOnHomeTab = true;
@@ -214,6 +217,7 @@ public sealed class ConsoleGridView : IPage
     {
         var narrow = _root.Bounds.Width is > 0 and < 600;
         _brandName.IsVisible = !narrow;
+        _summary.IsVisible = !narrow;
         _controllerChip.Narrow = narrow;
         _hints.IsVisible = _app.Pad.IsConnected;
         BuildHints();

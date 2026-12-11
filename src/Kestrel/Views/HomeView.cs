@@ -208,7 +208,8 @@ public sealed class HomeView : IPage
     private Control Emulated(List<Game> games)
     {
         var library = _app.Library;
-        var subtitle = $"{library.Games.Count} across {library.SystemsInLibrary.Count} systems";
+        // The games shown and how many consoles they come from (the iPhone's line under "All games").
+        var subtitle = Strings.GamesAcrossConsoles(games.Count, games.Select(g => g.System).Distinct().Count());
         var collection = _collection is Guid chosenId ? library.Collections.FirstOrDefault(c => c.Id == chosenId) : null;
         var section = new StackPanel { Spacing = 14 };
         var sort = new ComboBox
