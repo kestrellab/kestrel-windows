@@ -14,6 +14,29 @@ public static class TextPrompt
         return answers?[0];
     }
 
+    /// A yes-or-no question with its own button names; true for yes.
+    public static async Task<bool> ConfirmAsync(Window owner, string title, string message, string yes, string no)
+    {
+        var answer = false;
+        var form = new StackPanel { Spacing = 10, Margin = new Thickness(22), MaxWidth = 440 };
+        form.Children.Add(KTheme.Display(title, 18, FontWeight.SemiBold));
+        form.Children.Add(KTheme.Body(message, 13.5, opacity: 0.8).With(t => t.TextWrapping = TextWrapping.Wrap));
+        var dialog = new Window
+        {
+            Title = title, SizeToContent = SizeToContent.WidthAndHeight, CanResize = false, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = new SolidColorBrush(KTheme.Graphite),
+        };
+        var ok = new Button { Content = yes, IsDefault = true, MinWidth = 110 };
+        var cancel = new Button { Content = no, IsCancel = true, MinWidth = 90 };
+        ok.Click += (_, _) => { answer = true; dialog.Close(); };
+        cancel.Click += (_, _) => dialog.Close();
+        form.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), Children = { cancel, ok } });
+        dialog.Content = form;
+        dialog.Opened += (_, _) => ok.Focus();
+        await dialog.ShowDialog(owner);
+        return answer;
+    }
+
     public static async Task<string[]?> AskAsync(Window owner, string title, (string label, string initial)[] fields)
     {
         string[]? result = null;

@@ -183,7 +183,7 @@ public sealed class AppModel
         });
         Sync.WifiSyncServer.PhoneProgressChanged = () => Avalonia.Threading.Dispatcher.UIThread.Post(() => SyncChanged?.Invoke());
         Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromSeconds(5));
-        Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = CheckForUpdatesAsync(quiet: true), TimeSpan.FromSeconds(20));
+        Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = CheckForUpdatesAsync(quiet: true), TimeSpan.FromSeconds(5));
         // Year, genre and players for games not looked up yet (the iPhone's fillMissingFacts).
         Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = Library.FillMissingFactsAsync(), TimeSpan.FromSeconds(30));
         // An Xbox 360 install disc listed as a game by an older version: installed into Xenia, and taken off the list.
@@ -662,13 +662,22 @@ public sealed class AppModel
     /// only a toast when there is a newer build. Otherwise (Check now) every outcome is told.
     public async Task CheckForUpdatesAsync(bool quiet)
     {
-        if (quiet && (!Settings.CheckForUpdates || Settings.LastUpdateCheck is DateTime last && DateTime.UtcNow - last < TimeSpan.FromHours(20))) return;
+        if (quiet && !Settings.CheckForUpdates) return;
         try
         {
             var release = await UpdateCheck.CheckAsync();
             Settings.LastUpdateCheck = DateTime.UtcNow;
             Settings.Save();
-            if (release != null) Window.ShowToast($"Kestrel Lab build {release.Build} is out: download it from Settings › About");
+            UpdateChanged?.Invoke();
+            if (release != null)
+            {
+                // A newer build: one click updates (not while a game is being played).
+                if (Playing == null && release.ZipUrl != null && await TextPrompt.ConfirmAsync(Window, "Update Kestrel Lab",
+                        $"Build {release.Build} is ready (this is build {AppVersion.Build}). Kestrel Lab downloads it, closes, puts it in place of this version and opens again. Your games, saves and settings stay as they are.",
+                        "Update now", "Later"))
+                    await InstallUpdateAsync(release);
+                else if (quiet) Window.ShowToast($"Build {release.Build} is ready: Settings › About › Update now");
+            }
             else if (!quiet) Window.ShowToast(AppVersion.Build == null ? "This copy has no build number to compare" : "You have the newest build");
         }
         catch (Exception error)
@@ -680,6 +689,42 @@ public sealed class AppModel
     }
 
     public event Action? UpdateChanged;
+
+    private bool _updating;
+    public bool Updating => _updating;
+
+    /// Downloads the newer build, then closes so the update script can put it in place and open it again.
+    public async Task InstallUpdateAsync(UpdateCheck.Release release)
+    {
+        if (_updating) return;
+        if (Playing != null) { Window.ShowToast("Close the game first, then update"); return; }
+        _updating = true;
+        var lastShown = -1;
+        var progress = new Progress<double>(fraction =>
+        {
+            var percent = (int)(fraction * 100);
+            if (percent / 5 == lastShown) return;
+            lastShown = percent / 5;
+            Window.ShowToast(fraction < 0.9 ? $"Downloading build {release.Build}… {percent}%" : $"Unpacking build {release.Build}…");
+        });
+        try
+        {
+            var folder = await UpdateCheck.DownloadAsync(release, progress, CancellationToken.None);
+            Library.Save();
+            Settings.Save();
+            UpdateCheck.ApplyAndRestart(folder);
+            Window.ShowToast("Updating… Kestrel Lab opens again in a moment");
+            await Task.Delay(600);
+            (Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+        }
+        catch (Exception error)
+        {
+            Log.Write("update: " + error);
+            Window.ShowToast("Couldn't update: " + error.Message);
+            _updating = false;
+            UpdateChanged?.Invoke();
+        }
+    }
 
     /// A game is loading: another press of Play waits for it.
     private bool _launching;

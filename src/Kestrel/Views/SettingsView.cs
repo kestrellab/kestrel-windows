@@ -528,11 +528,11 @@ public sealed class SettingsView : IPage
             Row("Open the Logs folder", KTheme.Icon(Icons.Folder, 14), () => OpenFolder(AppPaths.Logs))));
 
         if (Shows("About")) form.Children.Add(Section("About",
-            "The update check asks this project's GitHub releases for the newest build; it sends nothing else, and the download is yours to start. Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges.",
+            "The update check asks this project's GitHub releases for the newest build and sends nothing else. Update now downloads it, closes Kestrel Lab, puts the new version in place of this one and opens it again; games, saves and settings stay. Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges.",
             Labeled("Version", AppVersion.Full),
-            Row("Check for updates once a day", updates, () => updates.IsChecked = !(updates.IsChecked == true), Icons.Sync),
+            Row("Check for updates when Kestrel Lab opens", updates, () => updates.IsChecked = !(updates.IsChecked == true), Icons.Sync),
             UpdateCheck.Available is { } release
-                ? Row($"Download build {release.Build}", Chevron("GitHub"), () => Open(release.Page), Icons.Tray)
+                ? Row(_app.Updating ? $"Updating to build {release.Build}…" : $"Update now to build {release.Build}", Chevron(""), () => _ = _app.InstallUpdateAsync(release), Icons.Tray)
                 : Row("Check now", Chevron(""), () => _ = AfterwardsRebuild(_app.CheckForUpdatesAsync(quiet: false)), Icons.Sync),
             Row("Welcome tour", Chevron(""), () => _app.Window.ShowSheet(new OnboardingView(_app)), Icons.Sparkle),
             Row("Open-source licenses", Chevron(""), () => { _detail = "Open-source licenses"; _focus = 0; Build(); }, Icons.Document),

@@ -133,8 +133,10 @@ public sealed class AppSettings
     public bool AmbientGlow { get; set; } = true;
     /// The time of day in the corner while playing (iOS showClockInGame).
     public bool ShowClock { get; set; }
-    /// Settings › About: look for a newer release on GitHub once a day (off until the player turns it on).
-    public bool CheckForUpdates { get; set; }
+    /// Settings › About: look for a newer release on GitHub each time the app opens (on; earlier versions had it off,
+    /// UpdatesVersion turns it on once).
+    public bool CheckForUpdates { get; set; } = true;
+    public int UpdatesVersion { get; set; }
     /// Settings › Manuals: look up a manual on ScreenScraper for each game added (off until turned on).
     public bool AutoDownloadManuals { get; set; }
     /// Which artwork leads a game's page (the iPhone's detail.coverStyle): its box cover, or the wide art.
@@ -246,6 +248,12 @@ public sealed class AppSettings
         {
             if (AtomicFile.ReadJson<AppSettings>(AppPaths.SettingsFile, Options, "settings") is AppSettings loaded)
             {
+                if (loaded.UpdatesVersion < 1)
+                {
+                    loaded.CheckForUpdates = true;
+                    loaded.UpdatesVersion = 1;
+                    loaded.Save();
+                }
                 if (loaded.LayoutVersion < 1)
                 {
                     loaded.Layout = LayoutMode.automatic;

@@ -43,6 +43,8 @@ public sealed class WhatsNewView : IPage
             "Make your own lists of games (right-click a game › Collections) and pick them beside the consoles, plus Favorites, genre and release year, filled in from the libretro database or by you on the game page."),
         (Icons.Controller, "Phones as controllers",
             "Settings › Controls › Phones as controllers: scan the code and your phone becomes a controller in its browser, up to four phones, with rumble where the phone can."),
+        (Icons.Sync, "Updates in one click",
+            "Kestrel Lab looks for a newer build when it opens. Update now downloads it, closes, puts it in place of this version and opens again; your games, saves and settings stay."),
         (Icons.StarFill, "Colour themes and app icons",
             "Settings › Display has the iPhone's seven colour themes (Neon, Dusk, Crimson, Sakura, Emerald, Arctic, Onyx) and its app icons; the icon follows the theme unless you pick one."),
         (Icons.StarFill, "Glass and glow",

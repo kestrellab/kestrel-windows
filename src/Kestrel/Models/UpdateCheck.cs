@@ -13,7 +13,7 @@ public static class UpdateCheck
     private const string LatestApi = "https://api.github.com/repos/kestrellab/kestrel-windows/releases/latest";
 
     /// A newer release than this copy: its build number, title and page.
-    public sealed record Release(int Build, string Title, string Page);
+    public sealed record Release(int Build, string Title, string Page, string? ZipUrl, long ZipSize);
 
     /// The newest release found by the last check, when it is newer than this copy.
     public static Release? Available { get; private set; }
@@ -45,8 +45,79 @@ public static class UpdateCheck
         var tag = json.RootElement.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
         var title = json.RootElement.TryGetProperty("name", out var n) ? n.GetString() ?? tag : tag;
         var page = json.RootElement.TryGetProperty("html_url", out var u) ? u.GetString() ?? ReleasesPage : ReleasesPage;
+        // The release's zip (the app folder as it is unpacked), for updating in place.
+        string? zip = null;
+        long zipSize = 0;
+        if (json.RootElement.TryGetProperty("assets", out var assets))
+            foreach (var asset in assets.EnumerateArray())
+                if (asset.GetProperty("name").GetString() is string name && name.EndsWith("-win-x64.zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    zip = asset.GetProperty("browser_download_url").GetString();
+                    zipSize = asset.GetProperty("size").GetInt64();
+                }
         var mine = int.TryParse(AppVersion.Build, out var b) ? b : (int?)null;
-        Available = BuildOf(tag) is int latest && mine is int current && latest > current ? new Release(latest, title, page) : null;
+        Available = BuildOf(tag) is int latest && mine is int current && latest > current ? new Release(latest, title, page, zip, zipSize) : null;
         return Available;
+    }
+
+    /// Downloads the release's zip and unpacks it beside the app (its folder's "_update"), reporting 0 to 1. Returns the
+    /// unpacked folder. Only from this project's GitHub releases.
+    public static async Task<string> DownloadAsync(Release release, IProgress<double> progress, System.Threading.CancellationToken cancel)
+    {
+        if (release.ZipUrl is not string url || !url.StartsWith("https://github.com/kestrellab/kestrel-windows/releases/download/", StringComparison.Ordinal))
+            throw new InvalidOperationException("This release has no download for Windows");
+        var app = AppContext.BaseDirectory;
+        var staging = Path.Combine(app, "_update");
+        if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        Directory.CreateDirectory(staging);
+        var zipPath = Path.Combine(staging, "update.zip");
+        using (var download = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan })
+        {
+            download.DefaultRequestHeaders.UserAgent.ParseAdd("KestrelLab");
+            using var response = await download.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancel);
+            response.EnsureSuccessStatusCode();
+            var total = response.Content.Headers.ContentLength ?? release.ZipSize;
+            await using var input = await response.Content.ReadAsStreamAsync(cancel);
+            await using var output = File.Create(zipPath);
+            var buffer = new byte[1 << 20];
+            long done = 0;
+            int read;
+            while ((read = await input.ReadAsync(buffer, cancel)) > 0)
+            {
+                await output.WriteAsync(buffer.AsMemory(0, read), cancel);
+                done += read;
+                if (total > 0) progress.Report(0.9 * done / total);
+            }
+            if (release.ZipSize > 0 && done != release.ZipSize) throw new IOException("The download was cut short");
+        }
+        var folder = Path.Combine(staging, "files");
+        await Task.Run(() => System.IO.Compression.ZipFile.ExtractToDirectory(zipPath, folder), cancel);
+        File.Delete(zipPath);
+        if (!File.Exists(Path.Combine(folder, "KestrelLab.exe"))) throw new InvalidDataException("The download isn't a Kestrel Lab build");
+        progress.Report(1);
+        return folder;
+    }
+
+    /// Hands over to a small script that waits for this copy to close, copies the new files over it, deletes the
+    /// download and opens the new version. The caller closes the app straight after.
+    public static void ApplyAndRestart(string folder)
+    {
+        var app = AppContext.BaseDirectory.TrimEnd('\\');
+        var script = Path.Combine(Path.GetTempPath(), "KestrelLab-update.ps1");
+        File.WriteAllText(script, string.Join(Environment.NewLine,
+            "param([int]$Id, [string]$From, [string]$To)",
+            "Wait-Process -Id $Id -Timeout 60 -ErrorAction SilentlyContinue",
+            "Start-Sleep -Milliseconds 800",
+            "robocopy $From $To /E /R:10 /W:1 /NFL /NDL /NJH /NJS /XD _update | Out-Null",
+            "Start-Process (Join-Path $To 'KestrelLab.exe')",
+            "Remove-Item (Join-Path $To '_update') -Recurse -Force -ErrorAction SilentlyContinue"));
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            ArgumentList = { "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script,
+                "-Id", Environment.ProcessId.ToString(), "-From", folder, "-To", app },
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        });
     }
 }
