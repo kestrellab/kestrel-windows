@@ -94,7 +94,7 @@ public static class CoreChoice
         },
         GameSystem.saturn => new[]
         {
-            ("mednafen_saturn_libretro", "Beetle Saturn", "The most accurate, with its recompilers on a PC. Needs your Saturn BIOS in System files; doesn't open .iso images."),
+            ("mednafen_saturn_libretro", "Beetle Saturn", "The most accurate, and the heavier of the two. Needs your Saturn BIOS in System files; doesn't open .iso images."),
             ("yabause_libretro", "Yabause", "Lighter, and runs without a BIOS (built-in stand-in). Fewer games run correctly."),
         },
         GameSystem.ps2 => new[]
