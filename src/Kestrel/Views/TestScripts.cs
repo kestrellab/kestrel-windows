@@ -7,13 +7,14 @@ namespace Kestrel.Views;
 
 /// KESTREL_TEST_SCRIPT, for testing without a person or keyboard focus: steps separated by ";": "wait 2", "key Down"
 /// (a key pressed and released), "shot name" (a picture of the window into KESTREL_TEST_OUT), "close". The main window
-/// also takes "game Title" (opens that library game's page). Toasts go to the log.
+/// also takes "game Title" (opens that library game's page) and "join CODE" (joins a netplay room); the player takes
+/// "host" (opens a netplay room) and "hold Key seconds". Toasts go to the log.
 public static class TestScripts
 {
     public static readonly string? Script = Environment.GetEnvironmentVariable("KESTREL_TEST_SCRIPT");
 
     public static async void Run(Window window, string script, Action<object?, KeyEventArgs> down, Action<object?, KeyEventArgs> up,
-        Action<string>? openGame = null)
+        Action<string>? openGame = null, Func<string, string, Task>? other = null)
     {
         var output = Environment.GetEnvironmentVariable("KESTREL_TEST_OUT") ?? ".";
         foreach (var raw in script.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -47,6 +48,15 @@ public static class TestScripts
                     case "close":
                         window.Close();
                         return;
+                    case "hold" when argument.Split(' ') is [var name, var seconds] && Enum.TryParse<Key>(name, out var held):
+                        down(window, new KeyEventArgs { Key = held, RoutedEvent = InputElement.KeyDownEvent });
+                        await Task.Delay(TimeSpan.FromSeconds(double.Parse(seconds, System.Globalization.CultureInfo.InvariantCulture)));
+                        up(window, new KeyEventArgs { Key = held, RoutedEvent = InputElement.KeyUpEvent });
+                        break;
+                    default:
+                        // The window's own steps: the player's "host", the main window's "join CODE".
+                        if (other != null) await other(parts[0], argument);
+                        break;
                 }
             }
             catch (Exception error) { Log.Write($"test step {raw}: {error.Message}"); }

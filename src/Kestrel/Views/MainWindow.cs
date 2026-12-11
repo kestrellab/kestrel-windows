@@ -120,6 +120,9 @@ public sealed class MainWindow : Window
                 {
                     if (Model.Library.Games.FirstOrDefault(g => g.DisplayTitle.Contains(title, StringComparison.OrdinalIgnoreCase)) is Game game)
                         ShowDetail(game);
+                }, async (step, argument) =>
+                {
+                    if (step == "join") await Model.JoinOnlineAsync(argument);
                 });
         };
         Closing += (_, _) => Model.Library.Save();

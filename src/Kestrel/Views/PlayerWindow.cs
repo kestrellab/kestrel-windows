@@ -818,7 +818,10 @@ public sealed class PlayerWindow : Window
     /// KESTREL_TEST_OUT), "close". The window opens at 1280x800 instead of full screen.
     private static string? TestScript => TestScripts.Script;
 
-    private void RunTestScript(string script) => TestScripts.Run(this, script, OnKeyDown, OnKeyUp);
+    private void RunTestScript(string script) => TestScripts.Run(this, script, OnKeyDown, OnKeyUp, other: async (step, _) =>
+    {
+        if (step == "host" && _session.Netplay == null) await ToggleOnlineAsync();
+    });
 
     // MARK: Core options
 

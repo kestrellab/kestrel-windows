@@ -823,7 +823,8 @@ public sealed class NetplaySession : IDisposable
         if (!_localChecks.TryGetValue(frame, out var mine) || !_hostChecks.TryGetValue(frame, out var theirs)) return;
         _localChecks.Remove(frame);
         _hostChecks.Remove(frame);
-        if (mine.AsSpan().SequenceEqual(theirs) || _peers[0] is not { } host) return;
+        if (mine.AsSpan().SequenceEqual(theirs)) { if (frame % (CheckEvery * 4) == 0) Models.Log.Write($"netplay: in step at frame {frame}"); return; }
+        if (_peers[0] is not { } host) return;
         Models.Log.Write($"netplay: this PC's game drifted at frame {frame}; asking the host to send it again");
         host.Outbox.Enqueue(new[] { MsgResync });
     }
