@@ -318,7 +318,7 @@ public sealed class PhonePadServer : IDisposable
 }
 
 /// One connected phone: its SDL virtual controller, fed from its messages; the game's rumble goes back to it.
-internal sealed unsafe class PhonePad
+internal sealed class PhonePad
 {
     private static int _serial;
     private readonly PhonePadServer _server;
@@ -352,17 +352,7 @@ internal sealed unsafe class PhonePad
         {
             try
             {
-                _nameMemory = Marshal.StringToCoTaskMemUTF8(_padName);
-                var desc = new Sdl.VirtualJoystickDesc
-                {
-                    version = 1, type = Sdl.JoystickTypeGameController, naxes = 6, nbuttons = 15, nhats = 0,
-                    name = _nameMemory, userdata = GCHandle.ToIntPtr(_self),
-                    Rumble = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, ushort, ushort, int>)&OnRumble,
-                };
-                var index = Sdl.SDL_JoystickAttachVirtualEx(&desc);
-                if (index < 0) { Models.Log.Write("phone pads: " + Sdl.Error()); done.SetResult(false); return; }
-                _joystick = Sdl.SDL_JoystickOpen(index);
-                done.SetResult(_joystick != IntPtr.Zero);
+                done.SetResult(Plug());
             }
             catch (Exception error)
             {
@@ -371,6 +361,26 @@ internal sealed unsafe class PhonePad
             }
         });
         return done.Task;
+    }
+
+    /// The await-free part, in an unsafe context (C# 14 doesn't allow unsafe code beside awaits in one type's methods).
+    private unsafe bool Plug()
+    {
+        {
+            {
+                _nameMemory = Marshal.StringToCoTaskMemUTF8(_padName);
+                var desc = new Sdl.VirtualJoystickDesc
+                {
+                    version = 1, type = Sdl.JoystickTypeGameController, naxes = 6, nbuttons = 15, nhats = 0,
+                    name = _nameMemory, userdata = GCHandle.ToIntPtr(_self),
+                    Rumble = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, ushort, ushort, int>)&OnRumble,
+                };
+                var index = Sdl.SDL_JoystickAttachVirtualEx(&desc);
+                if (index < 0) { Models.Log.Write("phone pads: " + Sdl.Error()); return false; }
+                _joystick = Sdl.SDL_JoystickOpen(index);
+                return _joystick != IntPtr.Zero;
+            }
+        }
     }
 
     public void Detach()
