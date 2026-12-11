@@ -8,6 +8,9 @@ public sealed record SaveSlot(Guid GameId, string Kind, int Index, DateTime Date
     public string Id => $"{Kind}-{Index}";
     public string StatePath => SaveStateStore.FilePath(GameId, Kind, Index, "state");
     public string ThumbnailPath => SaveStateStore.FilePath(GameId, Kind, Index, "png");
+    /// Which core made the state ("mgba_libretro" and its version, one per line): beside it, so the state itself stays
+    /// byte for byte what the iPhone writes and reads. States without one (older, synced or imported) load as before.
+    public string CorePath => SaveStateStore.FilePath(GameId, Kind, Index, "core");
 }
 
 /// Save states on disk, under States\<game id>\, named as on iOS: manual-<n>.state and manual-<n>.png.
@@ -15,6 +18,28 @@ public sealed record SaveSlot(Guid GameId, string Kind, int Index, DateTime Date
 /// RewindTimelineView.autoLimit). Load state loads the newest manual save; the picker shows both.
 public static class SaveStateStore
 {
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (string Core, GameSystem System, string Version)> _cores = new();
+
+    /// The core a game is being played on (EmulatorSession at start): states written from now on record it, and a state
+    /// from another core is refused (CoreMismatch). Kept after the game closes, so the save on closing records it too.
+    public static void Playing(Guid gameId, string core, GameSystem system, string version) => _cores[gameId] = (core, system, version);
+
+    /// The core a state was made with, if it says.
+    public static string? CoreOf(SaveSlot slot)
+    {
+        try { return File.Exists(slot.CorePath) ? File.ReadLines(slot.CorePath).FirstOrDefault()?.Trim() is { Length: > 0 } core ? core : null : null; }
+        catch (IOException) { return null; }
+    }
+
+    /// A sentence for the player when this state was made with another core than the one the game runs on now (loading
+    /// it would fail or crash the game); null when it can load.
+    public static string? CoreMismatch(SaveSlot slot)
+    {
+        if (!_cores.TryGetValue(slot.GameId, out var now) || CoreOf(slot) is not string made || made == now.Core) return null;
+        return $"This save state was made with {CoreChoice.Name(made, now.System)}, and this game now runs on {CoreChoice.Name(now.Core, now.System)}. " +
+               "Choose that core again in Game settings to load it.";
+    }
+
     public static string Directory(Guid gameId) =>
         AppPaths.Ensure(Path.Combine(AppPaths.States, gameId.ToString().ToUpperInvariant()));
 
@@ -74,6 +99,11 @@ public static class SaveStateStore
         }
         AtomicFile.Write(slot.StatePath, stored);
         if (thumbnailPng != null) AtomicFile.Write(slot.ThumbnailPath, thumbnailPng);
+        if (_cores.TryGetValue(gameId, out var made))
+        {
+            try { File.WriteAllText(slot.CorePath, made.Core + "\n" + made.Version + "\n"); }
+            catch (IOException) { }
+        }
         return slot;
     }
 
@@ -84,14 +114,16 @@ public static class SaveStateStore
 
     public static void Delete(SaveSlot slot)
     {
-        try { File.Delete(slot.StatePath); File.Delete(slot.ThumbnailPath); }
+        try { File.Delete(slot.StatePath); File.Delete(slot.ThumbnailPath); File.Delete(slot.CorePath); }
         catch (IOException) { }
     }
 
     /// The state's bytes. Large states are packed: TXL4 (Apple's LZ4, written by both apps) and TXLZ (LZFSE, from older
     /// iPhone builds).
+    /// Null, as for an unreadable file, when the state is from another core than the game's (CoreMismatch says why).
     public static byte[]? Read(SaveSlot slot)
     {
+        if (CoreMismatch(slot) is string mismatch) { Log.Write("state: " + mismatch); return null; }
         var data = File.ReadAllBytes(slot.StatePath);
         if (data.Length >= 4 && data[0] == 'T' && data[1] == 'X' && data[2] == 'L' && data[3] == '4') return AppleLz4.Decode(data.AsSpan(4));
         if (data.Length >= 4 && data[0] == 'T' && data[1] == 'X' && data[2] == 'L' && data[3] == 'Z') return AppleLzfse.Decode(data.AsSpan(4));
