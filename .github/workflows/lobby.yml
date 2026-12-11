@@ -1,0 +1,33 @@
+# Deploys the netplay lobby (server/lobby) to Cloudflare Workers when it changes. It is skipped until the owner adds
+# the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets. METERED_API_KEY and METERED_DOMAIN, the owner's TURN
+# relay, become Worker secrets and never appear in the app or the logs.
+name: lobby
+on:
+  push:
+    branches: [main]
+    paths: ['server/lobby/**', '.github/workflows/lobby.yml']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Not set up yet
+        if: env.HAS_TOKEN != 'true'
+        run: echo "Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to deploy the lobby."
+      - name: Deploy
+        if: env.HAS_TOKEN == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: server/lobby
+          secrets: |
+            METERED_API_KEY
+            METERED_DOMAIN
+        env:
+          METERED_API_KEY: ${{ secrets.METERED_API_KEY }}
+          METERED_DOMAIN: ${{ secrets.METERED_DOMAIN }}

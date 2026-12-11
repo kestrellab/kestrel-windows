@@ -1,0 +1,14 @@
+# Kestrel Lab's netplay lobby (docs/netplay.md): room codes, introductions between players' PCs (WebRTC signalling),
+# and short-lived relay logins from the owner's Metered TURN account. Deployed by CI (build.yml, job "lobby") once
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are set; METERED_API_KEY and METERED_DOMAIN become Worker secrets.
+name = "kestrel-lobby"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
