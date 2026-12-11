@@ -27,6 +27,82 @@ public sealed class AppModel
         Emulation.DsuClient.Restart();
     }
 
+    // MARK: Two-way Cloud Sync (Sync/SyncEngine.cs)
+
+    public bool Syncing { get; private set; }
+    public string? SyncStatus { get; private set; }
+    public string? SyncProblem { get; private set; }
+    public DateTime? LastSync { get; private set; }
+    public List<Sync.SyncConflict> SyncConflicts { get; private set; } = new();
+    public event Action? SyncChanged;
+    private Guid? _playing;
+
+    /// One pass in the background. Quiet passes (on launch, after playing) only speak up about a problem or a conflict.
+    public async void SyncNow(Sync.SyncChoice? choice = null, bool quiet = false)
+    {
+        if (Syncing || !Settings.SyncBothWays || Settings.EffectiveSyncFolder is not string folder) return;
+        if (Settings.SyncDeviceId == null) { Settings.SyncDeviceId = Guid.NewGuid(); Settings.Save(); }
+        var writer = Settings.SyncDeviceId.Value;
+        var games = Library.Games.ToList();
+        var busy = _playing is Guid id ? new HashSet<Guid> { id } : new HashSet<Guid>();
+        Syncing = true;
+        SyncProblem = null;
+        SyncChanged?.Invoke();
+        try
+        {
+            var result = await Task.Run(() => new Sync.SyncEngine(folder, writer, Environment.MachineName, CancellationToken.None)
+                .Run(games, busy, choice, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); })));
+            SyncConflicts = result.Conflicts;
+            LastSync = DateTime.Now;
+            if (result.Conflicts.Count > 0) Window.ShowToast("Cloud Sync: choose a save version in Settings › Cloud Sync");
+            else if (!quiet || result.Restored > 0)
+                Window.ShowToast(result.Restored > 0 ? $"Cloud Sync brought {result.Restored} saves from your other devices" : "Synced");
+        }
+        catch (Exception error)
+        {
+            SyncProblem = error.Message;
+            Models.Log.Write("cloud sync: " + error);
+            if (!quiet) Window.ShowToast("Cloud Sync: " + error.Message);
+        }
+        finally
+        {
+            Syncing = false;
+            SyncStatus = null;
+            SyncChanged?.Invoke();
+        }
+    }
+
+    /// Downloads a game another device has into the data folder and adds it to the library.
+    public async Task DownloadCloudGame(Sync.SyncedGame game)
+    {
+        if (Syncing || Settings.EffectiveSyncFolder is not string folder) return;
+        if (Settings.SyncDeviceId == null) { Settings.SyncDeviceId = Guid.NewGuid(); Settings.Save(); }
+        var writer = Settings.SyncDeviceId.Value;
+        Syncing = true;
+        SyncChanged?.Invoke();
+        try
+        {
+            var path = await Task.Run(() => new Sync.SyncEngine(folder, writer, Environment.MachineName, CancellationToken.None)
+                .DownloadGame(game, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); })));
+            var (added, _) = Library.AddFiles(new[] { path });
+            Library.NotifyChanged();
+            _ = Library.HashMissingAsync();
+            Window.ShowToast(added > 0 ? $"Added {game.Title}" : $"{game.Title} is already in your library");
+        }
+        catch (Exception error)
+        {
+            Models.Log.Write("cloud sync download: " + error);
+            Window.ShowToast("Couldn't download " + game.Title + ": " + error.Message);
+        }
+        finally
+        {
+            Syncing = false;
+            SyncStatus = null;
+            SyncChanged?.Invoke();
+        }
+        SyncNow(quiet: true);
+    }
+
     public AppModel(MainWindow window)
     {
         Window = window;
@@ -38,7 +114,13 @@ public sealed class AppModel
             if (MenuAudio.CueFor(command) is MenuAudio.Cue cue) Audio.Play(cue);
         };
         Pad.OnMenu = () => Window.TogglePanel();
-        Sync.WifiSyncServer.Notice = text => Avalonia.Threading.Dispatcher.UIThread.Post(() => Window.ShowToast(text));
+        Sync.WifiSyncServer.Notice = text => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            Window.ShowToast(text);
+            // The phone has just published its catalog to the served folder: take its saves now.
+            if (text.EndsWith(" synced", StringComparison.Ordinal)) SyncNow(quiet: true);
+        });
+        Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromSeconds(5));
         if (Settings.WifiSync)
         {
             try { Sync.WifiSyncServer.Start(); }
@@ -443,11 +525,15 @@ public sealed class AppModel
         game.LastPlayedAt = DateTime.UtcNow;
         Library.NotifyChanged();
         var started = DateTime.UtcNow;
+        _playing = game.Id;
         var player = new PlayerWindow(this, session);
         player.Closed += (_, _) =>
         {
             game.PlaySeconds += (DateTime.UtcNow - started).TotalSeconds;
             Library.NotifyChanged();
+            _playing = null;
+            // The session has written its last battery save by now (the window closes after it).
+            Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromSeconds(2));
             Window.Aurora.Animating = true;
             Window.Show();
             Window.Activate();

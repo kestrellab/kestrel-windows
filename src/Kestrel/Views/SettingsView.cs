@@ -41,8 +41,26 @@ public sealed class SettingsView : IPage
             BorderThickness = new Thickness(1),
             BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 30, 14),
         };
+        // Cloud Sync's page follows a pass as it runs: the status line live, the page again when it starts and ends.
+        var wasSyncing = _app.Syncing;
+        void OnSync()
+        {
+            if (_detail != "Cloud Sync") return;
+            if (_app.Syncing != wasSyncing) { wasSyncing = _app.Syncing; Build(); }
+            else if (_syncLine != null) _syncLine.Text = SyncLineText();
+        }
+        _root.AttachedToVisualTree += (_, _) => _app.SyncChanged += OnSync;
+        _root.DetachedFromVisualTree += (_, _) => _app.SyncChanged -= OnSync;
         Build();
     }
+
+    private TextBlock? _syncLine;
+
+    private string SyncLineText() =>
+        _app.Syncing ? _app.SyncStatus ?? "Syncing…"
+        : _app.SyncProblem != null ? "Needs attention"
+        : _app.LastSync is DateTime last ? "Synced " + last.ToString("t")
+        : "Sync now";
 
     private void Build()
     {
@@ -560,6 +578,7 @@ public sealed class SettingsView : IPage
         BuildWifiSync(form);
         var folder = settings.EffectiveSyncFolder;
         if (folder == null) return;
+        BuildSyncBothWays(form);
 
         SyncLibrary library;
         try { library = SyncLibrary.Read(folder); }
@@ -577,12 +596,45 @@ public sealed class SettingsView : IPage
         {
             var game = pair.Value;
             var saves = library.SavesFor(pair.Key);
-            var here = local.Contains(pair.Key) ? "On this PC" : "Not on this PC";
+            var onPc = local.Contains(pair.Key);
             var system = GameSystems.FromRawValue(game.System)?.Tag() ?? game.System;
-            return Labeled(game.Title, $"{system} · {here} · {saves.Count} saved slots");
+            if (onPc) return Labeled(game.Title, $"{system} · On this PC · {saves.Count} saved slots");
+            var size = Game.FormatBytes(game.Files.Values.Sum(f => f.Size));
+            return Row(game.Title, Chevron($"{system} · {size} · Download"), () => _ = _app.DownloadCloudGame(game), Icons.Cloud);
         }).ToArray();
-        form.Children.Add(Section("Games in the cloud library", "Matched by the game file's contents, as on iPhone.",
+        form.Children.Add(Section("Games in the cloud library", "Matched by the game file's contents, as on iPhone. A game that isn't on this PC is downloaded into your data folder when you click it.",
             rows.Length == 0 ? new[] { Labeled("No games yet", "") } : rows));
+    }
+
+    // Two-way sync: this PC's battery saves and states go to the sync folder, and the other devices' come here.
+    private void BuildSyncBothWays(StackPanel form)
+    {
+        var settings = _app.Settings;
+        var on = new ToggleSwitch { IsChecked = settings.SyncBothWays, OnContent = null, OffContent = null };
+        on.IsCheckedChanged += (_, _) =>
+        {
+            settings.SyncBothWays = on.IsChecked == true;
+            settings.Save();
+            if (settings.SyncBothWays) _app.SyncNow();
+            Build();
+        };
+        var rows = new List<Control> { Row("Sync saves both ways", on, () => on.IsChecked = !(on.IsChecked == true), Icons.Cloud) };
+        if (settings.SyncBothWays)
+        {
+            _syncLine = KTheme.Body(SyncLineText(), 14, opacity: 0.55).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.VerticalAlignment = VerticalAlignment.Center; });
+            rows.Add(Row("Sync now", _syncLine, () => _app.SyncNow(), Icons.Cloud));
+            if (_app.SyncProblem != null) rows.Add(Labeled("Couldn't sync", _app.SyncProblem));
+        }
+        form.Children.Add(Section("Sync both ways",
+            "Battery saves and save states of games that are in the cloud library go up from this PC, and the ones your other devices made come down, matched by the game file's contents. It syncs when Kestrel Lab opens and after you play. If two devices changed the same save, you choose which to keep below.",
+            rows.ToArray()));
+        foreach (var conflict in _app.SyncConflicts)
+        {
+            var versions = conflict.Versions.Select(version => Row(
+                $"Keep {version.DeviceName}'s", Chevron(version.Files.Count == 0 ? "Deleted" : version.Date.ToLocalTime().ToString("g")),
+                () => _app.SyncNow(new Sync.SyncChoice(conflict, version.Id)), Icons.Cloud)).ToArray();
+            form.Children.Add(Section(conflict.Title + " · " + Sync.SyncEngine.SlotTitle(conflict.Slot), "Changed on two devices. The other version stays in the sync folder until no device uses it.", versions));
+        }
     }
 
     // Wi-Fi sync: this PC serves a sync folder that paired iPhones use like a cloud folder.

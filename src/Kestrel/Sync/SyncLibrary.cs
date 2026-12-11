@@ -58,7 +58,7 @@ public sealed class SyncLibrary
 {
     public const string FolderName = "Kestrel Lab Sync";
     /// Swift's JSONEncoder writes dates as seconds since 1 January 2001.
-    private static readonly DateTime Reference = new(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    internal static readonly DateTime Reference = new(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     public List<DeviceCatalog> Catalogs { get; } = new();
     public Dictionary<string, SyncedGame> Games { get; } = new();
@@ -247,7 +247,7 @@ public sealed class SyncLibrary
 
     // MARK: Parsing
 
-    private static SyncCatalog ParseCatalog(JsonElement json)
+    internal static SyncCatalog ParseCatalog(JsonElement json)
     {
         var games = new Dictionary<string, SyncedGame>();
         foreach (var property in json.GetProperty("games").EnumerateObject()) games[property.Name] = ParseGame(property.Value);
@@ -287,7 +287,7 @@ public sealed class SyncLibrary
         return files;
     }
 
-    private static SaveRevision ParseRevision(JsonElement json) => new(
+    internal static SaveRevision ParseRevision(JsonElement json) => new(
         json.GetProperty("id").GetGuid(),
         json.GetProperty("writer").GetGuid(),
         json.GetProperty("deviceName").GetString() ?? "",

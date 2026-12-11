@@ -12,8 +12,12 @@ iPhone app writes it. The source of truth is the iPhone app's code:
 - `Texel/Sync/SyncPlay.swift`: play history
 - `Texel/Sync/SyncDisk.swift`, `ConsoleSave.swift`: which local files belong to which slot
 
-Windows status: **read-only**. `src/Kestrel/Sync/SyncLibrary.cs` lists devices, games and save slots in format 1 or 2
-and finds any blob by its hash. It never writes to the folder. Two-way sync is step 4 of PLAN.md.
+Windows status: `src/Kestrel/Sync/SyncLibrary.cs` reads format 1 and 2. With Settings › Cloud Sync › Sync saves both
+ways on, `src/Kestrel/Sync/SyncEngine.cs` writes this PC's own format-2 catalog (`Devices/<PC name> [<UUID>]/catalog.json`)
+with the battery saves and states (`battery`, `manual-<n>`, `auto-<n>`) of games the cloud library already lists, matched
+by the game file's SHA-256, and applies the other devices' revisions by the same clock rules. It lists those games in its
+own catalog with the entry copied as found. It doesn't upload its own games or console storage, and leaves Mii and 3DS
+extra-data catalogs alone. Its journal is `<data folder>\CloudSync\<UUID>-<folder>.json`.
 
 ## Where the folder is
 

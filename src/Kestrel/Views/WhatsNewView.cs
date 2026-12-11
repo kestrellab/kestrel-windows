@@ -19,6 +19,8 @@ public sealed class WhatsNewView : IPage
             "\"Are You Smarter Than a 5th Grader\" no longer flickers or shows a smeared picture, and its logo isn't cut off. Wii and GameCube games keep one picture shape instead of jumping between 4:3 and 16:9."),
         (Icons.Photo, "Blurred loading screen",
             "While a game starts, its artwork fills the screen blurred behind the Kestrel mark, as on iPhone, for every game, with or without box art."),
+        (Icons.Cloud, "Saves sync both ways",
+            "Turn on Settings › Cloud Sync › Sync saves both ways and your battery saves and save states go between this PC and your iPhone, for games on both, matched by the game file. If both changed the same save, you choose which to keep. Games only on your iPhone can be downloaded from the same page."),
         (Icons.Cloud, "Cloud folders kept off C:",
             "Settings › Cloud Sync lists OneDrive, Dropbox, Google Drive and iCloud Drive on this PC, which drive each is on, and how to move one off C:. A game added from iCloud Drive is copied into your data folder and its iCloud copy freed, so it doesn't fill C:."),
         (Icons.Cloud, "Readable sync folder",

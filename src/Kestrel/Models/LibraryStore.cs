@@ -156,9 +156,15 @@ public sealed class AppSettings
     public string? SyncFolder { get; set; }
     /// Serves a sync folder to paired iPhones on the home network (docs/wifi-sync.md).
     public bool WifiSync { get; set; }
+    /// Two-way sync (PLAN step 4): this PC publishes its battery saves and states and takes the other devices' ones.
+    /// Off until the player turns it on: until then the sync folder is only read.
+    public bool SyncBothWays { get; set; }
+    /// This PC's ID in the cloud library (a device's catalog and its save revisions carry it).
+    public Guid? SyncDeviceId { get; set; }
 
+    /// With Wi-Fi sync on, the PC syncs with the folder it serves the iPhone; otherwise the chosen folder, or iCloud Drive's.
     [System.Text.Json.Serialization.JsonIgnore]
-    public string? EffectiveSyncFolder => SyncFolder ?? Sync.SyncLibrary.FindICloudLibrary();
+    public string? EffectiveSyncFolder => WifiSync && SyncFolder == null ? Sync.WifiSyncServer.Folder : SyncFolder ?? Sync.SyncLibrary.FindICloudLibrary();
 
     public static string LayoutLabel(LayoutMode mode) => mode switch
     {
