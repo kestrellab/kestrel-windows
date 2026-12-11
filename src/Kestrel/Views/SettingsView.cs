@@ -172,6 +172,17 @@ public sealed class SettingsView : IPage
             _app.Library.NotifyChanged();
             if (landscape) _app.FetchCovers();
         };
+        var styles = Enum.GetValues<TileStyle>();
+        var tileStyle = new ComboBox { ItemsSource = styles.Select(s => s.Title()).ToArray(), MinWidth = 140,
+            SelectedIndex = Array.IndexOf(styles, TileStyles.Parse(settings.TileStyle)) };
+        tileStyle.SelectionChanged += (_, _) =>
+        {
+            if (tileStyle.SelectedIndex < 0) return;
+            settings.TileStyle = styles[tileStyle.SelectedIndex].ToString();
+            settings.Save();
+            _app.Window.ShowHome();
+            _app.Library.NotifyChanged();
+        };
         var pageArt = new ComboBox { ItemsSource = new[] { "Box art", "Wide art" }, SelectedIndex = settings.DetailWideArt ? 1 : 0, MinWidth = 140 };
         pageArt.SelectionChanged += (_, _) =>
         {
@@ -180,9 +191,10 @@ public sealed class SettingsView : IPage
             if (settings.DetailWideArt) _app.FetchCovers();
         };
         if (Shows("Display")) form.Children.Add(Section(null,
-            "Default is the mouse and keyboard home; Controller is the big grid you move through with a pad. Automatic switches to Controller when a controller connects and back when it disconnects. Tile shape: Portrait shows box covers; Landscape shows wide game art from SteamGridDB (a game without any shows its cover). Game page artwork: the cover or the wide art that leads a game's page. Hiding names shows covers only.",
+            "Default is the mouse and keyboard home; Controller is the big grid you move through with a pad. Automatic switches to Controller when a controller connects and back when it disconnects. Tile shape: Portrait shows box covers; Landscape shows wide game art from SteamGridDB (a game without any shows its cover). Game page artwork: the cover or the wide art that leads a game's page. Tile style: Plain is the art alone; Card stock puts each game on a dark card; Own glow lights each tile in its game's colours; Game case gives a bevelled frame; Dark shelf sets the grid on a darker panel. Every style but Plain names the game under its tile. Hiding names shows covers only.",
             Row("Home layout", layout, () => _app.CycleLayout()),
             Row("Tile shape", shape, () => shape.SelectedIndex = 1 - shape.SelectedIndex),
+            Row("Tile style", tileStyle, () => tileStyle.SelectedIndex = (tileStyle.SelectedIndex + 1) % styles.Length),
             Row("Game page artwork", pageArt, () => pageArt.SelectedIndex = 1 - pageArt.SelectedIndex),
             Row("Hide game names in the grid", hideNames, () => hideNames.IsChecked = !(hideNames.IsChecked == true))));
         if (Shows("Display")) BuildAppearance(form);

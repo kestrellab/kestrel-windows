@@ -301,8 +301,16 @@ public sealed class HomeView : IPage
                 BorderThickness = new Thickness(mixed ? 0.5 : 0),
             };
             var tile = new StackPanel { Spacing = 6, Width = tileWidth, Margin = new Thickness(0, 0, gap, gap) };
-            tile.Children.Add(art);
-            if (mixed && !_app.Settings.HideGameNames)
+            var style = TileStyles.Parse(_app.Settings.TileStyle);
+            if (style != TileStyle.plain)
+            {
+                // A styled tile carries its own name and console under it.
+                art.Child = new GameArtwork(game, showsTitle: false, wide: wide);
+                art.BorderThickness = new Thickness(0);
+                tile.Children.Add(TileStyles.Dress(style, art, game, KTheme.V, 10));
+            }
+            else tile.Children.Add(art);
+            if (style == TileStyle.plain && mixed && !_app.Settings.HideGameNames)
             {
                 var name = KTheme.Display(game.DisplayTitle, 12, FontWeight.SemiBold);
                 name.TextWrapping = TextWrapping.Wrap;
@@ -321,7 +329,7 @@ public sealed class HomeView : IPage
             tile.ContextMenu = ContextMenuFor(game);
             grid.Children.Add(tile);
         }
-        section.Children.Add(grid);
+        section.Children.Add(TileStyles.Shelf(TileStyles.Parse(_app.Settings.TileStyle), grid));
         return section;
     }
 

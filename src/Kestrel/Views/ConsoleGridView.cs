@@ -295,14 +295,22 @@ public sealed class ConsoleGridView : IPage
             // Top-aligned: the scroll viewer arranges its content at least as tall as itself, and a stretched
             // UniformGrid would spread a few rows over the whole window.
             var grid = new UniformGrid { Columns = _columns, Margin = new Thickness(_landscape ? 20 : 12, 10, _landscape ? 20 : 12, 10 + 66), VerticalAlignment = VerticalAlignment.Top };
+            // The tile style (Settings › Display): a card, a glow, a case or a shelf, with names under the tiles.
+            var style = TileStyles.Parse(_app.Settings.TileStyle);
             foreach (var item in _items)
-                grid.Children.Add(new UI.AspectBox { Aspect = aspect, Margin = new Thickness(_landscape ? 12 : 8), Child = Tile(item), VerticalAlignment = VerticalAlignment.Top });
+            {
+                Control cell = new UI.AspectBox { Aspect = aspect, Child = Tile(item) };
+                cell = TileStyles.Dress(style, cell, item is Item.GameItem g ? g.Game : null, KTheme.V);
+                cell.Margin = new Thickness(_landscape ? 12 : 8);
+                cell.VerticalAlignment = VerticalAlignment.Top;
+                grid.Children.Add(cell);
+            }
             // UniformGrid fills rows: an empty tab still gets its column widths.
             panel = grid;
             _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
             _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
         }
-        _scroll.Content = panel;
+        _scroll.Content = _shelf ? panel : TileStyles.Shelf(TileStyles.Parse(_app.Settings.TileStyle), panel);
         _scroll.Offset = default;
         SetFocus(_focus, scroll: false);
     }
