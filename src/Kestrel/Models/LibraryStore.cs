@@ -372,9 +372,19 @@ public sealed class LibraryStore
         var unknown = new List<string>();
         var addOns = new List<string>();
         var ps3Packages = new List<string>();
+        var xboxContent = new List<string>();
         foreach (var file in files)
         {
-            if (known.Contains(file) || !File.Exists(file)) continue;
+            if (!File.Exists(file)) continue;
+            // An Xbox 360 title update, DLC or install disc goes into Xenia for its game (one listed by mistake before
+            // leaves the library).
+            if (Emulation.XboxContent.Handles(file))
+            {
+                xboxContent.Add(file);
+                Games.RemoveAll(g => string.Equals(g.Path, file, StringComparison.OrdinalIgnoreCase));
+                continue;
+            }
+            if (known.Contains(file)) continue;
             // A Switch update or DLC goes with its game, wherever the file is: it's remembered, not listed.
             if (SwitchContent.IsAddOn(file)) { addOns.Add(file); continue; }
             // A PS3 package or licence is installed into RPCS3 below; the game it installs is what the library lists.
@@ -408,6 +418,12 @@ public sealed class LibraryStore
             // An update, a DLC or a licence goes with its game, like a Switch add-on.
             AddOnsAdded += installed.AddOns + installed.Licences;
             Ps3InstallProblems = installed.Problems;
+        }
+        if (xboxContent.Count > 0)
+        {
+            var installed = Emulation.XboxContent.Install(xboxContent);
+            AddOnsAdded += installed.Installed;
+            Ps3InstallProblems.AddRange(installed.Problems);
         }
         return (added, unknown);
     }

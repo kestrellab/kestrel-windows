@@ -186,6 +186,17 @@ public sealed class AppModel
         Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = CheckForUpdatesAsync(quiet: true), TimeSpan.FromSeconds(20));
         // Year, genre and players for games not looked up yet (the iPhone's fillMissingFacts).
         Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = Library.FillMissingFactsAsync(), TimeSpan.FromSeconds(30));
+        // An Xbox 360 install disc listed as a game by an older version: installed into Xenia, and taken off the list.
+        Avalonia.Threading.DispatcherTimer.RunOnce(async () =>
+        {
+            var discs = Library.Games.Where(g => g.System == GameSystem.xbox360 && File.Exists(g.Path) && Emulation.XboxContent.IsInstallDisc(g.Path)).ToList();
+            if (discs.Count == 0) return;
+            Window.ShowToast("Installing the Xbox 360 install disc for Xenia… this can take a few minutes");
+            var result = await Task.Run(() => Emulation.XboxContent.Install(discs.Select(d => d.Path)));
+            foreach (var disc in discs) Library.Games.Remove(disc);
+            Library.NotifyChanged();
+            Window.ShowToast(result.Problems.Count > 0 ? string.Join("; ", result.Problems) : "Installed the install disc; play the game from its play disc");
+        }, TimeSpan.FromSeconds(8));
         Controller.PhonePadServer.Notice = text => Window.ShowToast(text);
         if (Settings.PhoneControllers) Controller.PhonePadServer.Start(Pad);
         if (Settings.WifiSync)
@@ -327,6 +338,8 @@ public sealed class AppModel
         var gameFiles = files.Where(path => SystemFile.Recognise(path) == null && !Manuals.IsManual(path) && !SaveImport.Handles(path)).ToList();
         if (gameFiles.Any(Emulation.Ps3Packages.IsPackage))
             Window.ShowToast("Installing the PS3 package with RPCS3… this can take a few minutes");
+        else if (gameFiles.Any(Emulation.XboxContent.IsInstallDisc))
+            Window.ShowToast("Installing the Xbox 360 install disc for Xenia… this can take a few minutes");
         if (gameFiles.Count > 0)
         {
             var (count, notGames) = await Task.Run(() => Library.AddFiles(gameFiles));
