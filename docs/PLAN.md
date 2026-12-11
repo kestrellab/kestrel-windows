@@ -16,6 +16,37 @@ Rules that hold for every milestone:
   prebuilt binaries from third-party sites.
 - A change for one core must not slow another core (the Kestrel Lab rule). Per-core options stay per core.
 
+## Plan to finish (2026-12-10)
+
+Everything left to bring the Windows app level with the iPhone app, in the order it will be done. Each step goes
+through the same loop: change, push, CI build, download the package, run it against a test data folder (the
+owner's games read-only through KESTREL_DATA_FOLDER), and copy the exe to E:\Kestrel\builds. A step that can only
+be finished with the owner's hardware or accounts is taken as far as possible and listed under "Owner to test".
+Steps are ordered so each lands on its own and none waits on another: small self-contained ones first, then the
+large ones, with the CI-heavy ones (new native builds) started early so their build time overlaps other work.
+
+| # | Step | How | Owner to test |
+| --- | --- | --- | --- |
+| 1 | Check the current build | Wii motion against a DSU test server (tools/dsu-test-server.py), the loading screen, controller kinds, iCloud search | GameCube pad in Mario Kart; a gyro controller |
+| 2 | LZFSE save states (iPhone `TXLZ`) | A C# LZFSE decoder (Apple's open-source format: bvx-, bvxn, bvx2 blocks), tested against states made by the iPhone app | States synced from the iPhone |
+| 3 | Switch 2 (Lichii) build | Read the CI log, fix the MSYS2 CLANG64 build until it links, package beside Ryujinx | A Switch 2 game |
+| 4 | Two-way Cloud Sync | Port SyncEngine.swift (docs/sync-format.md): publish this PC's catalog, upload and download saves and states by revision, conflicts shown with device names; the iPhone's games appear in the library and download only when played, with "Free up space" after | Sync with the iPhone both ways |
+| 5 | Core options | `SET_CORE_OPTIONS_V2`: each core's own option list under the game's settings, with categories, saved per game | |
+| 6 | Screen effects | The iPhone's CRT, scanline and LCD effects as shaders on the GPU presenter (and the software picture), per game | |
+| 7 | Game page and pause card extras | Frame-rate display, play sessions (time played per day), game language (the cores' language options), PS1 memory cards (view, import, export) | |
+| 8 | RetroAchievements | rcheevos built in CI at the iPhone's pin, memory maps from each core, sign-in with the player's own account (token kept with Windows DPAPI), hardcore mode, the achievement list per game | The owner's account |
+| 9 | Wii U and PS Vita | External emulators like Xbox 360 and PS3: Cemu (Wii U, MPL-2.0) and Vita3K (Vita, GPL-2.0), built from source in CI at pinned revisions, the player's own keys and firmware | Their games and firmware |
+| 10 | PS3 `.pkg` install | RPCS3's own installer, run windowless from Kestrel Lab like Ryujinx's firmware install | A PS3 .pkg and its .rap |
+| 11 | Arcade | FBNeo (and MAME at the iPhone's pin) as libretro cores; sets from the player's own collection, identified by zip name | Their arcade sets |
+| 12 | Real Wii Remotes | Dolphin's own Bluetooth passthrough / hidapi remotes, a "Wii Remote" source per player, a pairing guide | Their remotes and sensor bar |
+| 13 | Vulkan for Dolphin, PPSSPP, Azahar | `retro_hw_render_interface_vulkan` in the host, presented through the same shared-texture path | Speed on their GPU |
+| 14 | Installer and updates | Inno Setup installer from CI, opt-in update check against this repo's releases | Install and uninstall |
+| 15 | Look | A rounded font (OFL), Mica/Acrylic behind cards, the controller battery icon | |
+
+Rules for every step: never supply or download games, BIOS, firmware or keys; never connect to Nintendo or Sony
+servers; build third-party code from source at a pinned revision; a change for one core must not slow another
+(commit notes say what each change touches); test with a separate data folder, never the owner's own.
+
 ## Milestone 1 (this version)
 
 - Avalonia app (.NET 9, C#), self-contained win-x64 build from CI.
