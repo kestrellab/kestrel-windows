@@ -420,6 +420,7 @@ internal sealed class PhonePad
             {
                 case "pad": Apply(m); break;
                 case "motion": Motion(m); break;
+                case "aim": Aim(m); break;
                 case "bye": return;
             }
         }
@@ -476,6 +477,14 @@ internal sealed class PhonePad
         float F(JsonElement array, int i) => array[i].TryGetSingle(out var f) ? f : 0;
         // SDL frame: X = -phone y, Y = phone z, Z = -phone x; then ControllerManager's mapping into the remote's frame.
         Emulation.WiiMotion.Feed(-F(a, 1), F(a, 0), -F(a, 2), F(g, 1) * radians, -F(g, 0) * radians, F(g, 2) * radians, dt);
+    }
+
+    /// The iPhone app's Wii pointer (0 to 1 across the picture), for Player 1's Wii Remote.
+    private void Aim(JsonElement m)
+    {
+        if (_server.SystemName != "wii" || _server.PlayerOf(_padName) != 1) return;
+        if (m.TryGetProperty("x", out var x) && m.TryGetProperty("y", out var y) && x.TryGetDouble(out var px) && y.TryGetDouble(out var py))
+            Emulation.WiiMotion.Point(px, py);
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

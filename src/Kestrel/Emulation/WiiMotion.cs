@@ -36,7 +36,20 @@ public static class WiiMotion
     private static volatile int _aimPacked = unchecked((int)0x80008000);
 
     /// Aiming when motion is on, aiming is on and samples are arriving.
-    public static bool AimActive => _aim && Stopwatch.GetTimestamp() - Volatile.Read(ref _lastSampleTicks) < Stopwatch.Frequency / 2;
+    public static bool AimActive => (_aim && Stopwatch.GetTimestamp() - Volatile.Read(ref _lastSampleTicks) < Stopwatch.Frequency / 2)
+        || (Offered && Stopwatch.GetTimestamp() - Volatile.Read(ref _pointedTicks) < Stopwatch.Frequency * 2);
+    private static long _pointedTicks;
+
+    /// A spot the Kestrel Lab iPhone app worked out itself (phone pads' "aim"): 0 to 1 across the picture from its
+    /// top left. It points Player 1's Wii Remote for 2 seconds after each one.
+    public static void Point(double x, double y)
+    {
+        if (!Offered) return;
+        var px = (short)Math.Round(Math.Clamp(x * 2 - 1, -1, 1) * 0x7FFF);
+        var py = (short)Math.Round(Math.Clamp(y * 2 - 1, -1, 1) * 0x7FFF);
+        _aimPacked = (px << 16) | (ushort)py;
+        Volatile.Write(ref _pointedTicks, Stopwatch.GetTimestamp());
+    }
     public static short AimX => (short)(_aimPacked >> 16);
     public static short AimY => (short)_aimPacked;
 
