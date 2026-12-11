@@ -29,6 +29,8 @@ public sealed class WhatsNewView : IPage
             "Titles and headings use a rounded font, like the iPhone app's."),
         (Icons.Gear, "Wii U game settings",
             "Wii U games have Game settings: the GamePad screen in its own window, Vulkan or OpenGL, VSync, scaling, and the game language."),
+        (Icons.Music, "Sound delay",
+            "Settings › Playing › Sound delay: raise it if a game's sound crackles, as on iPhone."),
         (Icons.Tray, "PS3 packages",
             "Add a PS3 .pkg (and its .rap licence) and Kestrel Lab installs it with RPCS3, then lists the game. Updates and DLC go in beside their game."),
     };

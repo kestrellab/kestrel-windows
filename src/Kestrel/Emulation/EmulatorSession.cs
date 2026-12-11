@@ -200,7 +200,9 @@ public sealed class EmulatorSession : IDisposable
 {
     private const int OutputRate = 48000;
     /// How much sound waits in the queue before the next frame runs: the latency, and what keeps the pace.
-    private const double QueueSeconds = 0.06;
+    /// Settings › Playing › Sound delay (the iPhone's sound.latency): 40, 60 (the default), 90 or 130 ms. More stops
+    /// crackling on a busy PC; less makes sound follow the buttons sooner. Read when the game starts.
+    private readonly double QueueSeconds = (AppSettings.Shared?.SoundLatencyMs is int ms and >= 20 and <= 250 ? ms : 60) / 1000.0;
     private const double MenuHoldSeconds = 0.45;
 
     private readonly ControllerManager _pad;

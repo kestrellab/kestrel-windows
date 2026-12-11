@@ -154,6 +154,8 @@ public sealed class AppSettings
     public double GameLevel { get; set; } = 1;
     /// Menu music (an ambient chord, as on iPhone); off by default there too.
     public double MusicLevel { get; set; }
+    /// Settings › Playing › Sound delay in milliseconds (the iPhone's sound.latency); 60 is Automatic.
+    public int SoundLatencyMs { get; set; } = 60;
     /// The menu music track (the iPhone's menuMusic.track): glass, deep, warm, arcade, lofi, ambient or synthwave.
     public string MenuTrack { get; set; } = "glass";
     public bool KeepAwake { get; set; } = true;
