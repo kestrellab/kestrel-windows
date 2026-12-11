@@ -15,7 +15,7 @@ internal sealed class LobbyClient : IDisposable
     /// Where the lobby runs. KESTREL_LOBBY overrides it (tests run a local copy: tools/lobby-test-server.js).
     public static string Address => Environment.GetEnvironmentVariable("KESTREL_LOBBY") is { Length: > 0 } test ? test.TrimEnd('/') : DefaultAddress;
     /// Filled in once the owner's Cloudflare lobby is deployed.
-    public const string DefaultAddress = "";
+    public const string DefaultAddress = "https://kestrel-lobby.kestrellab.workers.dev";
     public static bool Available => Address.Length > 0;
 
     private readonly ClientWebSocket _socket = new();

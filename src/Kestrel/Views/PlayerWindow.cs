@@ -22,7 +22,7 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, wiiController, wiiMotionPlus, wiiSwing, core, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, wiiController, wiiMotionPlus, wiiSwing, graphics, core, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     private Dictionary<string, string> _coreCategories = new();
@@ -1133,6 +1133,7 @@ public sealed class PlayerWindow : Window
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
         if (TexturePacks.Option(system) != null) _settingRows.Add(SettingRow.hdTextures);
         if (_session.SupportsRunAhead) _settingRows.Add(SettingRow.runAhead);
+        if (system is GameSystem.gamecube or GameSystem.wii or GameSystem.psp or GameSystem.n3ds) _settingRows.Add(SettingRow.graphics);
         if (Emulation.CoreChoice.Supports(system)) _settingRows.Add(SettingRow.core);
         if (_session.Core.OptionList().Options.Count > 0) _settingRows.Add(SettingRow.coreOptions);
         AddMotionRows();
@@ -1171,6 +1172,7 @@ public sealed class PlayerWindow : Window
         SettingRow.effect => "Screen effect",
         SettingRow.language => "Language",
         SettingRow.runAhead => "Run-ahead",
+        SettingRow.graphics => "Graphics",
         _ => "Swap screens",
     };
 
@@ -1192,6 +1194,8 @@ public sealed class PlayerWindow : Window
                 : "Suggested: " + WiiControls.Suggested(_session.Game.MediaId).Title(),
             SettingRow.wiiMotionPlus => OnOff(_prefs.MotionPlusFor()) + (_prefs.WiiMotionPlus == null ? " (default)" : ""),
             SettingRow.wiiSwing => OnOff(_prefs.StickSwingFor()) + (_prefs.WiiStickSwing == null ? " (default)" : ""),
+            SettingRow.graphics => (_prefs.OwnCoreOptions.GetValueOrDefault("kestrel_renderer") == "vulkan" ? "Vulkan" : "OpenGL")
+                + (_prefs.OwnCoreOptions.GetValueOrDefault("kestrel_renderer", "opengl") != (_session.Core.GameOptions.GetValueOrDefault("kestrel_renderer") ?? "opengl") ? " · next start" : ""),
             SettingRow.hdTextures => !TexturePacks.HasPack(_session.Game) ? "No pack" : OnOff(_prefs.HdTextures),
             SettingRow.motion => GamePreferences.MotionTitle(_prefs.Motion)
                 + (_prefs.Motion == GamePreferences.MotionSource.off || WiiMotion.Receiving ? ""
@@ -1279,6 +1283,12 @@ public sealed class PlayerWindow : Window
                 break;
             }
             case SettingRow.hdTextures: _prefs.HdTextures = !_prefs.HdTextures; break;
+            case SettingRow.graphics:
+                // OpenGL or Vulkan, kept in the game's own core options; the host falls back to OpenGL without Vulkan.
+                if (_prefs.OwnCoreOptions.GetValueOrDefault("kestrel_renderer") == "vulkan") _prefs.OwnCoreOptions.Remove("kestrel_renderer");
+                else _prefs.OwnCoreOptions["kestrel_renderer"] = "vulkan";
+                ShowToast("The graphics change takes effect when the game restarts", 3);
+                break;
             case SettingRow.motion:
                 var sources = Enum.GetValues<GamePreferences.MotionSource>();
                 _prefs.Motion = sources[(Array.IndexOf(sources, _prefs.Motion) + step + sources.Length) % sources.Length];

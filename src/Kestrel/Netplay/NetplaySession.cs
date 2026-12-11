@@ -585,6 +585,7 @@ public sealed class NetplaySession : IDisposable
         var frameMs = 1000 / Math.Max(1, _fps);
         var worst = _peers.Where(p => p is { InGame: true }).Select(p => p!.Rtt < 0 ? 60 : p.Rtt).DefaultIfEmpty(0).Max();
         var delay = mask == 1 ? 0 : Math.Clamp((int)Math.Ceiling(worst / 2 / frameMs) + 2, 2, 8);
+        if (mask != 1 && int.TryParse(Environment.GetEnvironmentVariable("KESTREL_NETPLAY_DELAY"), out var forced)) delay = Math.Clamp(forced, 1, 30);
         var names = new List<byte>();
         for (var s = 0; s < MaxPlayers; s++)
         {
