@@ -75,6 +75,8 @@ public sealed class HostedPlayerWindow : Window
         AddHandler(KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Deactivated += (_, _) => _app.Pad.ClearKeyboard();
+        // On top of the controller handlers whenever it's in front (the library may push one while the game starts).
+        Activated += (_, _) => { if (!_closing) _app.Pad.Push("player", HandlePad, capturesMenu: true); };
         _app.Pad.OnGuide = () => { if (_paused) Resume(); else _ = PauseAsync(); };
         _app.Pad.ActiveSystem = Game.System;
         _app.Pad.Push("player", HandlePad, capturesMenu: true);
@@ -428,7 +430,19 @@ public sealed class HostedPlayerWindow : Window
             return;
         }
         e.Handled = true;
-        if (_paused) { if (e.Key == Key.Escape && _message == null && !_confirmRestart) Resume(); else _app.Pad.KeyDown(e.Key); return; }
+        if (_paused)
+        {
+            // The card takes the keyboard itself (not through the controller handler stack, which a page of the hidden
+            // library can sit on top of when a game starts with the app).
+            if (e.Key == Key.Escape && _message == null && !_confirmRestart) { Resume(); return; }
+            PadCommand? command = e.Key switch
+            {
+                Key.Up => PadCommand.up, Key.Down => PadCommand.down, Key.Left => PadCommand.left, Key.Right => PadCommand.right,
+                Key.Enter or Key.Space => PadCommand.confirm, Key.Escape or Key.Back => PadCommand.back, _ => null,
+            };
+            if (command is PadCommand pressed) HandlePad(pressed);
+            return;
+        }
         if (e.Key == Key.Escape) { _ = PauseAsync(); return; }
         if (e.Key == Key.F12) { _ = ScreenshotAsync(); return; }
         if (Game.System != GameSystem.nintendoSwitch) return;
