@@ -41,6 +41,8 @@
   <ItemGroup>
     <AssemblyMetadata Include="KestrelBuild" Value="$(KestrelBuild)" />
     <AssemblyMetadata Include="KestrelCommit" Value="$(KestrelCommit)" />
+    <!-- Cover art from SteamGridDB (Switch, and games the box art database lacks): the STEAMGRIDDB_KEY secret, as on iOS. -->
+    <AssemblyMetadata Include="SteamGridDBKey" Value="$(SteamGridDBKey)" />
   </ItemGroup>
 
   <ItemGroup>

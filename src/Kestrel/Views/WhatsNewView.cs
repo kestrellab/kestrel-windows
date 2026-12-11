@@ -17,6 +17,8 @@ public sealed class WhatsNewView : IPage
     {
         (Icons.Cloud, "Send PC games to your phone",
             "Right-click a game and choose Send to your phone: it goes into the Kestrel Lab Sync folder with your iPhone's games, and your phone downloads it with its saves. Settings › Cloud Sync lists what you're sending."),
+        (Icons.Controller, "Switch covers",
+            "Switch games (and others the box art database lacks) now get their covers from SteamGridDB, as on iPhone. Games that had no cover are looked up again."),
         (Icons.Cloud, "Sync progress with time left",
             "Sending and downloading games shows a bar, which game of how many, how much has moved and roughly how long is left. With Wi-Fi sync you also see what your iPhone is sending."),
         (Icons.Cloud, "Long Wi-Fi transfers keep going",

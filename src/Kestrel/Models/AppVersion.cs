@@ -23,6 +23,9 @@ public static class AppVersion
     /// "0.3.0 (build 412, 1a2b3c4)", for the About page and logs.
     public static string Full => Build != null && Commit != null ? $"{Number} (build {Build}, {Commit})" : Display;
 
+    /// The SteamGridDB API key the release was built with (null in builds without it).
+    public static string? SteamGridDBKey => Metadata("SteamGridDBKey");
+
     private static string? Metadata(string key) =>
         App.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == key)?.Value is { Length: > 0 } value ? value : null;
 }

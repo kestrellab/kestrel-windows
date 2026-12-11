@@ -292,8 +292,14 @@ jobs:
           dotnet-version: 9.0.x
 
       - name: Publish (self-contained, win-x64)
+        # Cover art: Switch covers, and games the box art database lacks, come from SteamGridDB, which needs an API key
+        # (the STEAMGRIDDB_KEY secret, as for the iPhone app). Without it the build still works, with fewer covers.
+        env:
+          STEAMGRIDDB_KEY: ${{ secrets.STEAMGRIDDB_KEY }}
         run: |
-          dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -o out/KestrelLab -p:KestrelBuild=${{ github.run_number }} -p:KestrelCommit=${{ github.sha }}
+          $key = "$env:STEAMGRIDDB_KEY".Trim()
+          if (-not $key) { Write-Output "::warning::no STEAMGRIDDB_KEY secret: Switch covers won't be found" }
+          dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -o out/KestrelLab -p:KestrelBuild=${{ github.run_number }} -p:KestrelCommit=${{ github.sha }} "-p:SteamGridDBKey=$key"
           $version = ([xml](Get-Content src/Kestrel/Kestrel.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
           New-Item -ItemType Directory -Force out/KestrelLab/about | Out-Null
           "Kestrel Lab $version (build ${{ github.run_number }}, ${{ github.sha }})" | Set-Content out/KestrelLab/about/VERSION.txt
