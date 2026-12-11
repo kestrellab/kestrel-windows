@@ -981,6 +981,8 @@ public sealed class SettingsView : IPage
     private GameSystem? DetailSystem => _detail != null && _detail.StartsWith(ConsolePrefix, StringComparison.Ordinal)
         ? GameSystems.FromRawValue(_detail[ConsolePrefix.Length..]) : null;
 
+    private static string _controlsSearch = "";
+
     private void BuildControls(StackPanel form)
     {
         // The consoles this build plays first, then the rest that have a button list, in tab order.
@@ -988,19 +990,51 @@ public sealed class SettingsView : IPage
             .OrderBy(system => Emulation.CoreCatalog.CanPlay(system) ? 0 : 1).ToList();
         var playable = systems.Where(Emulation.CoreCatalog.CanPlay).ToList();
         var later = systems.Except(playable).ToList();
-        Control ConsoleRow(GameSystem system) => Row(system.Name(), Chevron(_app.Controls.IsChanged(system) ? "Changed" : "Standard"),
-            () => { _detail = ConsolePrefix + system.RawValue(); _focus = 0; Build(); }, Icons.Controller);
-        form.Children.Add(Section("Consoles in this build",
+        // A search box: the rows stay and are hidden or shown, so the box keeps its focus while typing.
+        var rows = new List<(GameSystem system, Control row)>();
+        Control ConsoleRow(GameSystem system)
+        {
+            var row = Row(system.Name(), Chevron(_app.Controls.IsChanged(system) ? "Changed" : "Standard"),
+                () => { _detail = ConsolePrefix + system.RawValue(); _focus = 0; Build(); }, Icons.Controller);
+            rows.Add((system, row));
+            return row;
+        }
+        // The console being played first: no hunting through the list.
+        var current = _app.Library.Games.FirstOrDefault(g => g.Id == _app.Playing)?.System;
+        if (current is GameSystem now && systems.Contains(now))
+            form.Children.Add(Section("Playing now", null,
+                Row(now.Name(), Chevron(_app.Controls.IsChanged(now) ? "Changed" : "Standard"),
+                    () => { _detail = ConsolePrefix + now.RawValue(); _focus = 0; Build(); }, Icons.Controller)));
+        var search = new TextBox { Watermark = "Search consoles (N64, GameCube, SNES…)", Text = _controlsSearch, Margin = new Thickness(4, 0, 4, 8) };
+        form.Children.Add(search);
+        var playableSection = Section("Consoles in this build",
             "The d-pad and sticks keep their jobs. Start is Start; hold it to open the pause menu. Escape pauses.",
-            playable.Select(ConsoleRow).ToArray()));
-        if (later.Count > 0)
-            form.Children.Add(Section("Coming with their cores", null, later.Select(ConsoleRow).ToArray()));
+            playable.Select(ConsoleRow).ToArray());
+        form.Children.Add(playableSection);
+        Control? laterSection = later.Count > 0 ? Section("Coming with their cores", null, later.Select(ConsoleRow).ToArray()) : null;
+        if (laterSection != null) form.Children.Add(laterSection);
+        void Filter()
+        {
+            _controlsSearch = search.Text?.Trim() ?? "";
+            var words = _controlsSearch.Replace(" ", "");
+            foreach (var (system, row) in rows)
+                row.IsVisible = words.Length == 0 || system.Name().Replace(" ", "").Contains(words, StringComparison.OrdinalIgnoreCase)
+                    || system.Tag().Contains(words, StringComparison.OrdinalIgnoreCase)
+                    || system.RawValue().Contains(words, StringComparison.OrdinalIgnoreCase);
+            playableSection.IsVisible = rows.Any(r => playable.Contains(r.system) && r.row.IsVisible);
+            if (laterSection != null) laterSection.IsVisible = rows.Any(r => later.Contains(r.system) && r.row.IsVisible);
+        }
+        search.TextChanged += (_, _) => Filter();
+        Filter();
     }
 
     private void BuildConsoleControls(StackPanel form, GameSystem system)
     {
         var controls = _app.Controls;
         var keys = controls.Keys(system);
+        // The console's own controller, drawn, with what presses each button on the controller in hand.
+        var diagramKind = _app.Pad.IsConnected ? _app.Pad.Kind : PadKind.xbox;
+        form.Children.Add(Section($"{system.Name()} controller", null, PadDiagram.Build(system, controls, diagramKind).Pad(0, 10, 0, 10)));
         var keyRows = new List<Control>();
         foreach (var (id, name) in ControlMappings.Directions.Concat(system.PadButtons()))
         {
@@ -1030,6 +1064,7 @@ public sealed class SettingsView : IPage
                 if (picker.SelectedIndex < 0 || options[picker.SelectedIndex].id == controls.Target(system, source)) return;
                 controls.SetTarget(system, source, options[picker.SelectedIndex].id);
                 controls.Save();
+                Dispatcher.UIThread.Post(Build);
             };
             // With a controller, A steps through the choices.
             padRows.Add(Row(source.Label(kind), picker, () => picker.SelectedIndex = (picker.SelectedIndex + 1) % options.Count, null));

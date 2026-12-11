@@ -43,6 +43,8 @@ public sealed class WhatsNewView : IPage
             "Make your own lists of games (right-click a game › Collections) and pick them beside the consoles, plus Favorites, genre and release year, filled in from the libretro database or by you on the game page."),
         (Icons.Controller, "Phones as controllers",
             "Settings › Controls › Phones as controllers: scan the code and your phone becomes a controller in its browser, up to four phones, with rumble where the phone can."),
+        (Icons.Controller, "See and change controls while playing",
+            "Game settings › Controller layout draws the console's own controller with the button on yours that presses each one, and changes buttons and keys at once. Settings › Controls has the same drawing, a search box and the console you're playing first. Drag the pause menu by its top to see the game under it."),
         (Icons.Tray, "Xbox 360 updates and install discs",
             "Title updates, DLC and install discs (like GTA V's Disc 1) dropped or added now install into Xenia for their game instead of showing up as games."),
         (Icons.Wifi, "Play online",

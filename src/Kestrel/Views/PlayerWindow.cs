@@ -22,9 +22,16 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, wiiController, wiiMotionPlus, wiiSwing, graphics, core, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, wiiController, wiiMotionPlus, wiiSwing, graphics, core, coreOptions, controls, motion, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
+    /// Game settings › Controller layout: what each button does on this console, changeable while playing.
+    private bool _controlsOpen;
+    private int _controlIndex;
+    private int? _capturingKey;
+    private Vector _controlsScroll;
+    /// Where the player dragged the pause card by its top; back to the middle each time the menu opens.
+    private Vector _cardOffset;
     private Dictionary<string, string> _coreCategories = new();
     private Dictionary<string, string> _coreValues = new();
     private int _coreIndex;
@@ -437,6 +444,7 @@ public sealed class PlayerWindow : Window
         if (_paused)
         {
             if (_picking != null && e.Key == Key.Delete) { DeletePicked(); return; }
+            if (_capturingKey is int button) { CaptureKey(button, e.Key); return; }
             if (FocusManager?.GetFocusedElement() is TextBox) { e.Handled = e.Key == Key.Escape && CloseCheatEntry(); return; }
             if (_cheats != null && e.Key == Key.Delete && _cheatIndex >= CheatActions) { RemoveCheat(_cheatIndex - CheatActions); return; }
             _app.Pad.KeyDown(e.Key);
@@ -482,6 +490,9 @@ public sealed class PlayerWindow : Window
         _picking = null;
         _settingRows = null;
         _coreOptions = null;
+        _controlsOpen = false;
+        _capturingKey = null;
+        _cardOffset = default;
         _cheats = null;
         Cursor = Cursor.Default;
         _session.FastForwardHeld = _session.RewindHeld = false;
@@ -612,6 +623,10 @@ public sealed class PlayerWindow : Window
         else if (_coreOptions != null)
         {
             actions = CoreOptionsPanel();
+        }
+        else if (_controlsOpen)
+        {
+            actions = ControlsPanel();
         }
         else if (_settingRows != null)
         {
@@ -757,6 +772,28 @@ public sealed class PlayerWindow : Window
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        // Drag the card by its top (the Paused row) to see the game under it.
+        card.RenderTransform = new TranslateTransform(_cardOffset.X, _cardOffset.Y);
+        header.Background = Brushes.Transparent;
+        header.Cursor = new Cursor(StandardCursorType.SizeAll);
+        Point? grab = null;
+        header.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) return;
+            grab = e.GetPosition(_pauseLayer) - _cardOffset;
+            e.Pointer.Capture(header);
+        };
+        header.PointerMoved += (_, e) =>
+        {
+            if (grab is not Point start) return;
+            var at = e.GetPosition(_pauseLayer) - start;
+            // Keep a part of the card on screen to grab it again.
+            var maxX = Math.Max(0, _pauseLayer.Bounds.Width / 2 + card.Bounds.Width / 2 - 80);
+            var maxY = Math.Max(0, _pauseLayer.Bounds.Height / 2 + card.Bounds.Height / 2 - 60);
+            _cardOffset = new Vector(Math.Clamp(at.X, -maxX, maxX), Math.Clamp(at.Y, -maxY, maxY));
+            card.RenderTransform = new TranslateTransform(_cardOffset.X, _cardOffset.Y);
+        };
+        header.PointerReleased += (_, e) => { grab = null; e.Pointer.Capture(null); };
         _pauseLayer.Children.Clear();
         _pauseLayer.Children.Add(new Border { Background = KTheme.Black(0.45) });
         _pauseLayer.Children.Add(card);
@@ -951,6 +988,153 @@ public sealed class PlayerWindow : Window
         return UI.VStack(8, heading, list, back, help);
     }
 
+    // MARK: Controller layout
+
+    private PadKind ControlsKind => _app.Pad.IsConnected ? _app.Pad.Kind : PadKind.xbox;
+
+    /// The controller's buttons in the order printed: the A button first on Nintendo pads.
+    private PadSource[] ControlSources() => ControlsKind.ConfirmsWithA()
+        ? new[] { PadSource.east, PadSource.south, PadSource.north, PadSource.west }.Concat(ControlMappings.Sources.Skip(4)).ToArray()
+        : ControlMappings.Sources;
+
+    private (int id, string name)[] KeyButtons() => ControlMappings.Directions.Concat(_session.Game.System.PadButtons()).ToArray();
+
+    /// Rows: each controller button, each console button's key, then Back to standard.
+    private int ControlCount() => ControlSources().Length + KeyButtons().Length + 1;
+
+    private Control ControlsPanel()
+    {
+        var system = _session.Game.System;
+        var controls = _app.Controls;
+        var kind = ControlsKind;
+        var sources = ControlSources();
+        var keyButtons = KeyButtons();
+        var keys = controls.Keys(system);
+        _controlIndex = Math.Clamp(_controlIndex, 0, ControlCount() - 1);
+        var rows = new List<Control>();
+        Control? focusedRow = null;
+        Control Line(int index, string name, string value, bool changed)
+        {
+            var focused = index == _controlIndex;
+            var valueText = KTheme.Body((focused ? "‹ " : "") + value + (focused ? " ›" : ""), 13, FontWeight.SemiBold).With(t =>
+                t.Foreground = changed ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.75));
+            DockPanel.SetDock(valueText, Dock.Right);
+            var line = new DockPanel();
+            line.Children.Add(valueText);
+            line.Children.Add(KTheme.Body(name, 13.5).With(t => { t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(0, 0, 10, 0); }));
+            var border = new Border
+            {
+                Child = line, Padding = new Thickness(12, 7), CornerRadius = new CornerRadius(10),
+                Background = KTheme.Tint(focused ? 0.12 : 0.045), BorderThickness = new Thickness(focused ? 2 : 1),
+                BorderBrush = focused ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.075),
+            };
+            border.Tap(() => { _controlIndex = index; ChangeControl(index, 1); });
+            if (focused) focusedRow = border;
+            return border;
+        }
+        rows.Add(KTheme.Body((_app.Pad.IsConnected ? _app.Pad.Name : "No controller · shown for an Xbox controller") + $" → {system.Name()}", 12, FontWeight.SemiBold, 0.55).Pad(4, 2, 0, 0));
+        rows.Add(PadDiagram.Build(system, controls, kind, 410).Pad(0, 4, 0, 6));
+        rows.Add(KTheme.Body("D-pad and left stick: the d-pad and stick" + (system.HasExtendedPad() ? "; right stick: the right stick" : "")
+            + (system == GameSystem.n64 ? " (the C buttons)" : "") + ". Start is Start.", 11.5, opacity: 0.55).With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(4, 0, 0, 2); }));
+        for (var i = 0; i < sources.Length; i++)
+        {
+            var target = controls.Target(system, sources[i]);
+            rows.Add(Line(i, sources[i].Label(kind), system.ButtonName(target), target != sources[i].StandardTarget(system)));
+        }
+        rows.Add(KTheme.Body("Keyboard", 12, FontWeight.SemiBold, 0.55).Pad(4, 8, 0, 0));
+        var standardKeys = ControlMappings.StandardKeys(system);
+        for (var i = 0; i < keyButtons.Length; i++)
+        {
+            var (id, name) = keyButtons[i];
+            var assigned = keys.Where(pair => pair.Value == id).Select(pair => ControlMappings.KeyName(pair.Key)).ToList();
+            var text = _capturingKey == id ? "Press a key…" : assigned.Count == 0 ? "None" : string.Join(", ", assigned);
+            var standard = standardKeys.Where(pair => pair.Value == id).Select(pair => ControlMappings.KeyName(pair.Key));
+            rows.Add(Line(sources.Length + i, name, text, !assigned.SequenceEqual(standard)));
+        }
+        var resetIndex = sources.Length + keyButtons.Length;
+        var reset = new Border
+        {
+            Child = UI.HStack(9, KTheme.Icon(Icons.Restart, 13), KTheme.Body(controls.IsChanged(system) ? $"Back to standard for every {system.Name()} game" : "All standard", 13.5, FontWeight.SemiBold)
+                .With(t => t.VerticalAlignment = VerticalAlignment.Center)),
+            Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(10),
+            Background = KTheme.Tint(resetIndex == _controlIndex ? 0.12 : 0.045), BorderThickness = new Thickness(resetIndex == _controlIndex ? 2 : 1),
+            BorderBrush = resetIndex == _controlIndex ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.075),
+        };
+        reset.Tap(() => { _controlIndex = resetIndex; ChangeControl(resetIndex, 1); });
+        if (resetIndex == _controlIndex) focusedRow = reset;
+        rows.Add(reset);
+
+        var heading = KTheme.Display("Controller layout", 17, FontWeight.SemiBold);
+        var list = new ScrollViewer { MaxHeight = 380, Content = UI.VStack(5, rows.ToArray()) };
+        var saved = _controlsScroll;
+        Dispatcher.UIThread.Post(() =>
+        {
+            list.Offset = saved;
+            list.ScrollChanged += (_, _) => _controlsScroll = list.Offset;
+            focusedRow?.BringIntoView();
+        }, DispatcherPriority.Loaded);
+        var help = KTheme.Body(_capturingKey != null ? "Press the key for it. Esc cancels; Delete clears it."
+            : $"Left and right or a click change what a button does; on a keyboard row, A or Enter then a key sets it. Changes are for every {system.Name()} game and apply at once.", 11.5, opacity: 0.5);
+        help.TextWrapping = TextWrapping.Wrap;
+        var back = BackRow(CloseControls);
+        return UI.VStack(8, heading, list, back, help);
+    }
+
+    private void ChangeControl(int index, int step)
+    {
+        var system = _session.Game.System;
+        var controls = _app.Controls;
+        var sources = ControlSources();
+        var keyButtons = KeyButtons();
+        if (index < sources.Length)
+        {
+            var options = new List<int?> { null };
+            options.AddRange(system.PadButtons().Select(button => (int?)button.id));
+            var at = Math.Max(0, options.IndexOf(controls.Target(system, sources[index])));
+            controls.SetTarget(system, sources[index], options[(at + step + options.Count) % options.Count]);
+        }
+        else if (index < sources.Length + keyButtons.Length)
+        {
+            if (step < 0) return;
+            _capturingKey = keyButtons[index - sources.Length].id;
+            BuildPauseCard();
+            return;
+        }
+        else
+        {
+            if (!controls.IsChanged(system)) return;
+            controls.Reset(system);
+            ShowToast($"{system.Name()} controls are back to standard");
+        }
+        ApplyControls();
+    }
+
+    private void CaptureKey(int button, Key key)
+    {
+        if (key == Key.Escape) { _capturingKey = null; BuildPauseCard(); return; }
+        if (ControlMappings.IsReservedKey(key)) return;
+        _app.Controls.SetKey(_session.Game.System, button, key is Key.Delete or Key.Back ? null : key);
+        _capturingKey = null;
+        ApplyControls();
+    }
+
+    /// Saves the change and hands the game the new layout at once.
+    private void ApplyControls()
+    {
+        _app.Controls.Save();
+        _session.SetPadTable(_app.Controls.PadTable(_session.Game.System));
+        _keys = null;
+        BuildPauseCard();
+    }
+
+    private void CloseControls()
+    {
+        _controlsOpen = false;
+        _capturingKey = null;
+        _selected = PauseItem.settings;
+        BuildPauseCard();
+    }
+
     // MARK: Cheats
 
     private Control CheatsPanel()
@@ -1124,7 +1308,7 @@ public sealed class PlayerWindow : Window
     private void OpenSettings()
     {
         var system = _session.Game.System;
-        _settingRows = new List<SettingRow> { SettingRow.aspect, SettingRow.smooth };
+        _settingRows = new List<SettingRow> { SettingRow.controls, SettingRow.aspect, SettingRow.smooth };
         if (ScreenEffects.Supports(system)) _settingRows.Add(SettingRow.effect);
         if (GameLanguages.Supports(system)) _settingRows.Add(SettingRow.language);
         if (GamePreferences.Resolutions(_session.Game, _prefs) != null) _settingRows.Add(SettingRow.resolution);
@@ -1169,6 +1353,7 @@ public sealed class PlayerWindow : Window
         SettingRow.hdTextures => "HD textures",
         SettingRow.core => "Core",
         SettingRow.coreOptions => "Core options",
+        SettingRow.controls => "Controller layout",
         SettingRow.effect => "Screen effect",
         SettingRow.language => "Language",
         SettingRow.runAhead => "Run-ahead",
@@ -1206,6 +1391,7 @@ public sealed class PlayerWindow : Window
             SettingRow.recenter => "Recenter",
             SettingRow.core => _prefs.Core is string own && Emulation.CoreChoice.Options(system).Any(o => o.Core == own)
                 ? Emulation.CoreChoice.Name(own, system) : $"Use default ({Emulation.CoreChoice.DefaultTitle(system)})",
+            SettingRow.controls => (_app.Controls.IsChanged(_session.Game.System) ? "Changed · " : "") + (_app.Pad.IsConnected ? _app.Pad.Kind.Title() : "Keyboard"),
             SettingRow.coreOptions => _prefs.OwnCoreOptions.Count == 0 ? "Defaults" : $"{_prefs.OwnCoreOptions.Count} changed",
             _ => OnOff(_prefs.DsSwapScreens),
         };
@@ -1308,6 +1494,12 @@ public sealed class PlayerWindow : Window
             case SettingRow.coreOptions:
                 await OpenCoreOptions();
                 return;
+            case SettingRow.controls:
+                _controlsOpen = true;
+                _controlIndex = 0;
+                _controlsScroll = default;
+                BuildPauseCard();
+                return;
             case SettingRow.recenter:
                 WiiMotion.Recenter();
                 _app.Window.ShowToast("Recentered: where you point now is the middle of the screen");
@@ -1390,6 +1582,22 @@ public sealed class PlayerWindow : Window
     {
         if (!_paused) return;
         if (_achievementList != null) { _achievementList.Handle(command); return; }
+        if (_controlsOpen)
+        {
+            if (_capturingKey != null) return;
+            var count = ControlCount();
+            switch (command)
+            {
+                case PadCommand.up: if (_controlIndex > 0) _controlIndex--; break;
+                case PadCommand.down: if (_controlIndex < count - 1) _controlIndex++; break;
+                case PadCommand.left: ChangeControl(_controlIndex, -1); return;
+                case PadCommand.right or PadCommand.confirm: ChangeControl(_controlIndex, 1); return;
+                case PadCommand.back or PadCommand.menu: CloseControls(); return;
+                default: return;
+            }
+            BuildPauseCard();
+            return;
+        }
         if (_coreOptions != null)
         {
             var count = 1 + ShownCoreOptions().Count;

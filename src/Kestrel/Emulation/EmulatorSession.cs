@@ -369,6 +369,8 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
 
     /// Controller button (positional bit) to the bits it presses on this console, from the player's profile.
     private int[] _padTable = new int[16];
+    /// Settings › Controller layout changed while playing: the next frame reads the new table.
+    public void SetPadTable(int[] table) => Volatile.Write(ref _padTable, table);
 
     private EmulatorSession(Game game, LibretroCore core, ControllerManager pad)
     {
