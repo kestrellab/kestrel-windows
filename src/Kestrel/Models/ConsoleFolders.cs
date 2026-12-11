@@ -50,7 +50,35 @@ public static class ConsoleFolders
                 return Game.CleanTitle(Path.GetDirectoryName(path)!);
             if (Path.GetExtension(path).Length == 0 && XboxPackageTitle(path) is string name) return name;
         }
+        if (EngineFolder(path, system) is string folder) return Game.CleanTitle(folder);
         return Game.CleanTitle(path);
+    }
+
+    /// An engine game kept as a folder is named after its folder (the iPhone's cleanTitle(fromFolder:)), not after the
+    /// file its engine opens (RPG_RT.ldb, Doukutsu.exe, VSWAP.WL6, 000.LFL). Doom 3's base, Quake's id1 and Quake II's baseq2 are skipped
+    /// up to the game's own folder. A .scummvm file and Doom's WADs keep their names.
+    private static string? EngineFolder(string path, GameSystem system)
+    {
+        var name = Path.GetFileName(path).ToLowerInvariant();
+        var folder = Path.GetDirectoryName(path);
+        if (folder == null) return null;
+        var opens = system switch
+        {
+            GameSystem.rpgMaker => name == "rpg_rt.ldb",
+            GameSystem.caveStory => name == "doukutsu.exe",
+            GameSystem.wolf3d => name.StartsWith("vswap.", StringComparison.Ordinal),
+            GameSystem.doom3 => name == "pak000.pk4",
+            GameSystem.quake or GameSystem.quake2 => name == "pak0.pak",
+            GameSystem.scummvm => Path.GetExtension(name) != ".scummvm",
+            _ => false,
+        };
+        if (!opens) return null;
+        if ((system == GameSystem.doom3 && Path.GetFileName(folder).Equals("base", StringComparison.OrdinalIgnoreCase))
+            || (system == GameSystem.quake && Path.GetFileName(folder).Equals("id1", StringComparison.OrdinalIgnoreCase))
+            || (system == GameSystem.quake2 && Path.GetFileName(folder).Equals("baseq2", StringComparison.OrdinalIgnoreCase)))
+            folder = Path.GetDirectoryName(folder) ?? folder;
+        // Game.CleanTitle drops an extension, so a folder named "Monkey Island 1.0" keeps its whole name.
+        return folder + ".x";
     }
 
     // MARK: PS3

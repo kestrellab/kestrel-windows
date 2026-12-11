@@ -172,7 +172,7 @@ public static class RomIdentifier
     {
         var ext = System.IO.Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
         if (SystemFileNames.Contains(System.IO.Path.GetFileName(path))) return null;
-        if (EngineLaunchFile(path, ext) is GameSystem engine) return engine;
+        if (EngineLaunchFile(path, ext, strict) is GameSystem engine) return engine;
         // Atari 8-bit programs share .xex with Xbox 360 executables: an Atari DOS load file opens with FF FF.
         if (ext == "xex" && Head(path, 0, 2) is [0xFF, 0xFF]) return GameSystem.atari8bit;
         // PS3 and Xbox 360 games kept as folders (ConsoleFolders): EBOOT.BIN beside PARAM.SFO, default.xex, packages.
@@ -203,7 +203,7 @@ public static class RomIdentifier
             // Doom's WADs open with "IWAD" or "PWAD"; the Wii's WAD packages don't, and go on to the table (and its header
             // check) below.
             case "wad" when Head(path, 0, 4) is [(byte)'I' or (byte)'P', (byte)'W', (byte)'A', (byte)'D']: return GameSystem.doom;
-            case "pak": return SniffPak(path);
+            case "pak": return IsFirstPak(path) ? SniffPak(path) : null;
             // The six SuperGrafx games come as .pce too; Beetle SuperGrafx's own list of their checksums tells them apart.
             case "pce" when IsSuperGrafxCard(path): return GameSystem.superGrafx;
             // PICO-8 carts are pictures named .p8.png; other pictures aren't games.
@@ -220,9 +220,9 @@ public static class RomIdentifier
 
     /// Engine games kept as folders, by the file in the folder their engine opens (EngineGames.game(inFolder:)): RPG
     /// Maker's database, Cave Story's program beside its data folder, Wolfenstein 3D's and Spear of Destiny's VSWAP,
-    /// Doom 3's first pack in its base folder, and a ScummVM game's .scummvm file. Doom's WADs and Quake's packs are
-    /// told apart by their headers below.
-    private static GameSystem? EngineLaunchFile(string path, string ext)
+    /// Doom 3's first pack in its base folder, and a ScummVM game's .scummvm file or the files its games are known by
+    /// (ScummVMLaunchFile). Doom's WADs and Quake's packs are told apart by their headers below.
+    private static GameSystem? EngineLaunchFile(string path, string ext, bool strict)
     {
         var name = System.IO.Path.GetFileName(path).ToLowerInvariant();
         var folder = System.IO.Path.GetDirectoryName(path) ?? "";
@@ -231,7 +231,46 @@ public static class RomIdentifier
         if (name.StartsWith("vswap.", StringComparison.Ordinal) && ext is "wl6" or "wl1" or "sod" or "sdm" or "n3d") return GameSystem.wolf3d;
         if (name == "pak000.pk4" && System.IO.Path.GetFileName(folder).Equals("base", StringComparison.OrdinalIgnoreCase)) return GameSystem.doom3;
         if (ext == "scummvm") return GameSystem.scummvm;
+        if (IsScummVMSignature(name, folder, strict) && ScummVMLaunchFile(folder, strict) is string launch
+            && launch.Equals(path, StringComparison.OrdinalIgnoreCase)) return GameSystem.scummvm;
         return null;
+    }
+
+    /// Files a ScummVM game folder is known by (EngineGames.scummvmSignatures): the SCUMM games' index files (000.LFL,
+    /// MONKEY.000 with MONKEY.001, COMI.LA0, the Humongous .HE0), Sierra's RESOURCE.MAP and AGI's LOGDIR, and the main
+    /// file of other engines' games. A whole-drive scan believes only the names no other program uses.
+    private static readonly HashSet<string> ScummVMDistinctive = new(StringComparer.Ordinal)
+    {
+        "000.lfl", "00.lfl", "sky.dsk", "swordres.rif", "queen.1", "queen.1c", "simon.gme", "dw.scn", "dw2.scn", "touche.dat",
+    };
+    private static readonly HashSet<string> ScummVMGeneric = new(StringComparer.Ordinal)
+    {
+        "resource.map", "logdir", "gamepc", "intro.stk", "packet.001", "disk1.vga",
+    };
+
+    private static bool IsScummVMSignature(string name, string folder, bool strict)
+    {
+        if (ScummVMDistinctive.Contains(name)) return true;
+        var ext = System.IO.Path.GetExtension(name).TrimStart('.');
+        if (ext is "he0" or "la0") return true;
+        if (strict) return false;
+        if (ScummVMGeneric.Contains(name) || ext == "clu") return true;
+        // SCUMM v5 and v6 games: MONKEY.000 (the index) with MONKEY.001 (the data).
+        return ext == "000" && File.Exists(System.IO.Path.Combine(folder, System.IO.Path.GetFileNameWithoutExtension(name) + ".001"));
+    }
+
+    /// The one file a ScummVM folder is opened by: its first signature file by name, so a folder with several (Broken
+    /// Sword II's .clu files) is one game, as on the iPhone where a game folder is kept as one unit.
+    private static string? ScummVMLaunchFile(string folder, bool strict)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(folder)
+                .Where(file => !File.GetAttributes(file).HasFlag(FileAttributes.Hidden))
+                .OrderBy(file => System.IO.Path.GetFileName(file), StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault(file => IsScummVMSignature(System.IO.Path.GetFileName(file).ToLowerInvariant(), folder, strict));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// Checks the header each console's own hardware checks, where it has one.
@@ -795,6 +834,18 @@ public static class RomIdentifier
             return SuperGrafxCrcs.Contains(Crc32.Of(file));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// A Quake folder's packs (pak0.pak, pak1.pak...) are one game, opened by the first: the others aren't taken. A pack
+    /// named otherwise (a mod's) stands for itself.
+    private static bool IsFirstPak(string path)
+    {
+        var stem = System.IO.Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
+        if (!stem.StartsWith("pak", StringComparison.Ordinal) || !int.TryParse(stem[3..], out var number)) return true;
+        var folder = System.IO.Path.GetDirectoryName(path) ?? "";
+        for (var lower = 0; lower < number; lower++)
+            if (File.Exists(System.IO.Path.Combine(folder, $"pak{lower}.pak"))) return false;
+        return true;
     }
 
     /// Quake's packs open with "PACK"; Quake II's hold pics/, players/ or env/ (Quake2.isQuake2Pak). Other games' .pak
