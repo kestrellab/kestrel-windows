@@ -253,8 +253,9 @@ public sealed class ConsoleGridView : IPage
         // A short, wide window gets the single shelf; taller ones keep the multi-row grid.
         var shelf = size.Height < 480 && size.Width > size.Height;
         // A column per 240 pixels: about 8 across on a 1080p-wide window, so the covers read from the couch.
-        // Landscape tiles: a column per 420 pixels, so each is about as tall as a third of a portrait one's width.
-        var columns = shelf ? 1 : Math.Max(2, (int)((size.Width - 40) / (_app.Settings.LandscapeTiles ? 420 : 240)));
+        // Landscape tiles: a column per 380 pixels (3 across a 1280-wide window, 4 at 1080p), between the two huge columns
+        // they had and a portrait cover's size.
+        var columns = shelf ? 1 : Math.Max(2, (int)((size.Width - 40) / (_app.Settings.LandscapeTiles ? 380 : 240)));
         if (shelf != _shelf || columns != _columns || _landscape != _app.Settings.LandscapeTiles)
         {
             _landscape = _app.Settings.LandscapeTiles;

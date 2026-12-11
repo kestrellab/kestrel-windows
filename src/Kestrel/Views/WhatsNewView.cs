@@ -39,6 +39,8 @@ public sealed class WhatsNewView : IPage
             "Settings, a game's page, the pause card and other popups have a faint glow of Kestrel Lab's colours around them."),
         (Icons.Photo, "Landscape pictures in Choose box art",
             "With landscape tiles on, a game's Choose box art shows landscape pictures first; picking one sets the game's tile. Games named with a copy number, like Mario Kart 8 Deluxe 2, find their landscape picture again."),
+        (Icons.Photo, "Landscape tiles, a size between",
+            "With landscape tiles on, the controller layout shows three or four across instead of two, the mouse layout's library uses the same wide pictures, and a chosen tile no longer grows over its neighbours."),
         (Icons.Sliders, "Sort your library",
             "The library sorts by title, recently played, most played or recently added."),
     };

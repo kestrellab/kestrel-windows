@@ -236,10 +236,12 @@ public sealed class HomeView : IPage
 
         // One system: its box scans' shape; all systems: 3:4 tiles, so box art of any shape fills most of the tile.
         // Sized for a PC screen: at least 200 pixels across (about 9 columns on a 1080p-wide window).
-        var mixed = _system == null;
-        var aspect = mixed ? 3.0 / 4.0 : ArtKind.box.AspectRatio(_system);
-        var minWidth = 200.0;
-        var maxWidth = 280.0;
+        // Landscape tiles (Settings): the same wide pictures as the controller grid, 340 to 460 pixels across.
+        var wide = _app.Settings.LandscapeTiles;
+        var mixed = _system == null || wide;
+        var aspect = wide ? ArtKind.wide.AspectRatio() : mixed ? 3.0 / 4.0 : ArtKind.box.AspectRatio(_system);
+        var minWidth = wide ? 340.0 : 200.0;
+        var maxWidth = wide ? 460.0 : 280.0;
         var available = Math.Max(_root.Bounds.Width - 40, 300);
         var columns = Math.Max(1, (int)((available + 14) / (minWidth + 14)));
         while (columns > 1 && (available - 14 * (columns - 1)) / columns < minWidth) columns--;
@@ -251,7 +253,7 @@ public sealed class HomeView : IPage
             {
                 Width = tileWidth, Height = tileWidth / aspect,
                 CornerRadius = new CornerRadius(10), ClipToBounds = true,
-                Child = new GameArtwork(game, showsTitle: !mixed && !_app.Settings.HideGameNames),
+                Child = new GameArtwork(game, showsTitle: !mixed && !_app.Settings.HideGameNames, wide: wide),
                 BorderBrush = mixed ? KTheme.Tint(0.12) : null,
                 BorderThickness = new Thickness(mixed ? 0.5 : 0),
             };

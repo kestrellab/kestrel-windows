@@ -51,7 +51,11 @@ public sealed class FocusRing : Grid
             _glow.Opacity = value ? 1 : 0;
             _ring.Opacity = value ? 1 : 0;
             ZIndex = value ? 1 : 0;
-            RenderTransform = TransformOperations.Parse(FormattableString.Invariant($"scale({(value ? _scale : 1)})"));
+            // The lift grows a tile by at most 6 pixels on each side, so it never reaches its neighbours across the usual
+            // 16-pixel gap: a small cover still gets the full 1.07, a wide landscape tile a smaller one.
+            var size = Math.Max(Bounds.Width, Bounds.Height);
+            var scale = size > 1 ? Math.Min(_scale, 1 + 12 / size) : _scale;
+            RenderTransform = TransformOperations.Parse(FormattableString.Invariant($"scale({(value ? scale : 1)})"));
         }
     }
 }
