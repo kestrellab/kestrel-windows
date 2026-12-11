@@ -118,7 +118,7 @@ public sealed class NetplaySession : IDisposable
         public bool Relay;
         public DateTime ProbingUntil;
         public DateTime LastHeard = DateTime.UtcNow;
-        public double Rtt = 100;
+        public double Rtt = -1;
         public DateTime LastPing;
         public bool Hello, Ready, InGame;
         // Reliable messages.
@@ -397,7 +397,7 @@ public sealed class NetplaySession : IDisposable
                     break;
                 case KindPong when body.Length >= 8:
                     var rtt = (DateTime.UtcNow.Ticks - BinaryPrimitives.ReadInt64LittleEndian(body)) / (double)TimeSpan.TicksPerMillisecond;
-                    if (rtt >= 0 && rtt < 5000) peer.Rtt = peer.Rtt * 0.8 + rtt * 0.2;
+                    if (rtt >= 0 && rtt < 5000) peer.Rtt = peer.Rtt < 0 ? rtt : peer.Rtt * 0.8 + rtt * 0.2;
                     break;
                 case KindAck when body.Length >= 4:
                     peer.Unacked.Remove(BinaryPrimitives.ReadInt32LittleEndian(body));
@@ -583,7 +583,7 @@ public sealed class NetplaySession : IDisposable
         var mask = 1;
         foreach (var peer in _peers) if (peer is { InGame: true }) mask |= 1 << peer.Slot;
         var frameMs = 1000 / Math.Max(1, _fps);
-        var worst = _peers.Where(p => p is { InGame: true }).Select(p => p!.Rtt).DefaultIfEmpty(0).Max();
+        var worst = _peers.Where(p => p is { InGame: true }).Select(p => p!.Rtt < 0 ? 60 : p.Rtt).DefaultIfEmpty(0).Max();
         var delay = mask == 1 ? 0 : Math.Clamp((int)Math.Ceiling(worst / 2 / frameMs) + 2, 2, 8);
         var names = new List<byte>();
         for (var s = 0; s < MaxPlayers; s++)
@@ -668,6 +668,8 @@ public sealed class NetplaySession : IDisposable
             if (checkAt == _frame && state2 != null)
             {
                 var hash = SHA1.HashData(state2)[..8];
+                if (Environment.GetEnvironmentVariable("KESTREL_NETPLAY_DUMP") is { Length: > 0 } dump)
+                    File.WriteAllBytes(Path.Combine(dump, $"{(IsHost ? "host" : "join")}-{_generation}-{_frame}.state"), state2);
                 _localChecks[_frame] = hash;
                 if (IsHost) SendCheck(_frame, hash); else Compare(_frame);
             }
@@ -880,7 +882,7 @@ public sealed class NetplaySession : IDisposable
                         SendTo(peer, ping);
                     }
                     // Reliable messages: resend the unanswered, then send more while fewer than 128 are out.
-                    var resend = TimeSpan.FromMilliseconds(Math.Clamp(peer.Rtt * 2, 80, 1000));
+                    var resend = TimeSpan.FromMilliseconds(Math.Clamp(peer.Rtt < 0 ? 200 : peer.Rtt * 2, 80, 1000));
                     foreach (var (seq, entry) in peer.Unacked.ToList())
                         if (now - entry.sent > resend) { SendTo(peer, entry.packet); peer.Unacked[seq] = (entry.packet, now); }
                     while (peer.Unacked.Count < 128 && peer.Outbox.TryDequeue(out var message))
