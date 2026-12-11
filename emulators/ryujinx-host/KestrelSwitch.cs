@@ -74,6 +74,14 @@ namespace Kestrel.RyujinxHost
                 if (log != null) _log = log;
                 if (_fileSystem != null) return;
                 AppDataManager.Initialize(dataFolder);
+                // Ryujinx's own app keeps its log beside its exe and makes that folder at start; Kestrel Lab's goes in the
+                // data folder (below), so the empty one beside KestrelLab.exe goes again.
+                try
+                {
+                    string besideExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Logs");
+                    if (Directory.Exists(besideExe) && Directory.GetFileSystemEntries(besideExe).Length == 0) Directory.Delete(besideExe);
+                }
+                catch (Exception) { }
                 Logger.SetEnable(LogLevel.Debug, false);
                 Logger.SetEnable(LogLevel.Stub, false);
                 Logger.SetEnable(LogLevel.Trace, false);
@@ -236,7 +244,6 @@ namespace Kestrel.RyujinxHost
                 throw new InvalidOperationException("Ryujinx couldn't open this game. Its log is in the data folder, under Emulators\\Ryujinx\\Logs.");
             }
 
-            Ryujinx.Horizon.Horizon.CurrentProcessBackup = HidService.HidProcess;
             Switch.Current.RefreshInputConfig = () => ConfigurePlayers(force: true);
 
             _active = true;
@@ -369,7 +376,10 @@ namespace Kestrel.RyujinxHost
                 try
                 {
                     // HID starts on a service thread of its own: wait for it, and set the players up again if it restarts.
-                    if (HidService.HidImpl == null) { Thread.Sleep(5); continue; }
+                    if (HidService.HidImpl == null || HidService.HidProcess == null) { Thread.Sleep(5); continue; }
+                    // Signalling HID's events from this (host) thread needs HID's process as the current one.
+                    if (Ryujinx.Horizon.Horizon.CurrentProcessBackup != HidService.HidProcess)
+                        Ryujinx.Horizon.Horizon.CurrentProcessBackup = HidService.HidProcess;
                     ConfigurePlayers(force: false);
                     int count = Math.Max(0, _configuredPlayers);
                     _states.Clear();

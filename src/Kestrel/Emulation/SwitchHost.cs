@@ -183,13 +183,15 @@ public sealed class SwitchGame : IHostedGame
     public async Task StartAsync(IntPtr hwnd, int width, int height)
     {
         var prefs = GamePreferences.For(Game.Id);
+        if (Volatile.Read(ref _closing) > 0)
+            throw new InvalidOperationException("Ryujinx is still closing the last Switch game. Try again in a moment; if it keeps saying this, restart Kestrel Lab.");
         await Task.Run(() =>
         {
             TimerResolution.Acquire();
             try
             {
                 object game = SwitchHost.Create(hwnd, Game.Path, ReadPad, () => Math.Max(1, _pad.PadCount),
-                    (text, fatal) => Message?.Invoke(text, fatal), (header, sub, initial) => AskText?.Invoke(header, sub, initial),
+                    (text, fatal) => Message?.Invoke(Friendly(text), fatal), (header, sub, initial) => AskText?.Invoke(header, sub, initial),
                     Rumble, () => FirstFrame?.Invoke());
                 _game = game;
                 _switch.Resize(width, height);
@@ -307,9 +309,22 @@ public sealed class SwitchGame : IHostedGame
         var game = Interlocked.Exchange(ref _game, null);
         if (game == null) return;
         _pad.StopRumble();
+        Interlocked.Increment(ref _closing);
         try { ((IDisposable)game).Dispose(); }
         catch (Exception error) { Log.Write("Switch stop: " + error); }
+        finally { Interlocked.Decrement(ref _closing); }
         TimerResolution.Release();
         Log.Write("Switch: stopped");
     }
+
+    /// Games still being closed (Ryujinx runs one game at a time in this process).
+    private static int _closing;
+
+    /// Ryujinx's own wording, in words for the player where it is about something they can fix.
+    private static string Friendly(string text) =>
+        text.Contains("System archive", StringComparison.OrdinalIgnoreCase) || text.Contains("firmware", StringComparison.OrdinalIgnoreCase)
+            ? "Needs firmware: this game uses parts of your Switch's system software. Add your own Switch's firmware in Settings › System files › Nintendo Switch."
+            : text.Contains("MissingKey", StringComparison.OrdinalIgnoreCase) || text.Contains("key", StringComparison.OrdinalIgnoreCase) && text.Contains("missing", StringComparison.OrdinalIgnoreCase)
+                ? "Needs keys: add prod.keys and title.keys from your own Switch in Settings › System files › Nintendo Switch."
+                : text;
 }
