@@ -103,7 +103,7 @@ public static class Engines
 
     /// The file handed to the core (Engines.launchURL): TyrQuake opens a game folder only when the .pak sits in a folder
     /// named after the game (id1, or a mission pack's hipnotic or rogue); a Quake folder imported without its id1 level
-    /// is opened through a hidden id1 folder of links beside it. Jump 'n Bump's game is its data file.
+    /// is opened through an id1 folder of links in the data folder. Jump 'n Bump's game is its data file.
     public static string LaunchFile(string core, string file)
     {
         switch (core)
@@ -123,13 +123,15 @@ public static class Engines
     {
         var parent = Path.GetDirectoryName(file);
         if (parent == null || QuakeGameFolders.Contains(Path.GetFileName(parent))) return file;
-        var hidden = Path.Combine(parent, ".kestrel-quake");
+        // In Kestrel Lab's data folder, never in the player's own game folder (on PC games stay where they were added):
+        // one folder per Quake folder, named by its path. Its saves and config end up there too.
+        var key = Convert.ToHexString(global::System.Security.Cryptography.SHA1.HashData(
+            global::System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(parent).ToUpperInvariant())))[..12];
+        var hidden = Path.Combine(AppPaths.Saves, "tyrquake_libretro", key);
         var id1 = Path.Combine(hidden, "id1");
         try
         {
             Directory.CreateDirectory(id1);
-            // Hidden, so a library scan of the folder doesn't find the game again inside it.
-            File.SetAttributes(hidden, File.GetAttributes(hidden) | FileAttributes.Hidden);
             Mirror(parent, id1, skip: hidden);
             return Path.Combine(id1, Path.GetFileName(file));
         }
