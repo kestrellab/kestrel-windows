@@ -225,3 +225,8 @@ Host work this needs:
 | Game page: artwork, controls, manuals, compatibility, achievements, netplay | Play, Save files, Game file, Favorite, Show file, Remove | With their features |
 | Pause card: rewind, saves timeline, settings, music, brightness, discs | Resume, Restart, Exit game, Save state, Load state | With their features |
 | Delete removes the imported copy | "Remove" removes it from the library; the file stays in its folder | Intentional: Windows plays files in place |
+
+## Requested: colour themes and app icons (from the iPhone app, exp/reskin)
+- Source: switch-interp-lab branch exp/reskin, Texel/Design/Theme.swift (ThemePalette, ThemeStore), ColourThemePicker in Texel/Views/AppViews.swift.
+- 7 palettes (Neon default = today's look, Dusk, Crimson, Sakura, Emerald, Arctic, Onyx), saved locally as "appearance.palette", not synced. KTheme colours become properties of the active palette with a ThemeChanged event, and the open page rebuilds in place. Settings › Appearance: a 3-across swatch grid with a 2.5 px white border and a check badge on the selected tile.
+- Icons: E:\Kestrel\work\icons\out\<Name>.png (Classic, the 7 themes, Daybreak; skip Graphite.png, a leftover). Downscale to 256 px. "App icon" grid 4 across, and "Icon follows the colour theme" on by default; picking an icon by hand turns it off. Applied to Window.Icon at runtime. The exe icon stays Classic. Classic reference: Texel/Resources/Assets.xcassets/KestrelLab.appiconset/AppIcon.png. Icon colours are independent of the theme gradients.
