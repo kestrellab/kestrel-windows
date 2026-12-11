@@ -175,16 +175,33 @@ public sealed class WifiSyncServer : IDisposable
 
     private async Task Handle(Request request, NetworkStream stream)
     {
+        // Every request is logged with its answer (never its keys or contents), so a failed sync can be followed.
+        var status = 0;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        Task Send(int code, byte[] body, byte[]? key) { status = code; return Reply(stream, code, body, key); }
+        try { await HandleLogged(); }
+        catch (Exception error)
+        {
+            Models.Log.Write($"wi-fi sync: {request.Method} {request.Path} {QueryValue(request, "name")} failed: {error.Message}");
+            throw;
+        }
+        var ms = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000 / System.Diagnostics.Stopwatch.Frequency;
+        if (request.Path != "/hello" || status != 200)
+            Models.Log.Write($"wi-fi sync: {request.Method} {request.Path}{(QueryValue(request, "name") is string n ? " " + n : "")}{(request.Length > 0 ? $" ({request.Length} bytes)" : "")} -> {status} in {ms} ms");
+        return;
+
+        async Task HandleLogged()
+        {
         // A long transfer keeps the PC awake: each request resets Windows' sleep timer (the screen may still turn off).
         SetThreadExecutionState(0x00000001);
         if (request.Method == "POST" && request.Path == "/pair") { await Pair(request, stream); return; }
         if (request.Method == "GET" && request.Path == "/hello")
         {
-            await Reply(stream, 200, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { name = Environment.MachineName, format = SyncLibrary.CurrentFormat })), null);
+            await Send(200, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { name = Environment.MachineName, format = SyncLibrary.CurrentFormat })), null);
             return;
         }
         var phone = Phones().FirstOrDefault(p => request.Headers.TryGetValue("X-Kestrel-Phone", out var id) && id == p.Id);
-        if (phone == null) { await Drain(request, stream); await Reply(stream, 401, Array.Empty<byte>(), null); return; }
+        if (phone == null) { await Drain(request, stream); await Send(401, Array.Empty<byte>(), null); return; }
         var key = Convert.FromBase64String(phone.Key);
         // Display only: shown on the PC while the phone syncs; a forged line could only show odd text.
         if (request.Headers.TryGetValue("X-Kestrel-Progress", out var said))
@@ -219,7 +236,7 @@ public sealed class WifiSyncServer : IDisposable
         }
         try
         {
-            if (!Verify(request, key, bodyHash)) { await Reply(stream, 403, Array.Empty<byte>(), null); return; }
+            if (!Verify(request, key, bodyHash)) { await Send(403, Array.Empty<byte>(), null); return; }
             var name = QueryValue(request, "name");
             switch (request.Method, request.Path)
             {
@@ -229,44 +246,45 @@ public sealed class WifiSyncServer : IDisposable
                             .Select(f => Path.GetRelativePath(Folder, f).Replace('\\', '/'))
                             .Where(n => !n.Split('/').Any(p => p.StartsWith('.'))).ToList()
                         : new List<string>();
-                    await Reply(stream, 200, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(names)), key);
+                    await Send(200, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(names)), key);
                     break;
                 case ("GET", "/file"):
-                    if (Resolve(name) is not { } path || !File.Exists(path)) { await Reply(stream, 404, Array.Empty<byte>(), null); break; }
+                    if (Resolve(name) is not { } path || !File.Exists(path)) { await Send(404, Array.Empty<byte>(), null); break; }
                     if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
-                        await Reply(stream, 200, await File.ReadAllBytesAsync(path), key);
-                    else await ReplyFile(stream, path);
+                        await Send(200, await File.ReadAllBytesAsync(path), key);
+                    else { status = 200; await ReplyFile(stream, path); }
                     break;
                 case ("PUT", "/file"):
-                    if (Resolve(name) is not { } target) { await Reply(stream, 400, Array.Empty<byte>(), null); break; }
+                    if (Resolve(name) is not { } target) { await Send(400, Array.Empty<byte>(), null); break; }
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                     if (staged != null) { File.Move(staged, target, overwrite: true); staged = null; }
                     else File.WriteAllBytes(target, Array.Empty<byte>());
-                    await Reply(stream, 200, Array.Empty<byte>(), key);
+                    await Send(200, Array.Empty<byte>(), key);
                     if (name!.EndsWith("catalog.json", StringComparison.Ordinal)) { PhoneProgress = null; PhoneProgressChanged?.Invoke(); Notice?.Invoke($"{phone.Name} synced"); }
                     break;
                 case ("DELETE", "/file"):
                     if (Resolve(name) is { } doomed && File.Exists(doomed)) File.Delete(doomed);
-                    await Reply(stream, 200, Array.Empty<byte>(), key);
+                    await Send(200, Array.Empty<byte>(), key);
                     break;
                 case ("POST", "/move"):
-                    if (Resolve(name) is not { } from || Resolve(QueryValue(request, "to")) is not { } to) { await Reply(stream, 400, Array.Empty<byte>(), null); break; }
+                    if (Resolve(name) is not { } from || Resolve(QueryValue(request, "to")) is not { } to) { await Send(400, Array.Empty<byte>(), null); break; }
                     if (File.Exists(from))
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
                         if (File.Exists(to)) File.Delete(from); // the same bytes are there already (the name carries the hash)
                         else File.Move(from, to);
                     }
-                    await Reply(stream, 200, Array.Empty<byte>(), key);
+                    await Send(200, Array.Empty<byte>(), key);
                     break;
                 default:
-                    await Reply(stream, 404, Array.Empty<byte>(), null);
+                    await Send(404, Array.Empty<byte>(), null);
                     break;
             }
         }
         finally
         {
             if (staged != null) try { File.Delete(staged); } catch (Exception) { }
+        }
         }
     }
 
