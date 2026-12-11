@@ -622,12 +622,23 @@ public sealed class HostedPlayerWindow : Window
     {
         try
         {
-            var (width, height, rgba) = await _game.CaptureAsync();
-            if (rgba == null) { ShowToast("A game picture isn't available yet"); return; }
             var folder = AppPaths.Ensure(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Kestrel Lab"));
             var name = string.Concat(Game.DisplayTitle.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
-            using var bitmap = ToBitmap(width, height, rgba);
-            bitmap.Save(Path.Combine(folder, $"{name} {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png"));
+            var file = Path.Combine(folder, $"{name} {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png");
+            if (_paused)
+            {
+                // Paused, the emulator's process is suspended and its window can't draw: the picture taken as it
+                // paused (the card's backdrop) is the game's last frame.
+                if (_backdrop.Source is not Bitmap shown) { ShowToast("A game picture isn't available"); return; }
+                shown.Save(file);
+            }
+            else
+            {
+                var (width, height, rgba) = await _game.CaptureAsync();
+                if (rgba == null) { ShowToast("A game picture isn't available yet"); return; }
+                using var bitmap = ToBitmap(width, height, rgba);
+                bitmap.Save(file);
+            }
             ShowToast("Screenshot saved to Pictures\\Kestrel Lab");
         }
         catch (Exception error) { ShowToast("Couldn't save the screenshot"); Log.Write("screenshot: " + error.Message); }

@@ -542,7 +542,8 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
         var output = new List<short>(4096);
         var input = new short[65536];
         var lastAchievementIdle = frameStart;
-        var display = OpenDisplayClock();
+        var smooth = SmoothPacingWanted();
+        var display = smooth ? DisplayClock.Open() : null;
         var lastDisplayCheck = frameStart;
         while (!_stopping)
         {
@@ -623,12 +624,20 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
                 display.Follow();
             }
             var refreshes = display != null && net == null ? display.RefreshesPerFrame(fps) : 0;
-            if (refreshes != _pacingRefreshes)
+            // When the display's rate doesn't fit (a 144 Hz monitor), a precise clock spaces the frames evenly
+            // instead of the sound card, whose queue drains in bursts (two frames at once, several times a second).
+            // A VRR display (G-Sync, FreeSync) then shows each frame as it comes.
+            var clockPaced = smooth && refreshes == 0 && net == null;
+            var mode = refreshes > 0 ? 1 : clockPaced ? 2 : 0;
+            if (mode != _pacingMode)
             {
-                _pacingRefreshes = refreshes;
-                Log.Write(refreshes > 0
-                    ? $"pacing: following the display ({display!.Device}, {1 / display.Period:0.00} Hz, a frame every {refreshes} refresh{(refreshes > 1 ? "es" : "")}; the game's own rate is {fps:0.##} fps)"
-                    : display != null ? $"pacing: the display ({1 / display.Period:0.00} Hz) doesn't fit {fps:0.##} fps; the sound card keeps time" : "pacing: the sound card keeps time");
+                _pacingMode = mode;
+                Log.Write(mode switch
+                {
+                    1 => $"pacing: following the display ({display!.Device}, {1 / display.Period:0.00} Hz, a frame every {refreshes} refresh{(refreshes > 1 ? "es" : "")}; the game's own rate is {fps:0.##} fps)",
+                    2 => $"pacing: even frame timing at {fps:0.##} fps" + (display != null ? $" (the display's {1 / display.Period:0.00} Hz doesn't fit it)" : ""),
+                    _ => "pacing: the sound card keeps time",
+                });
             }
             if (Core.PendingAudio > input.Length) input = new short[Core.PendingAudio];
             count = Core.TakeAudio(input);
@@ -637,30 +646,36 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
                 output.Clear();
                 var limit = (uint)(OutputRate * 4 * QueueSeconds);
                 var source = (double)rate;
-                if (refreshes > 0)
+                if (refreshes > 0 || clockPaced)
                 {
                     // The game runs at the display's rate, so its sound comes that much faster or slower; and up to
                     // half a percent more (dynamic rate control, as RetroArch) keeps the queue near its size without
                     // waiting on it. Too small to hear.
                     var queued = Sdl.SDL_GetQueuedAudioSize(_audioDevice) / (OutputRate * 4.0);
                     var drift = Math.Clamp((QueueSeconds - queued) / QueueSeconds, -1, 1);
-                    source = rate * (1 / (display!.Period * refreshes)) / fps / (1 + 0.005 * drift);
+                    var paced = refreshes > 0 ? 1 / (display!.Period * refreshes) : fps;
+                    source = rate * paced / fps / (1 + 0.005 * drift);
                 }
                 Resample(input.AsSpan(0, count), source, output);
                 QueueAudio(output);
                 // The sound card sets the pace: wait while more than QueueSeconds of sound is waiting (following the
                 // display, only if the queue ran far over).
-                if (refreshes > 0) limit *= 3;
+                if (refreshes > 0 || clockPaced) limit *= 3;
                 var waitedSince = _clock.Elapsed.TotalSeconds;
                 while (!_stopping && Sdl.SDL_GetQueuedAudioSize(_audioDevice) > limit && _clock.Elapsed.TotalSeconds - waitedSince < 0.25)
                     Thread.Sleep(1);
             }
-            else if (refreshes == 0)
+            if (refreshes == 0 && (clockPaced || _audioDevice == 0 || count == 0))
             {
-                // No sound card: keep time with the clock.
+                // Even frame timing, or no sound card: keep time with the clock.
                 frameStart += 1 / fps;
                 var now = _clock.Elapsed.TotalSeconds;
-                if (frameStart > now) Thread.Sleep(TimeSpan.FromSeconds(frameStart - now));
+                if (frameStart > now)
+                {
+                    // Sleep most of the way (1 ms timer resolution), then spin the last stretch for an even pace.
+                    while (!_stopping && frameStart - _clock.Elapsed.TotalSeconds > 0.002) Thread.Sleep(1);
+                    while (!_stopping && frameStart > _clock.Elapsed.TotalSeconds) Thread.SpinWait(64);
+                }
                 else if (now - frameStart > 0.25) frameStart = now;
             }
             if (refreshes > 0)
@@ -685,16 +700,12 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
         display?.Dispose();
     }
 
-    /// Settings › Playing › Follow the display (or KESTREL_PACING=display): the clock of the monitor, else null.
-    private static DisplayClock? OpenDisplayClock()
-    {
-        var wanted = Environment.GetEnvironmentVariable("KESTREL_PACING") is string pacing
-            ? pacing == "display"
-            : AppSettings.Shared?.FollowDisplay == true;
-        return wanted ? DisplayClock.Open() : null;
-    }
+    /// Settings › Playing › Smooth frame pacing (or KESTREL_PACING=display).
+    private static bool SmoothPacingWanted() => Environment.GetEnvironmentVariable("KESTREL_PACING") is string pacing
+        ? pacing == "display"
+        : AppSettings.Shared?.FollowDisplay == true;
 
-    private int _pacingRefreshes = -1;
+    private int _pacingMode = -1;
     private long _lastPace;
     private int _latePasses;
     private double _worstPace;
@@ -740,7 +751,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
             : "";
         _speedGpu = parts;
         Log.Write($"speed: {_speedFrames / seconds:0.0} fps (target {Core.AvInfo.Timing.Fps:0.##}), core {_speedRunTicks * ms:0.0} ms a frame (picture included), picture copy {copy * ms:0.0} ms{detail}; "
-            + $"paced by {(_pacingRefreshes > 0 ? "the display" : "sound")}, late {_latePasses}, longest gap {_worstPace * 1000:0.0} ms");
+            + $"paced by {(_pacingMode == 1 ? "the display" : _pacingMode == 2 ? "the clock" : "sound")}, late {_latePasses}, longest gap {_worstPace * 1000:0.0} ms");
         _latePasses = 0;
         _worstPace = 0;
         _speedFrames = _speedRunTicks = 0;
