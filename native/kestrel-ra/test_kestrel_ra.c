@@ -21,10 +21,19 @@ static void event(uint32_t kind, uint32_t id, const char *title, const char *det
     printf("event %u\n", kind);
 }
 
+typedef void (*init_fn)(http_fn, event_fn);
+typedef size_t (*clause_fn)(char *, size_t);
+typedef void (*set_fn)(int);
+typedef int (*get_fn)(void);
+typedef int (*user_fn)(char *, size_t, char *, size_t, char *, size_t, uint32_t *);
+typedef int (*game_fn)(uint32_t *, char *, size_t);
+typedef int (*list_fn)(void *, int);
+typedef void (*void_fn)(void);
+
 #define LOAD(type, name)                                                                                               \
     type name = (type)(void (*)(void))GetProcAddress(dll, #name);                                                      \
     if (!name) {                                                                                                       \
-        printf("missing export %s\n", #name);                                                                          \
+        printf("missing export %s\n", #name);                                                                         \
         return 1;                                                                                                      \
     }
 
@@ -35,14 +44,14 @@ int main(int argc, char **argv) {
         printf("can't load %s (error %lu)\n", argv[1], GetLastError());
         return 1;
     }
-    LOAD(void (*)(http_fn, event_fn), kra_init)
-    LOAD(size_t (*)(char *, size_t), kra_user_agent_clause)
-    LOAD(void (*)(int), kra_set_hardcore)
-    LOAD(int (*)(void), kra_hardcore)
-    LOAD(int (*)(char *, size_t, char *, size_t, char *, size_t, uint32_t *), kra_user)
-    LOAD(int (*)(uint32_t *, char *, size_t), kra_game)
-    LOAD(int (*)(void *, int), kra_achievements)
-    LOAD(void (*)(void), kra_idle)
+    LOAD(init_fn, kra_init)
+    LOAD(clause_fn, kra_user_agent_clause)
+    LOAD(set_fn, kra_set_hardcore)
+    LOAD(get_fn, kra_hardcore)
+    LOAD(user_fn, kra_user)
+    LOAD(game_fn, kra_game)
+    LOAD(list_fn, kra_achievements)
+    LOAD(void_fn, kra_idle)
 
     kra_init(http, event);
     char clause[64] = {0};
