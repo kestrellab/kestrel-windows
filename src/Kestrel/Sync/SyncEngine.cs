@@ -55,7 +55,14 @@ public sealed class SyncEngine
         _journal = SyncJournal.Load(_journalPath);
         _scratch = Path.Combine(folder, "Transfers-" + Upper(writer));
         _own = Empty(writer);
+        _onSystemDrive = string.Equals(Path.GetPathRoot(Path.GetFullPath(_root)), Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase);
     }
+
+    /// iCloud Drive (and OneDrive or Dropbox left in the user folder) live on C:. Their files are only names until read;
+    /// whatever sync reads or writes there is given back to the cloud afterwards (Explorer's "Free up space"), so the
+    /// games and saves end up on the data folder's drive only. Elsewhere this does nothing.
+    private readonly bool _onSystemDrive;
+    private void Release(string file) { if (_onSystemDrive) CloudFiles.Free(file); }
 
     private static string Upper(Guid id) => id.ToString().ToUpperInvariant();
     private static SyncCatalog Empty(Guid writer) => new(1, 0, writer, new(), new());
@@ -212,6 +219,7 @@ public sealed class SyncEngine
             var relative = Path.GetRelativePath(_root, file).Replace('\\', '/');
             if (id == _writer) _ownCatalogFiles.Add(relative);
             using var document = JsonDocument.Parse(File.ReadAllBytes(file));
+            Release(file);
             var catalog = SyncLibrary.ParseCatalog(document.RootElement);
             if (catalog.Format is < 1 or > SyncLibrary.CurrentFormat) throw new SyncException("This cloud library needs a newer Kestrel Lab.");
             if (catalog.Writer != id) throw new SyncException("The cloud catalog has the wrong device name.");
@@ -246,6 +254,7 @@ public sealed class SyncEngine
         var temp = Path.Combine(Path.GetDirectoryName(target)!, ".upload-" + Guid.NewGuid().ToString("N"));
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, target, overwrite: true);
+        Release(target);
         Register(relative);
     }
 
@@ -279,6 +288,8 @@ public sealed class SyncEngine
                         Copy(input, output, Math.Min(PartSize, blob.Size - i * PartSize));
                     }
                     File.Move(temp, target, overwrite: true);
+                    // Marked to be freed: the provider lets it go once it has uploaded it.
+                    Release(target);
                     Register(part);
                 }
             }
@@ -308,8 +319,9 @@ public sealed class SyncEngine
             for (var i = 0; i < PartCount(blob); i++)
             {
                 _cancel.ThrowIfCancellationRequested();
-                using var input = File.OpenRead(Full(PartName(basePath, blob, i)));
-                input.CopyTo(output, 1 << 20);
+                var part = Full(PartName(basePath, blob, i));
+                using (var input = File.OpenRead(part)) input.CopyTo(output, 1 << 20);
+                Release(part);
             }
         if (Hash(temp) != blob)
         {

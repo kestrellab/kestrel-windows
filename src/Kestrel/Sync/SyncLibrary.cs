@@ -171,6 +171,7 @@ public sealed class SyncLibrary
             try
             {
                 using var document = JsonDocument.Parse(File.ReadAllBytes(file));
+                if (CloudFiles.InICloudDrive(file)) CloudFiles.Free(file); // only names stay on C:
                 var catalog = ParseCatalog(document.RootElement);
                 if (catalog.Format is < 1 or > CurrentFormat) { library.Problems.Add($"{name} needs a newer Kestrel Lab."); continue; }
                 if (catalog.Writer != id) { library.Problems.Add($"{name} belongs to another device."); continue; }

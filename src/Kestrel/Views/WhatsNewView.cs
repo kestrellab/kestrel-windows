@@ -22,7 +22,7 @@ public sealed class WhatsNewView : IPage
         (Icons.Cloud, "Saves sync both ways",
             "Turn on Settings › Cloud Sync › Sync saves both ways and your battery saves and save states go between this PC and your iPhone, for games on both, matched by the game file. If both changed the same save, you choose which to keep. Games only on your iPhone can be downloaded from the same page."),
         (Icons.Cloud, "Cloud folders kept off C:",
-            "Settings › Cloud Sync lists OneDrive, Dropbox, Google Drive and iCloud Drive on this PC, which drive each is on, and how to move one off C:. A game added from iCloud Drive is copied into your data folder and its iCloud copy freed, so it doesn't fill C:."),
+            "Settings › Cloud Sync lists OneDrive, Dropbox, Google Drive and iCloud Drive on this PC, which drive each is on, and how to move one off C:. A game added from iCloud Drive is copied into your data folder and its iCloud copy freed, and every file sync reads or writes in a cloud folder on C: is freed again afterwards, so C: keeps only names."),
         (Icons.Cloud, "Readable sync folder",
             "The sync folder can now be laid out in folders you can read (Games, Saves, BIOS, Manuals, Devices), each file's name ending in its [fingerprint]. This version reads both layouts; the iPhone update that writes it is on its way."),
         (Icons.Cloud, "Wi-Fi sync with iPhone",
