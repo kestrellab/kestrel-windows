@@ -121,6 +121,9 @@ public sealed class ExternalEmulator
         {
             // Cemu keeps settings, the emulated storage (mlc01), shader caches and keys.txt in the data folder; player 1
             // is the first controller unless the player made a profile in Cemu (Kestrel Lab's patches).
+            // A settings file from the start: without one Cemu opens its "Getting started" window first.
+            var settings = Path.Combine(DataFolder, "settings.xml");
+            if (!File.Exists(settings)) File.WriteAllText(settings, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<content>\n</content>\n");
             info.Environment["KESTREL_CEMU_DATA"] = DataFolder;
             info.Environment["KESTREL_AUTOMAP"] = "1";
             info.ArgumentList.Add("-g");
