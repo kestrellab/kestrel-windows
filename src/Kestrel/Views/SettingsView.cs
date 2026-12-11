@@ -9,6 +9,7 @@ using Kestrel.Controller;
 using Kestrel.Design;
 using Kestrel.Models;
 using Kestrel.Sync;
+using Achievements = Kestrel.Emulation.Achievements;
 
 namespace Kestrel.Views;
 
@@ -127,6 +128,7 @@ public sealed class SettingsView : IPage
         else if (_detail == ControlsPage) BuildControls(form);
         else if (_detail == SystemFilesPage) BuildSystemFiles(form);
         else if (_detail == ManualsPage) BuildManuals(form);
+        else if (_detail == AchievementsPage) BuildAchievements(form);
         else if (DetailSystem is GameSystem system) BuildConsoleControls(form, system);
         else if (CoreSystem is GameSystem coreSystem) BuildCoreDefault(form, coreSystem);
         else BuildMain(form);
@@ -320,6 +322,10 @@ public sealed class SettingsView : IPage
         if (Shows("Data")) form.Children.Add(Section(null, null,
             Row("Cloud Sync", Chevron(settings.SyncFolder != null ? "Folder" : settings.EffectiveSyncFolder != null ? "iCloud Drive" : "Off"), () => { _detail = "Cloud Sync"; _focus = 0; Build(); }, Icons.Cloud)));
 
+        if (Shows("Playing") && Achievements.Available) form.Children.Add(Section(null, "Earn achievements in your games with your own RetroAchievements account.",
+            Row("RetroAchievements", Chevron(Achievements.CurrentAccount?.DisplayName ?? (Achievements.SigningIn ? "Signing in…" : "Not signed in")),
+                () => { _detail = AchievementsPage; _focus = 0; Build(); }, Icons.StarFill)));
+
         if (Shows("Library")) form.Children.Add(Section(null, "Find game manuals online, from ScreenScraper.",
             Row("Manuals", Chevron(ScreenScraper.IsReady ? "Ready" : "Not set up"), () => { _detail = ManualsPage; _focus = 0; Build(); }, Icons.Document)));
 
@@ -447,6 +453,61 @@ public sealed class SettingsView : IPage
 
     public const string SystemFilesPage = "System files";
     public const string ManualsPage = "Manuals";
+    public const string AchievementsPage = "RetroAchievements";
+
+    /// Settings › RetroAchievements (the iPhone's RetroAchievements settings): sign in with the player's own account
+    /// (the password goes to retroachievements.org once and is never kept; the token is, encrypted for this Windows user),
+    /// the account's points, sign out, and hardcore.
+    private void BuildAchievements(StackPanel form)
+    {
+        var account = Achievements.CurrentAccount;
+        if (account == null)
+        {
+            TextBox Field(string watermark, bool secret) => new TextBox { Watermark = watermark, MinWidth = 220, PasswordChar = secret ? '•' : '\0' };
+            var user = Field("Username", false);
+            var password = Field("Password", true);
+            async System.Threading.Tasks.Task SignIn()
+            {
+                var name = (user.Text ?? "").Trim();
+                if (name.Length == 0 || string.IsNullOrEmpty(password.Text)) { _app.Window.ShowToast("Type your RetroAchievements username and password"); return; }
+                _app.Window.ShowToast("Signing in…");
+                var problem = await Achievements.SignInAsync(name, password.Text ?? "");
+                password.Text = "";
+                _app.Window.ShowToast(problem ?? $"Signed in as {Achievements.CurrentAccount?.DisplayName ?? name}");
+                Build();
+            }
+            password.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = SignIn(); };
+            form.Children.Add(Section("Your account",
+                "Sign in with your own free account from retroachievements.org. Your password is sent to RetroAchievements once to sign in and isn't kept; the sign-in it gives back stays on this PC, encrypted for your Windows user. Achievements start from the next game you open.",
+                Row("Username", user, () => user.Focus()),
+                Row("Password", password, () => password.Focus()),
+                Row(Achievements.SigningIn ? "Signing in…" : "Sign in", null, () => _ = SignIn(), Icons.Key),
+                Row("Create an account", Chevron("retroachievements.org"), () => Open("https://retroachievements.org/createaccount.php"), Icons.Info)));
+        }
+        else
+        {
+            form.Children.Add(Section("Your account", null,
+                Labeled("Signed in as", account.DisplayName),
+                Labeled("Points", $"{account.SoftcorePoints:N0} softcore · {account.HardcorePoints:N0} hardcore"),
+                Row("Your profile", Chevron("retroachievements.org"), () => Open("https://retroachievements.org/user/" + Uri.EscapeDataString(account.User)), Icons.Info),
+                Row("Sign out", null, () => { Achievements.SignOut(); _app.Window.ShowToast("Signed out of RetroAchievements"); Build(); }, Icons.Close)));
+        }
+
+        var hardcore = new ToggleSwitch { IsChecked = Achievements.IsHardcore, OnContent = null, OffContent = null };
+        hardcore.IsCheckedChanged += (_, _) =>
+        {
+            var on = hardcore.IsChecked == true;
+            if (on == Achievements.IsHardcore) return;
+            Achievements.SetHardcore(on);
+            if (on && _app.Playing != null) _app.Window.ShowToast("Hardcore is on: the game you're playing starts again");
+        };
+        form.Children.Add(Section("Hardcore",
+            "Hardcore unlocks count double on your profile. While it's on, save states can be saved but not loaded, and rewind and cheats are off in games RetroAchievements knows. Turning it on during a game starts that game again.",
+            Row("Hardcore mode", hardcore, () => hardcore.IsChecked = !(hardcore.IsChecked == true), Icons.StarFill)));
+
+        form.Children.Add(Section("Consoles",
+            $"RetroAchievements has sets for games on {Achievements.SupportedSystems.Count} of the consoles here: " + string.Join(", ", Achievements.SupportedSystems.Select(s => s.Name())) + ". Arcade and the PC-hosted emulators (Switch, Xbox 360, PS3, Wii U, Vita) have none."));
+    }
 
     private TextBlock? _manualLine;
     private ProgressBar? _manualBar;

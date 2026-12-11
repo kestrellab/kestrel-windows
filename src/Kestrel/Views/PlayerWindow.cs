@@ -13,7 +13,7 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc, settings, cheats, playerOne }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc, settings, cheats, playerOne, achievements }
     /// The cheats panel (iOS GameCheatsView): three actions, then the game's cheats.
     private List<GameCheat>? _cheats;
     private int _cheatIndex;
@@ -134,6 +134,8 @@ public sealed class PlayerWindow : Window
         root.Children.Add(_loading = new GameLoadingView(session.Game, immediate: true));
         root.Children.Add(_badge);
         root.Children.Add(_fps);
+        WatchAchievements();
+        root.Children.Add(_tracker!);
         root.Children.Add(_pauseLayer);
         root.Children.Add(_toast);
         Content = root;
@@ -503,9 +505,84 @@ public sealed class PlayerWindow : Window
         Cursor = new Cursor(StandardCursorType.None);
     }
 
+    /// The pause card's Achievements list while it's open (it takes the card's place and the controller).
+    private AchievementsView? _achievementList;
+
+    // MARK: RetroAchievements (the iPhone's pop-ups, trackers and pause card list)
+
+    private readonly TextBlock _trackerText = KTheme.Mono("", 15, FontWeight.Bold);
+    private Border? _tracker;
+
+    private void WatchAchievements()
+    {
+        _tracker = new Border
+        {
+            Child = _trackerText, Padding = new Thickness(12, 6), CornerRadius = new CornerRadius(14),
+            Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.8)), HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 20, 20), IsVisible = false, IsHitTestVisible = false,
+        };
+        Achievements.Unlocked += OnUnlocked;
+        Achievements.GameReady += OnGameReady;
+        Achievements.EventRaised += OnAchievementEvent;
+        Achievements.IndicatorsChanged += OnIndicators;
+    }
+
+    private void StopWatchingAchievements()
+    {
+        Achievements.Unlocked -= OnUnlocked;
+        Achievements.GameReady -= OnGameReady;
+        Achievements.EventRaised -= OnAchievementEvent;
+        Achievements.IndicatorsChanged -= OnIndicators;
+    }
+
+    private void OnUnlocked(Achievements.Unlock unlock) =>
+        ShowToast($"\u2605 Achievement unlocked: {unlock.Title} · {unlock.Points} points{(unlock.Hardcore ? " (hardcore)" : "")}", 4);
+
+    private void OnGameReady(Guid game, Achievements.GameRecord record)
+    {
+        if (game != _session.Game.Id || record.Achievements.Count == 0) return;
+        ShowToast($"{record.Achievements.Count(a => a.Unlocked)} of {record.Achievements.Count} achievements unlocked"
+            + (Achievements.IsHardcore ? " · hardcore" : ""), 3);
+    }
+
+    private void OnAchievementEvent(Achievements.AchievementEvent e)
+    {
+        var message = e.Kind switch
+        {
+            Achievements.EventKind.GameCompleted => $"\u2605 Every achievement in {e.Title} unlocked!",
+            Achievements.EventKind.SubsetCompleted => $"\u2605 {e.Title} complete",
+            Achievements.EventKind.LeaderboardStarted => $"Leaderboard attempt: {e.Title}",
+            Achievements.EventKind.LeaderboardFailed => $"Leaderboard attempt over: {e.Title}",
+            Achievements.EventKind.LeaderboardSubmitted => $"Submitted {e.Detail} to {e.Title}",
+            Achievements.EventKind.Scoreboard => e.Points > 0 ? $"Leaderboard rank #{e.Points} (best {e.Detail})" : null,
+            Achievements.EventKind.ProgressShown or Achievements.EventKind.ProgressUpdated when e.Detail.Length > 0 => $"{e.Title}: {e.Detail}",
+            Achievements.EventKind.Disconnected => "RetroAchievements is offline: unlocks are sent when it's back",
+            Achievements.EventKind.Reconnected => "RetroAchievements is back online",
+            Achievements.EventKind.ServerError => "RetroAchievements: " + e.Detail,
+            Achievements.EventKind.Reset => "Hardcore is on: the game started again",
+            _ => null,
+        };
+        if (message != null) ShowToast(message, 3);
+    }
+
+    private void OnIndicators()
+    {
+        if (_tracker == null) return;
+        var trackers = Achievements.Trackers;
+        _trackerText.Text = string.Join("   ", trackers.Select(t => t.Value));
+        _tracker.IsVisible = trackers.Count > 0;
+    }
+
     private void BuildPauseCard()
     {
         _actionViews.Clear();
+        if (_achievementList != null)
+        {
+            _pauseLayer.Children.Clear();
+            _pauseLayer.Children.Add(new Border { Background = KTheme.Black(0.55) });
+            _pauseLayer.Children.Add(_achievementList.View);
+            return;
+        }
         var game = _session.Game;
         var header = new DockPanel();
         var status = UI.HStack(10, new ControllerSeatsBadge(_app.Pad, capsules: false) { Narrow = true }, new StatusCluster());
@@ -608,8 +685,8 @@ public sealed class PlayerWindow : Window
             top.Children.Add(ActionTile(PauseItem.exit, "Exit game", Icons.Close, destructive: true).Pad(3, 0, 0, 0));
             var saves = new UniformGrid { Columns = 2 };
             saves.Children.Add(ActionTile(PauseItem.save, "Save state", Icons.SaveState).Pad(0, 0, 3, 0));
-            var load = ActionTile(PauseItem.load, "Load state", Icons.LoadState);
-            if (_latestSlot == null) load.Opacity = 0.45;
+            var load = ActionTile(PauseItem.load, Achievements.BlocksAssists ? "Load state · not in hardcore" : "Load state", Icons.LoadState);
+            if (_latestSlot == null || Achievements.BlocksAssists) load.Opacity = 0.45;
             saves.Children.Add(load.Pad(3, 0, 0, 0));
             var time = new UniformGrid { Columns = 2 };
             var speed = _session.Speed;
@@ -628,7 +705,9 @@ public sealed class PlayerWindow : Window
             if (GameCheats.Supports(game.System))
             {
                 var on = GameCheats.For(game.Id).Count(cheat => cheat.Enabled);
-                settingsRow.Children.Add(ActionTile(PauseItem.cheats, on > 0 ? $"Cheats · {on} on" : "Cheats", Icons.Code).Pad(3, 0, 0, 0));
+                var cheats = ActionTile(PauseItem.cheats, Achievements.BlocksAssists ? "Cheats · off in hardcore" : on > 0 ? $"Cheats · {on} on" : "Cheats", Icons.Code);
+                if (Achievements.BlocksAssists) cheats.Opacity = 0.45;
+                settingsRow.Children.Add(cheats.Pad(3, 0, 0, 0));
             }
             var hint = KTheme.Body(_session.CanRewind
                 ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind. F12 saves a screenshot."
@@ -641,7 +720,14 @@ public sealed class PlayerWindow : Window
                 b.Background = KTheme.Tint(0.045);
                 b.Tag = "plain";
             }) : null;
-            actions = UI.VStack(6, resume, heading, top, saves, time, discRow, settingsRow, playerRow, hint);
+            var record = Achievements.CurrentGame;
+            Control? achievementsRow = record is { Achievements.Count: > 0 } ? ActionRow(PauseItem.achievements,
+                $"Achievements · {record.Achievements.Count(a => a.Unlocked)} of {record.Achievements.Count}" + (Achievements.IsHardcore ? " · hardcore" : ""), Icons.StarFill).With(b =>
+            {
+                b.Background = KTheme.Tint(0.045);
+                b.Tag = "plain";
+            }) : null;
+            actions = UI.VStack(6, resume, heading, top, saves, time, discRow, settingsRow, achievementsRow, playerRow, hint);
         }
 
         var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
@@ -1234,6 +1320,7 @@ public sealed class PlayerWindow : Window
     private void HandlePaused(PadCommand command)
     {
         if (!_paused) return;
+        if (_achievementList != null) { _achievementList.Handle(command); return; }
         if (_coreOptions != null)
         {
             var count = 1 + ShownCoreOptions().Count;
@@ -1306,7 +1393,8 @@ public sealed class PlayerWindow : Window
             PauseItem.rewind => (3, 1),
             PauseItem.disc => (4, 0),
             PauseItem.settings => (5, 0),
-            PauseItem.playerOne => (6, 0),
+            PauseItem.achievements => (6, 0),
+            PauseItem.playerOne => (7, 0),
             _ => (5, 1),
         };
         var places = _actionViews.Keys.ToList();
@@ -1320,7 +1408,7 @@ public sealed class PlayerWindow : Window
                 for (var row = r - 1; row >= 0; row--) if (Find(row, c) is PauseItem up) { _selected = up; break; }
                 break;
             case PadCommand.down:
-                for (var row = r + 1; row <= 6; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
+                for (var row = r + 1; row <= 7; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
                 break;
             case PadCommand.left: if (Find(r, c - 1) is PauseItem left && Place(left).column < c) _selected = left; break;
             case PadCommand.right: if (Find(r, c + 1) is PauseItem right && Place(right).column > c) _selected = right; break;
@@ -1358,7 +1446,12 @@ public sealed class PlayerWindow : Window
                 ShowToast(slot != null ? "Saved" : "Couldn't save");
                 Resume();
                 break;
+            case PauseItem.achievements:
+                _achievementList = new AchievementsView(_session.Game, () => { _achievementList = null; _selected = PauseItem.achievements; BuildPauseCard(); }, live: true);
+                BuildPauseCard();
+                break;
             case PauseItem.cheats:
+                if (Achievements.BlocksAssists) { ShowToast("Cheats are off in RetroAchievements hardcore"); return; }
                 _cheats = GameCheats.For(_session.Game.Id);
                 _cheatScroll = default;
                 _cheatIndex = 0;
@@ -1390,19 +1483,20 @@ public sealed class PlayerWindow : Window
                 if (back) Resume();
                 break;
             case PauseItem.load:
+                if (Achievements.BlocksAssists) { ShowToast("Save states can't be loaded in RetroAchievements hardcore"); return; }
                 if (_latestSlot == null) return;
                 OpenPicker();
                 break;
         }
     }
 
-    private void ShowToast(string message)
+    private void ShowToast(string message, double seconds = 1.6)
     {
         if (TestScript != null) Log.Write("toast: " + message);
         _toastText.Text = message;
         _toast.Opacity = 1;
         _toastTimer?.Stop();
-        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) };
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
         _toastTimer.Tick += (_, _) => { _toast.Opacity = 0; _toastTimer?.Stop(); };
         _toastTimer.Start();
     }
@@ -1418,6 +1512,7 @@ public sealed class PlayerWindow : Window
         if (SaveImport.IsState(path))
         {
             if (!game.System.SupportsSaveStates()) { ShowToast("This console's games don't have save states"); return; }
+            if (Achievements.BlocksAssists) { ShowToast("Save states can't be loaded in RetroAchievements hardcore"); return; }
             var state = await Task.Run(() => SaveImport.ReadState(path));
             if (state == null || !await _session.LoadStateAsync(state)) { ShowToast("Couldn't load that save state"); return; }
             var slot = await Task.Run(() => SaveStateStore.Write(state, null, game.Id));
@@ -1435,6 +1530,7 @@ public sealed class PlayerWindow : Window
     {
         if (_closing) return;
         _closing = true;
+        StopWatchingAchievements();
         _app.Pad.GameHasInput = false;
         _app.Pad.ActiveSystem = null;
         _app.Pad.OnGuide = null;
