@@ -788,8 +788,8 @@ jobs:
   # workflow by hand with "release" ticked to make one sooner.
   release:
     name: release
-    needs: [package, cores, cores-more, core-mame, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' && needs.core-mame.result == 'success' && needs.cores-more.result == 'success' && needs.cores-msvc.result == 'success' && needs.emu-xenia.result == 'success' && needs.emu-rpcs3.result == 'success' && needs.emu-ryujinx.result == 'success' && needs.emu-lichii.result == 'success' && needs.emu-cemu.result == 'success' && needs.emu-vita3k.result == 'success' }}
+    needs: [package, cores, cores-more, cores-computers, core-mame, cores-msvc, n3ds-crypto, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' && needs.core-mame.result == 'success' && needs.cores-more.result == 'success' && needs.cores-computers.result == 'success' && needs.cores-msvc.result == 'success' && needs.emu-xenia.result == 'success' && needs.emu-rpcs3.result == 'success' && needs.emu-ryujinx.result == 'success' && needs.emu-lichii.result == 'success' && needs.emu-cemu.result == 'success' && needs.emu-vita3k.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
