@@ -1,0 +1,22 @@
+diff --git a/src/gui/wxgui/CemuApp.cpp b/src/gui/wxgui/CemuApp.cpp
+index 4327a4d..2a7a809 100644
+--- a/src/gui/wxgui/CemuApp.cpp
++++ b/src/gui/wxgui/CemuApp.cpp
+@@ -97,7 +97,16 @@ void CemuApp::DeterminePaths(std::set<fs::path>& failedWriteAccess) // for Windo
+ 	fs::path portablePath = exePath.parent_path() / "portable";
+ 	data_path = exePath.parent_path(); // the data path is always the same as the exe path
+ #ifdef CEMU_ALLOW_PORTABLE
+-	if (fs::is_directory(portablePath, ec))
++	// Kestrel Lab: KESTREL_CEMU_DATA (a full path), when set, is the portable folder for settings, mlc01 and caches;
++	// resources/ and gameProfiles/ are still read from beside the exe (data_path)
++	const wchar_t* kestrelDataPath = _wgetenv(L"KESTREL_CEMU_DATA");
++	if (kestrelDataPath && *kestrelDataPath)
++	{
++		isPortable = true;
++		user_data_path = config_path = cache_path = fs::path(kestrelDataPath);
++		fs::create_directories(user_data_path, ec);
++	}
++	else if (fs::is_directory(portablePath, ec))
+ 	{
+ 		isPortable = true;
+ 		user_data_path = config_path = cache_path = portablePath;

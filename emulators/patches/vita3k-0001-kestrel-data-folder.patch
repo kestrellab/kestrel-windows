@@ -1,0 +1,18 @@
+diff --git a/vita3k/app/src/app_init.cpp b/vita3k/app/src/app_init.cpp
+index 6fa52fd..5b75580 100644
+--- a/vita3k/app/src/app_init.cpp
++++ b/vita3k/app/src/app_init.cpp
+@@ -270,6 +270,13 @@ bool init_paths(Root &root_paths) {
+ 
+ #ifdef _WIN32
+     auto portable_path = exe_path / "portable";
++    // Kestrel Lab: KESTREL_VITA3K_DATA (a full path), when set, is the portable folder: config.yml, the log, the
++    // emulated file system (fs/), cache/, patch/ and cheats/ go there; data/ is still read from beside the exe
++    if (const wchar_t *kestrel_data_path = _wgetenv(L"KESTREL_VITA3K_DATA"); kestrel_data_path && *kestrel_data_path) {
++        portable_path = fs::path(kestrel_data_path);
++        std::error_code kestrel_ec;
++        fs::create_directories(portable_path, kestrel_ec);
++    }
+ #elif defined(__APPLE__)
+     // On Apple platforms, exe_path is "Contents/Resources/" inside the app bundle.
+     // An extra parent_path is apparently needed because of the trailing slash.

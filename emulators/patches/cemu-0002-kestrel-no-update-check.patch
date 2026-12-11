@@ -1,0 +1,13 @@
+diff --git a/src/gui/wxgui/CemuUpdateWindow.cpp b/src/gui/wxgui/CemuUpdateWindow.cpp
+index 2b1183c..32ba9c2 100644
+--- a/src/gui/wxgui/CemuUpdateWindow.cpp
++++ b/src/gui/wxgui/CemuUpdateWindow.cpp
+@@ -191,6 +191,8 @@ static std::string GetPlatformUpdateIdentifier()
+ // returns true if update is available and sets output parameters
+ bool CemuUpdateWindow::QueryUpdateInfo(std::string& downloadUrlOut, std::string& changelogUrlOut, std::array<uint8, 32>& fileSha256Out)
+ {
++	// Kestrel Lab: this build never asks cemu.info for updates (Kestrel Lab ships its own Cemu builds)
++	return false;
+ 	std::string rdString = GenerateSecureRandomString();
+ 	if (rdString.empty())
+ 		return false;

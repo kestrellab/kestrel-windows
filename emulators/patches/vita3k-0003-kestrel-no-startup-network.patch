@@ -1,0 +1,40 @@
+diff --git a/vita3k/config/include/config/config.h b/vita3k/config/include/config/config.h
+index 8b994c2..82d7688 100644
+--- a/vita3k/config/include/config/config.h
++++ b/vita3k/config/include/config/config.h
+@@ -204,7 +204,7 @@ using PhysicalKeyCode = input::PhysicalKeyCode;
+     code(int, "vblank-rate", 60, vblank_rate)                                                           \
+     code(uint64_t, "current-ime-lang", 4, current_ime_lang)                                             \
+     code(int, "psn-signed-in", false, psn_signed_in)                                                    \
+-    code(bool, "http-enable", true, http_enable)                                                        \
++    code(bool, "http-enable", false, http_enable)                                                        \
+     code(int, "http-timeout-attempts", 50, http_timeout_attempts)                                       \
+     code(int, "http-timeout-sleep-ms", 100, http_timeout_sleep_ms)                                      \
+     code(int, "http-read-end-attempts", 10, http_read_end_attempts)                                     \
+diff --git a/vita3k/gui-qt/src/game_compatibility.cpp b/vita3k/gui-qt/src/game_compatibility.cpp
+index f94341d..3ef44dd 100644
+--- a/vita3k/gui-qt/src/game_compatibility.cpp
++++ b/vita3k/gui-qt/src/game_compatibility.cpp
+@@ -39,7 +39,7 @@ GameCompatibility::GameCompatibility(CompatState &state, std::filesystem::path c
+     if (compat::load_from_disk(m_state, m_cache_path))
+         Q_EMIT db_loaded(static_cast<int>(m_state.app_compat_db.size()));
+ 
+-    request_update();
++    // Kestrel Lab: the compatibility list is not downloaded at start-up
+ }
+ 
+ void GameCompatibility::request_update() {
+diff --git a/vita3k/gui-qt/src/main_window.cpp b/vita3k/gui-qt/src/main_window.cpp
+index a01516b..da5eba0 100644
+--- a/vita3k/gui-qt/src/main_window.cpp
++++ b/vita3k/gui-qt/src/main_window.cpp
+@@ -594,7 +594,8 @@ void MainWindow::initialize() {
+         welcome.exec();
+     }
+ 
+-    if (m_update_manager) {
++    // Kestrel Lab: no update check at start-up (Kestrel Lab ships its own Vita3K builds)
++    if (m_update_manager && false) {
+         const auto startup_mode = static_cast<UpdateStartupMode>(emuenv.cfg.check_for_updates_mode);
+         if (startup_mode != UPDATE_STARTUP_OFF) {
+             QTimer::singleShot(0, this, [this, startup_mode]() {

@@ -1,0 +1,96 @@
+name: emulators-dev
+
+# Iterates on new emulator builds on emu-dev/** branches; the jobs are copied into build.yml once they are green.
+on:
+  push:
+    branches: ['emu-dev/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  emu-cemu:
+    name: emulator cemu (Wii U)
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 240
+    env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/build/vcpkg-cache-cemu
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built emulator
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/emulators/cemu
+          key: emu-cemu-${{ hashFiles('emulators/build-cemu.ps1', 'emulators/patches/cemu-*.patch') }}
+      # The libraries vcpkg built from source for the pinned Cemu (its vcpkg.json and baseline go with the pin in
+      # build-cemu.ps1); saved even when the Cemu build itself fails.
+      - name: Restore the vcpkg binary cache
+        id: vcpkg-cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: build/vcpkg-cache-cemu
+          key: emu-cemu-vcpkg-${{ hashFiles('emulators/build-cemu.ps1') }}
+          restore-keys: emu-cemu-vcpkg-
+      - name: Build Cemu from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          ./emulators/build-cemu.ps1
+      - name: Save the vcpkg binary cache
+        if: always() && steps.cache.outputs.cache-hit != 'true' && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/vcpkg-cache-cemu
+          key: emu-cemu-vcpkg-${{ hashFiles('emulators/build-cemu.ps1') }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu-cemu
+          path: build/emulators/cemu/
+          if-no-files-found: error
+
+  emu-vita3k:
+    name: emulator vita3k (PS Vita)
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built emulator
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/emulators/vita3k
+          key: emu-vita3k-${{ hashFiles('emulators/build-vita3k.sh', 'emulators/patches/vita3k-*.patch') }}
+      - uses: msys2/setup-msys2@v2
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            git
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-lld
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-boost
+            mingw-w64-clang-x86_64-openssl
+            mingw-w64-clang-x86_64-curl
+            mingw-w64-clang-x86_64-zlib
+            mingw-w64-clang-x86_64-ffmpeg
+            mingw-w64-clang-x86_64-qt6-base
+            mingw-w64-clang-x86_64-qt6-multimedia
+            mingw-w64-clang-x86_64-qt6-svg
+            mingw-w64-clang-x86_64-qt6-tools
+      - name: Build Vita3K from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash emulators/build-vita3k.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu-vita3k
+          path: build/emulators/vita3k/
+          if-no-files-found: error
