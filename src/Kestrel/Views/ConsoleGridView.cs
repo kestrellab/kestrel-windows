@@ -331,7 +331,15 @@ public sealed class ConsoleGridView : IPage
         open.Click += (_, _) => _app.OpenGame(game);
         var remove = new MenuItem { Header = "Remove from library" };
         remove.Click += (_, _) => _app.Library.Remove(game);
-        return new ContextMenu { Items = { open, favorite, remove } };
+        var menu = new ContextMenu { Items = { open, favorite } };
+        if (Sync.SyncEngine.CanSend(game))
+        {
+            var send = new MenuItem { Header = _app.Settings.SyncSendGames.Contains(game.Id) ? "Stop sending to your phone" : "Send to your phone" };
+            send.Click += (_, _) => _app.ToggleSend(game);
+            menu.Items.Add(send);
+        }
+        menu.Items.Add(remove);
+        return menu;
     }
 
     private void SetFocus(int index, bool scroll = true)

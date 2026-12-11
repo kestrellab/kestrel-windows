@@ -15,10 +15,14 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Drive, "Free up space on C:",
-            "If your sync folder is in iCloud Drive (or another cloud folder on C:), Settings › Cloud Sync › Free up space on C: gives back everything the cloud app downloaded there; the files stay in the cloud. Two-way sync does it after every sync."),
-        (Icons.Cloud, "Upload progress for cloud games",
-            "A game your iPhone is still uploading shows how many of its pieces are in the cloud so far, instead of failing when you try to download it."),
+        (Icons.Cloud, "Send PC games to your phone",
+            "Right-click a game and choose Send to your phone: it goes into the Kestrel Lab Sync folder with your iPhone's games, and your phone downloads it with its saves. Settings › Cloud Sync lists what you're sending."),
+        (Icons.Cloud, "Sync progress with time left",
+            "Sending and downloading games shows a bar, which game of how many, how much has moved and roughly how long is left. With Wi-Fi sync you also see what your iPhone is sending."),
+        (Icons.Cloud, "Long Wi-Fi transfers keep going",
+            "The PC doesn't go to sleep while your iPhone is sending, and an interrupted transfer carries on where it stopped. The pairing code is only needed once."),
+        (Icons.Drive, "Free up space only where it works",
+            "Settings › Cloud Sync only offers Free up space on C: when your cloud app keeps files online-only; some iCloud for Windows setups keep full copies, which can't be freed."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

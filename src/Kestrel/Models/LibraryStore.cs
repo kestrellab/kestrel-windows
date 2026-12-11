@@ -161,6 +161,8 @@ public sealed class AppSettings
     public bool SyncBothWays { get; set; }
     /// This PC's ID in the cloud library (a device's catalog and its save revisions carry it).
     public Guid? SyncDeviceId { get; set; }
+    /// This PC's games the player chose to send to their other devices through Cloud Sync.
+    public List<Guid> SyncSendGames { get; set; } = new();
 
     /// With Wi-Fi sync on, the PC syncs with the folder it serves the iPhone; otherwise the chosen folder, or iCloud Drive's.
     [System.Text.Json.Serialization.JsonIgnore]

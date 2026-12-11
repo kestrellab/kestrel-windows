@@ -258,7 +258,9 @@ public sealed class SyncEngine
         Register(relative);
     }
 
-    private void Upload(Dictionary<string, SyncBlob> files, Dictionary<string, string> paths, Func<string, SyncBlob, string> naming)
+    /// `snapshot`: copy the file first and check it against its hash (saves, which a game may write meanwhile). Games
+    /// are read in place, so a big one isn't copied whole into the sync folder's scratch space.
+    private void Upload(Dictionary<string, SyncBlob> files, Dictionary<string, string> paths, Func<string, SyncBlob, string> naming, bool snapshot = true)
     {
         foreach (var (key, blob) in files)
         {
@@ -269,17 +271,21 @@ public sealed class SyncEngine
             Directory.CreateDirectory(Path.GetDirectoryName(Full(name))!);
             // A snapshot first: the file is checked against its hash, so a save written meanwhile waits for next time.
             Directory.CreateDirectory(_scratch);
-            var snapshot = Path.Combine(_scratch, Guid.NewGuid().ToString("N"));
+            var copy = Path.Combine(_scratch, Guid.NewGuid().ToString("N"));
             try
             {
-                File.Copy(source, snapshot);
-                if (Hash(snapshot) != blob) throw new SyncException("A file changed during sync. Try again.");
+                if (snapshot)
+                {
+                    File.Copy(source, copy);
+                    if (Hash(copy) != blob) throw new SyncException("A file changed during sync. Try again.");
+                }
+                else if (new FileInfo(source).Length != blob.Size) throw new SyncException("A file changed during sync. Try again.");
                 var count = PartCount(blob);
-                using var input = File.OpenRead(snapshot);
+                using var input = new FileStream(snapshot ? copy : source, FileMode.Open, FileAccess.Read, FileShare.Read);
                 for (var i = 0; i < count; i++)
                 {
                     var part = PartName(name, blob, i);
-                    if (_objects.Contains(part)) continue;
+                    if (_objects.Contains(part)) { Progress.Add(Math.Min(PartSize, blob.Size - i * PartSize), skipped: true); continue; }
                     var target = Full(part);
                     var temp = Path.Combine(Path.GetDirectoryName(target)!, ".upload-" + Guid.NewGuid().ToString("N"));
                     using (var output = File.Create(temp))
@@ -291,9 +297,10 @@ public sealed class SyncEngine
                     // Marked to be freed: the provider lets it go once it has uploaded it.
                     Release(target);
                     Register(part);
+                    Progress.Add(Math.Min(PartSize, blob.Size - i * PartSize));
                 }
             }
-            finally { try { File.Delete(snapshot); } catch (IOException) { } }
+            finally { try { File.Delete(copy); } catch (IOException) { } }
         }
     }
 
@@ -322,6 +329,7 @@ public sealed class SyncEngine
                 var part = Full(PartName(basePath, blob, i));
                 using (var input = File.OpenRead(part)) input.CopyTo(output, 1 << 20);
                 Release(part);
+                Progress.Add(Math.Min(PartSize, blob.Size - i * PartSize));
             }
         if (Hash(temp) != blob)
         {
@@ -402,10 +410,14 @@ public sealed class SyncEngine
     public sealed record Result(List<SyncConflict> Conflicts, int Uploaded, int Restored);
 
     /// `busy`: games being played, whose saves are left alone this time.
-    public Result Run(IReadOnlyList<Game> games, ISet<Guid> busy, SyncChoice? choice, Action<string> status)
+    /// Games and bytes sent or fetched, for the bar and the line shown while syncing.
+    public readonly SyncProgress Progress = new();
+
+    /// `send`: this PC's games the player chose to put in the cloud library for their other devices.
+    public Result Run(IReadOnlyList<Game> games, ISet<Guid> busy, SyncChoice? choice, Action<string> status, ISet<Guid>? send = null)
     {
         Directory.CreateDirectory(_scratch);
-        try { return Pass(games, busy, choice, status); }
+        try { return Pass(games, busy, choice, status, send ?? new HashSet<Guid>()); }
         finally
         {
             try { Directory.Delete(_scratch, recursive: true); } catch (IOException) { }
@@ -414,7 +426,14 @@ public sealed class SyncEngine
         }
     }
 
-    private Result Pass(IReadOnlyList<Game> games, ISet<Guid> busy, SyncChoice? choice, Action<string> status)
+    /// Whether a game can go to an iPhone or iPad: one file (a .cue's tracks or a game folder would arrive incomplete)
+    /// of a console the phone plays.
+    public static bool CanSend(Game game) =>
+        game.System is not (GameSystem.ps3 or GameSystem.xbox360 or GameSystem.nintendoSwitch2)
+        && File.Exists(game.Path)
+        && Path.GetExtension(game.Path).ToLowerInvariant() is not (".cue" or ".gdi" or ".m3u" or ".ccd" or ".toc" or ".mds");
+
+    private Result Pass(IReadOnlyList<Game> games, ISet<Guid> busy, SyncChoice? choice, Action<string> status, ISet<Guid> send)
     {
         status("Checking cloud library");
         ReadCatalogs();
@@ -423,6 +442,36 @@ public sealed class SyncEngine
         var library = new Dictionary<string, SyncedGame>();
         foreach (var catalog in _catalogs.Values.OrderBy(c => Upper(c.Writer), StringComparer.Ordinal))
             foreach (var (key, game) in catalog.Games) library.TryAdd(key, game);
+
+        // Games the player chose to send: into Games/ in pieces, and into this PC's catalog, so other devices list them.
+        // Pieces already there are skipped, so a big game that was interrupted carries on next time.
+        var toSend = new List<(Game Game, SyncedGame Entry, SyncBlob Blob, string Key)>();
+        foreach (var game in games)
+        {
+            if (!send.Contains(game.Id) || !CanSend(game)) continue;
+            _cancel.ThrowIfCancellationRequested();
+            status("Checking " + game.DisplayTitle);
+            var blob = Fingerprint(new FileInfo(game.Path));
+            var key = SyncLibrary.SingleFileKey(game.System.RawValue(), blob.Hash);
+            var name = Path.GetFileName(game.Path).TrimStart('.');
+            if (name.Length == 0 || System.Text.Encoding.UTF8.GetByteCount(name) > 255) name = "game" + Path.GetExtension(game.Path);
+            var entry = library.TryGetValue(key, out var known) ? known
+                : new SyncedGame(game.DisplayTitle, game.System.RawValue(), name, new Dictionary<string, SyncBlob> { [name] = blob }, null);
+            if (entry.Files.Count == 1) toSend.Add((game, entry, blob, key));
+        }
+        var pending = toSend.Where(t => Missing(t.Blob)).ToList();
+        Progress.Begin("Sending", pending.Count, pending.Sum(t => t.Blob.Size));
+        foreach (var (game, entry, blob, key) in toSend)
+        {
+            if (Missing(blob))
+            {
+                Progress.Next(entry.Title);
+                Upload(entry.Files, new Dictionary<string, string> { [entry.Files.Keys.First()] = game.Path },
+                    (file, b) => SyncLayout.Game(entry.System, entry.Title, file, b.Hash), snapshot: false);
+            }
+            if (!library.ContainsKey(key)) { _own.Games[key] = entry; library[key] = entry; }
+        }
+        Progress.End();
 
         // This PC's games that the cloud library has, matched by contents. Only files of a size some cloud game has
         // are hashed, so a large library costs nothing here.
@@ -552,7 +601,7 @@ public sealed class SyncEngine
             try { File.Delete(Full(relative)); _objects.Remove(relative); } catch (IOException) { }
         }
         // Whatever the cloud app itself downloaded to C: goes back too: the sync folder there keeps only names.
-        if (_onSystemDrive) CloudFiles.FreeFolder(_root);
+        if (_onSystemDrive && CloudFiles.HasPlaceholders(_root)) CloudFiles.FreeFolder(_root);
         if (!_objects.Contains(SyncLayout.ReadMe))
             try { File.WriteAllText(Full(SyncLayout.ReadMe), SyncLayout.ReadMeText); } catch (IOException) { }
         return new Result(conflicts.OrderBy(c => c.Title).ThenBy(c => c.Slot, StringComparer.Ordinal).ToList(), uploaded, restored);
@@ -616,14 +665,16 @@ public sealed class SyncEngine
             var system = Enum.TryParse<GameSystem>(game.System, out var s) ? s.Name() : game.System;
             var folder = Path.Combine(AppPaths.Root, "Games", SyncLayout.Clean(system, "Other"));
             if (game.Files.Count > 1) folder = Path.Combine(folder, SyncLayout.Clean(game.Title, "Game"));
+            Progress.Begin("Downloading", 1, game.Files.Values.Sum(b => b.Size));
+            Progress.Next(game.Title);
             foreach (var (path, blob) in game.Files)
             {
                 if (!SafePath(path)) throw new SyncException("Invalid file path in the cloud library.");
                 var target = Path.Combine(folder, path.Replace('/', Path.DirectorySeparatorChar));
-                if (File.Exists(target) && new FileInfo(target).Length == blob.Size && Hash(target) == blob) continue;
-                status("Downloading " + game.Title);
+                if (File.Exists(target) && new FileInfo(target).Length == blob.Size && Hash(target) == blob) { Progress.Add(blob.Size, skipped: true); continue; }
                 Fetch(blob, target);
             }
+            Progress.End();
             return Path.Combine(folder, game.Launch.Replace('/', Path.DirectorySeparatorChar));
         }
         finally
@@ -638,6 +689,66 @@ public sealed class SyncEngine
         var parts = path.Split('/');
         return parts.Length > 0 && !path.Contains('\\') && !path.Contains('\0') && !path.Contains(':')
             && parts.All(p => p.Length > 0 && !p.StartsWith('.') && Encoding.UTF8.GetByteCount(p) <= 255);
+    }
+}
+
+/// How far a sync's game transfers are: which game of how many, how many bytes, and a rough time left from the speed
+/// so far. Only games count; saves are small and quick.
+public sealed class SyncProgress
+{
+    /// The line to show (null: keep the current one) and how far along, 0...1 (null: no bar).
+    public Action<string?, double?>? Report;
+    private string _verb = "", _title = "";
+    private int _games, _game;
+    private long _total, _done, _moved;
+    private DateTime _start;
+    private bool _active;
+
+    public void Begin(string verb, int games, long bytes)
+    {
+        (_verb, _games, _game, _total, _done, _moved, _start, _active) = (verb, games, 0, bytes, 0, 0, DateTime.UtcNow, games > 0);
+    }
+
+    public void Next(string title)
+    {
+        if (!_active) return;
+        _game = Math.Min(_game + 1, _games);
+        _title = title;
+        Send();
+    }
+
+    /// `skipped`: bytes already in place (an earlier sync sent them), which count as done but not toward the speed.
+    public void Add(long bytes, bool skipped = false)
+    {
+        if (!_active) return;
+        _done += bytes;
+        if (!skipped) _moved += bytes;
+        Send();
+    }
+
+    public void End()
+    {
+        if (!_active) return;
+        _active = false;
+        Report?.Invoke(null, null);
+    }
+
+    private void Send()
+    {
+        var parts = new List<string> { $"{_verb} {_title}", $"game {_game} of {_games}" };
+        if (_total > 0) parts.Add($"{Models.Game.FormatBytes(_done)} of {Models.Game.FormatBytes(_total)}");
+        parts.AddRange(Left(_total, _done, _moved, DateTime.UtcNow - _start) is string left ? new[] { left } : Array.Empty<string>());
+        Report?.Invoke(string.Join(" · ", parts), _total > 0 ? Math.Min(1, (double)_done / _total) : null);
+    }
+
+    /// "about 4 min left", once there's enough to judge the speed by.
+    public static string? Left(long total, long done, long moved, TimeSpan elapsed)
+    {
+        if (moved < 4 << 20 || elapsed.TotalSeconds < 5 || total <= done) return null;
+        var left = (total - done) / (moved / elapsed.TotalSeconds);
+        if (left < 60) return "less than a minute left";
+        var minutes = (int)Math.Round(left / 60);
+        return minutes < 60 ? $"about {minutes} min left" : $"about {minutes / 60} h {minutes % 60} min left";
     }
 }
 
@@ -828,6 +939,14 @@ public static class SyncLayout
 
     private static string Console(string system) =>
         Clean(Enum.TryParse<GameSystem>(system, out var s) ? s.Name() : system, "Other");
+
+    /// `Games/<console>/<title> [<hash>].<ext>`, as the iPhone names a game of one file.
+    public static string Game(string system, string title, string file, string hash)
+    {
+        var ext = Path.GetExtension(file);
+        ext = ext.Length is > 1 and <= 13 ? "." + Clean(ext[1..], "bin") : "";
+        return "Games/" + Console(system) + "/" + Clean(title) + " [" + hash + "]" + ext;
+    }
 
     /// `Saves/<console>/<title>/<what> - <device> - <date> [<hash>].<ext>`.
     public static string Save(string system, string title, string slot, string file, string device, DateTime date, string hash)

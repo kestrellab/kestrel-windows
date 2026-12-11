@@ -47,7 +47,11 @@ public sealed class SettingsView : IPage
         {
             if (_detail != "Cloud Sync") return;
             if (_app.Syncing != wasSyncing) { wasSyncing = _app.Syncing; Build(); }
-            else if (_syncLine != null) _syncLine.Text = SyncLineText();
+            else
+            {
+                if (_syncLine != null) _syncLine.Text = SyncLineText();
+                UpdateProgress();
+            }
         }
         _root.AttachedToVisualTree += (_, _) => _app.SyncChanged += OnSync;
         _root.DetachedFromVisualTree += (_, _) => _app.SyncChanged -= OnSync;
@@ -55,9 +59,33 @@ public sealed class SettingsView : IPage
     }
 
     private TextBlock? _syncLine;
+    private ProgressBar? _progressBar;
+    private TextBlock? _progressText;
+    private Control? _progressRow;
+
+    /// The bar and line under Sync now: this PC's transfer, or with Wi-Fi sync what the phone is sending.
+    private void UpdateProgress()
+    {
+        if (_progressRow == null || _progressBar == null || _progressText == null) return;
+        var own = _app.Syncing && _app.SyncFraction != null;
+        var phone = Sync.WifiSyncServer.CurrentPhoneProgress;
+        _progressRow.IsVisible = own || phone != null;
+        _progressBar.IsVisible = own;
+        if (own) _progressBar.Value = _app.SyncFraction!.Value * 100;
+        _progressText.Text = own ? _app.SyncStatus ?? "" : phone ?? "";
+    }
+
+    private Control ProgressRow()
+    {
+        _progressBar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 6, MinHeight = 6 };
+        _progressText = KTheme.Body("", 13, opacity: 0.65).With(t => t.TextWrapping = TextWrapping.Wrap);
+        _progressRow = new StackPanel { Spacing = 6, Margin = new Thickness(16, 10), Children = { _progressBar, _progressText } };
+        UpdateProgress();
+        return _progressRow;
+    }
 
     private string SyncLineText() =>
-        _app.Syncing ? _app.SyncStatus ?? "Syncing…"
+        _app.Syncing ? (_app.SyncFraction is double f ? $"{f:P0}" : _app.SyncStatus ?? "Syncing…")
         : _app.SyncProblem != null ? "Needs attention"
         : _app.LastSync is DateTime last ? "Synced " + last.ToString("t")
         : "Sync now";
@@ -579,7 +607,8 @@ public sealed class SettingsView : IPage
         var folder = settings.EffectiveSyncFolder;
         if (folder == null) return;
         var syncRoot = SyncLibrary.Root(folder);
-        if (string.Equals(Path.GetPathRoot(Path.GetFullPath(syncRoot)), Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(Path.GetPathRoot(Path.GetFullPath(syncRoot)), Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase)
+            && Sync.CloudFiles.HasPlaceholders(syncRoot))
             form.Children.Add(Section(null,
                 "The sync folder is on C:. Its files only need to be names there: Kestrel Lab reads what it needs and frees it again. This gives back anything the cloud app downloaded by itself; nothing leaves the cloud.",
                 Row("Free up space on C:", Chevron(""), async () =>
@@ -638,11 +667,18 @@ public sealed class SettingsView : IPage
         {
             _syncLine = KTheme.Body(SyncLineText(), 14, opacity: 0.55).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.VerticalAlignment = VerticalAlignment.Center; });
             rows.Add(Row("Sync now", _syncLine, () => _app.SyncNow(), Icons.Cloud));
+            rows.Add(ProgressRow());
             if (_app.SyncProblem != null) rows.Add(Labeled("Couldn't sync", _app.SyncProblem));
         }
+        var sending = settings.SyncSendGames.Select(id => _app.Library.Games.FirstOrDefault(g => g.Id == id)).OfType<Game>().ToList();
         form.Children.Add(Section("Sync both ways",
             "Battery saves and save states of games that are in the cloud library go up from this PC, and the ones your other devices made come down, matched by the game file's contents. It syncs when Kestrel Lab opens and after you play. If two devices changed the same save, you choose which to keep below.",
             rows.ToArray()));
+        form.Children.Add(Section("Games sent to your phone",
+            sending.Count == 0
+                ? "To send one of this PC's games to your iPhone or iPad, right-click it in your library and choose Send to your phone. Your phone downloads it at its next sync, with its saves."
+                : "Your phone downloads these at its next sync, with their saves. Stopping keeps what's already in the sync folder.",
+            sending.Select(game => Row(game.DisplayTitle, Chevron("Stop sending"), () => { _app.ToggleSend(game); Build(); }, Icons.Controller)).ToArray()));
         foreach (var conflict in _app.SyncConflicts)
         {
             var versions = conflict.Versions.Select(version => Row(
@@ -728,7 +764,7 @@ public sealed class SettingsView : IPage
         }
         var stack = new StackPanel { Spacing = 6 };
         if (header != null) stack.Children.Add(KTheme.Body(header.ToUpperInvariant(), 12, FontWeight.SemiBold, 0.55).Pad(16, 0, 16, 0));
-        stack.Children.Add(new Border { Child = card, CornerRadius = new CornerRadius(14), Background = KTheme.Tint(0.06), ClipToBounds = true });
+        if (rows.Length > 0) stack.Children.Add(new Border { Child = card, CornerRadius = new CornerRadius(14), Background = KTheme.Tint(0.06), ClipToBounds = true });
         if (footer != null) stack.Children.Add(KTheme.Body(footer, 12, opacity: 0.55).Pad(16, 0, 16, 0));
         return stack;
     }

@@ -31,11 +31,40 @@ public sealed class AppModel
 
     public bool Syncing { get; private set; }
     public string? SyncStatus { get; private set; }
+    /// How far the games being sent or downloaded are, 0...1 (null: no bar).
+    public double? SyncFraction { get; private set; }
+
+    private Sync.SyncEngine NewEngine(string folder, Guid writer)
+    {
+        var engine = new Sync.SyncEngine(folder, writer, Environment.MachineName, CancellationToken.None);
+        engine.Progress.Report = (text, fraction) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (text != null) SyncStatus = text;
+            SyncFraction = fraction;
+            SyncChanged?.Invoke();
+        });
+        return engine;
+    }
     public string? SyncProblem { get; private set; }
     public DateTime? LastSync { get; private set; }
     public List<Sync.SyncConflict> SyncConflicts { get; private set; } = new();
     public event Action? SyncChanged;
     private Guid? _playing;
+
+    /// Sends a game to the player's other devices through Cloud Sync, or stops sending it (what's already in the
+    /// sync folder stays there).
+    public void ToggleSend(Game game)
+    {
+        if (!Settings.SyncSendGames.Remove(game.Id))
+        {
+            Settings.SyncSendGames.Add(game.Id);
+            if (!Settings.SyncBothWays || Settings.EffectiveSyncFolder == null)
+                Window.ShowToast("Turn on Sync saves both ways in Settings › Cloud Sync to send games");
+        }
+        Settings.Save();
+        SyncChanged?.Invoke();
+        SyncNow();
+    }
 
     /// One pass in the background. Quiet passes (on launch, after playing) only speak up about a problem or a conflict.
     public async void SyncNow(Sync.SyncChoice? choice = null, bool quiet = false)
@@ -44,14 +73,15 @@ public sealed class AppModel
         if (Settings.SyncDeviceId == null) { Settings.SyncDeviceId = Guid.NewGuid(); Settings.Save(); }
         var writer = Settings.SyncDeviceId.Value;
         var games = Library.Games.ToList();
+        var send = Settings.SyncSendGames.ToHashSet();
         var busy = _playing is Guid id ? new HashSet<Guid> { id } : new HashSet<Guid>();
         Syncing = true;
         SyncProblem = null;
         SyncChanged?.Invoke();
         try
         {
-            var result = await Task.Run(() => new Sync.SyncEngine(folder, writer, Environment.MachineName, CancellationToken.None)
-                .Run(games, busy, choice, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); })));
+            var result = await Task.Run(() => NewEngine(folder, writer)
+                .Run(games, busy, choice, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); }), send));
             SyncConflicts = result.Conflicts;
             LastSync = DateTime.Now;
             if (result.Conflicts.Count > 0) Window.ShowToast("Cloud Sync: choose a save version in Settings › Cloud Sync");
@@ -68,6 +98,7 @@ public sealed class AppModel
         {
             Syncing = false;
             SyncStatus = null;
+            SyncFraction = null;
             SyncChanged?.Invoke();
         }
     }
@@ -82,7 +113,7 @@ public sealed class AppModel
         SyncChanged?.Invoke();
         try
         {
-            var path = await Task.Run(() => new Sync.SyncEngine(folder, writer, Environment.MachineName, CancellationToken.None)
+            var path = await Task.Run(() => NewEngine(folder, writer)
                 .DownloadGame(game, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); })));
             var (added, _) = Library.AddFiles(new[] { path });
             Library.NotifyChanged();
@@ -98,6 +129,7 @@ public sealed class AppModel
         {
             Syncing = false;
             SyncStatus = null;
+            SyncFraction = null;
             SyncChanged?.Invoke();
         }
         SyncNow(quiet: true);
@@ -120,6 +152,7 @@ public sealed class AppModel
             // The phone has just published its catalog to the served folder: take its saves now.
             if (text.EndsWith(" synced", StringComparison.Ordinal)) SyncNow(quiet: true);
         });
+        Sync.WifiSyncServer.PhoneProgressChanged = () => Avalonia.Threading.Dispatcher.UIThread.Post(() => SyncChanged?.Invoke());
         Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromSeconds(5));
         if (Settings.WifiSync)
         {

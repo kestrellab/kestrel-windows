@@ -40,6 +40,14 @@ public sealed class WifiSyncServer : IDisposable
     /// Set by the UI to hear when a phone paired or synced ("Sam's iPhone paired", "Sam's iPhone synced").
     public static Action<string>? Notice;
 
+    /// What a paired phone said it is doing in its latest request ("Uploading Mario Kart · game 2 of 5 · …"), and when.
+    public static string? PhoneProgress { get; private set; }
+    public static DateTime PhoneProgressAt { get; private set; }
+    public static Action? PhoneProgressChanged;
+
+    /// The phone's line while it is still sending (nothing heard for 30 seconds: it has stopped).
+    public static string? CurrentPhoneProgress => PhoneProgress != null && DateTime.UtcNow - PhoneProgressAt < TimeSpan.FromSeconds(30) ? PhoneProgress : null;
+
     public static List<Phone> Phones()
     {
         try { return File.Exists(PairingsFile) ? JsonSerializer.Deserialize<List<Phone>>(File.ReadAllText(PairingsFile)) ?? new() : new(); }
@@ -167,6 +175,8 @@ public sealed class WifiSyncServer : IDisposable
 
     private async Task Handle(Request request, NetworkStream stream)
     {
+        // A long transfer keeps the PC awake: each request resets Windows' sleep timer (the screen may still turn off).
+        SetThreadExecutionState(0x00000001);
         if (request.Method == "POST" && request.Path == "/pair") { await Pair(request, stream); return; }
         if (request.Method == "GET" && request.Path == "/hello")
         {
@@ -176,6 +186,14 @@ public sealed class WifiSyncServer : IDisposable
         var phone = Phones().FirstOrDefault(p => request.Headers.TryGetValue("X-Kestrel-Phone", out var id) && id == p.Id);
         if (phone == null) { await Drain(request, stream); await Reply(stream, 401, Array.Empty<byte>(), null); return; }
         var key = Convert.FromBase64String(phone.Key);
+        // Display only: shown on the PC while the phone syncs; a forged line could only show odd text.
+        if (request.Headers.TryGetValue("X-Kestrel-Progress", out var said))
+        {
+            var text = Uri.UnescapeDataString(said);
+            PhoneProgress = phone.Name + ": " + (text.Length > 200 ? text[..200] : text);
+            PhoneProgressAt = DateTime.UtcNow;
+            PhoneProgressChanged?.Invoke();
+        }
 
         // The body is read to a staging file first (uploads can be gigabytes), hashed on the way.
         string? staged = null;
@@ -225,7 +243,7 @@ public sealed class WifiSyncServer : IDisposable
                     if (staged != null) { File.Move(staged, target, overwrite: true); staged = null; }
                     else File.WriteAllBytes(target, Array.Empty<byte>());
                     await Reply(stream, 200, Array.Empty<byte>(), key);
-                    if (name!.EndsWith("catalog.json", StringComparison.Ordinal)) Notice?.Invoke($"{phone.Name} synced");
+                    if (name!.EndsWith("catalog.json", StringComparison.Ordinal)) { PhoneProgress = null; PhoneProgressChanged?.Invoke(); Notice?.Invoke($"{phone.Name} synced"); }
                     break;
                 case ("DELETE", "/file"):
                     if (Resolve(name) is { } doomed && File.Exists(doomed)) File.Delete(doomed);
@@ -405,6 +423,9 @@ public sealed class WifiSyncServer : IDisposable
         public IntPtr hCredentials;
         [MarshalAs(UnmanagedType.Bool)] public bool unicastEnabled;
     }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint SetThreadExecutionState(uint flags);
 
     [DllImport("dnsapi.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr DnsServiceConstructInstance(string serviceName, string hostName, IntPtr ip4, IntPtr ip6, ushort port,

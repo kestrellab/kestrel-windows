@@ -134,6 +134,20 @@ public static class CloudFiles
         return freed;
     }
 
+    /// Whether a folder's files are cloud placeholders that can be freed. Some iCloud for Windows setups keep ordinary
+    /// full copies instead, which nothing can free.
+    public static bool HasPlaceholders(string folder)
+    {
+        const uint ReparsePoint = 0x400, Offline = 0x1000, RecallOnOpen = 0x40000, RecallOnDataAccess = 0x400000;
+        try
+        {
+            return Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Take(200).Any(file =>
+                GetFileAttributesW(file) is var a && a != uint.MaxValue
+                && (a & (ReparsePoint | Offline | RecallOnOpen | RecallOnDataAccess | FileAttributePinned | FileAttributeUnpinned)) != 0);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// The bytes a file takes on the drive (0 for a name-only cloud file).
     public static long OnDisk(string file)
     {
