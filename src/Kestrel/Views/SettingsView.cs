@@ -317,6 +317,23 @@ public sealed class SettingsView : IPage
             Row("Show the time while playing", clock, () => clock.IsChecked = !(clock.IsChecked == true)),
             Row("Ambient glow beside the picture", glow, () => glow.IsChecked = !(glow.IsChecked == true))));
 
+        // Discord: the game being played shows on the player's Discord profile (title, console, time played; never file names).
+        if (Shows("Playing") && Emulation.DiscordPresence.Available)
+        {
+            var discord = new ToggleSwitch { IsChecked = settings.DiscordPresence, OnContent = null, OffContent = null };
+            discord.IsCheckedChanged += (_, _) =>
+            {
+                settings.DiscordPresence = discord.IsChecked == true;
+                settings.Save();
+                var playing = _app.Playing is Guid id ? _app.Library.Games.FirstOrDefault(g => g.Id == id) : null;
+                if (!settings.DiscordPresence) Emulation.DiscordPresence.Stopped();
+                else if (playing != null) Emulation.DiscordPresence.Playing(playing);
+            };
+            form.Children.Add(Section("Discord",
+                "Shows \"Playing Kestrel Lab\" with the game's title, its console and how long you've played on your Discord profile, while Discord is open on this PC. File names are never sent.",
+                Row("Show what I'm playing on Discord", discord, () => discord.IsChecked = !(discord.IsChecked == true), Icons.Sparkle)));
+        }
+
         var coreSystems = Emulation.CoreChoice.Systems;
         // Online (PSP ad hoc first; more consoles follow): nothing here reaches Nintendo or Sony.
         if (Shows("Playing"))
