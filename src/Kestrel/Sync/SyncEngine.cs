@@ -339,6 +339,90 @@ public sealed class SyncEngine
         File.Move(temp, destination, overwrite: true);
     }
 
+    private void PublishBios(Action<string> status)
+    {
+        status("Checking system files");
+        var paths = SyncBios.Local();
+        var blobs = new Dictionary<string, SyncBlob>(StringComparer.Ordinal);
+        foreach (var (path, file) in paths)
+        {
+            _cancel.ThrowIfCancellationRequested();
+            blobs[path] = Fingerprint(new FileInfo(file));
+        }
+        var pending = blobs.Where(p => Missing(p.Value)).ToList();
+        if (pending.Count > 0)
+        {
+            Progress.Begin("Sending", 1, pending.Sum(p => p.Value.Size));
+            Progress.Next("System files");
+            Upload(blobs, paths, (path, blob) => SyncLayout.Extra("BIOS", path, blob.Hash));
+            Progress.End();
+        }
+        if (blobs.Count > 0) _own.Extras["bios"] = blobs;
+        else _own.Extras.Remove("bios");
+    }
+
+    private void InstallBios(Action<string> status)
+    {
+        var have = _own.Extras.TryGetValue("bios", out var own) ? own : new Dictionary<string, SyncBlob>();
+        var others = _catalogs.Values.Where(c => c.Writer != _writer).OrderBy(c => Upper(c.Writer), StringComparer.Ordinal).ToList();
+        var wanted = new Dictionary<string, SyncBlob>(StringComparer.Ordinal);
+        foreach (var catalog in others)
+            if (catalog.Extras.TryGetValue("bios", out var files))
+                foreach (var (path, blob) in files)
+                    if (!have.ContainsKey(path) && !SyncBios.IsSwitchFirmware(path) && !SyncBios.IsPs3Firmware(path)
+                        && SyncBios.LocalPath(path) is string target && !File.Exists(target) && !Missing(blob))
+                        wanted.TryAdd(path, blob);
+
+        // Firmware is a set: taken whole from one device, only when this PC has none (two versions' files mixed would
+        // break both), staged beside its place and moved in once every file is here.
+        (Func<string, bool> Is, bool Installed, string Folder, string Prefix)[] sets =
+        {
+            (SyncBios.IsSwitchFirmware, SyncBios.SwitchFirmwareInstalled, SyncBios.SwitchFirmwareFolder, SyncBios.FirmwarePrefix),
+            (SyncBios.IsPs3Firmware, SyncBios.Ps3FirmwareInstalled, SyncBios.Ps3FirmwareFolder, SyncBios.Ps3Prefix),
+        };
+        var firmware = new List<(Dictionary<string, SyncBlob> Files, string Folder, string Prefix)>();
+        foreach (var set in sets)
+        {
+            if (set.Installed || have.Keys.Any(set.Is)) continue;
+            var source = others.Select(c => c.Extras.TryGetValue("bios", out var f) ? f.Where(p => set.Is(p.Key)).ToDictionary(p => p.Key, p => p.Value) : null)
+                .FirstOrDefault(f => f is { Count: > 0 } && f.Values.All(b => !Missing(b)) && f.Keys.All(k => SyncBios.SafePath(k)));
+            if (source != null) firmware.Add((source, set.Folder, set.Prefix));
+        }
+        var total = wanted.Values.Sum(b => b.Size) + firmware.Sum(f => f.Files.Values.Sum(b => b.Size));
+        if (total == 0) return;
+        status("Downloading system files");
+        Progress.Begin("Downloading", wanted.Count + firmware.Count, total);
+        foreach (var (path, blob) in wanted)
+        {
+            _cancel.ThrowIfCancellationRequested();
+            Progress.Next(Path.GetFileName(path));
+            var target = SyncBios.LocalPath(path)!;
+            var staged = Path.Combine(_scratch, Guid.NewGuid().ToString("N"));
+            Fetch(blob, staged);
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            if (!File.Exists(target)) File.Move(staged, target); else File.Delete(staged);
+        }
+        foreach (var (files, folder, prefix) in firmware)
+        {
+            Progress.Next(prefix.StartsWith("Switch", StringComparison.Ordinal) ? "Switch firmware" : "PS3 system software");
+            var staging = Path.Combine(Path.GetDirectoryName(folder)!, ".kestrel-sync-" + Path.GetFileName(folder));
+            try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch (IOException) { }
+            try
+            {
+                foreach (var (path, blob) in files)
+                {
+                    _cancel.ThrowIfCancellationRequested();
+                    Fetch(blob, Path.Combine(staging, path[prefix.Length..].Replace('/', Path.DirectorySeparatorChar)));
+                }
+                // An empty folder of the emulator's own (it makes one) gives way; one with anything in it never does.
+                if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+                if (!Directory.Exists(folder)) Directory.Move(staging, folder);
+            }
+            finally { try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch (IOException) { } }
+        }
+        Progress.End();
+    }
+
     private string Download(Dictionary<string, SyncBlob> files)
     {
         var folder = Path.Combine(_scratch, Guid.NewGuid().ToString("N"));
@@ -473,6 +557,9 @@ public sealed class SyncEngine
         }
         Progress.End();
 
+        // BIOS, Switch keys and firmware, and PS3 system software: this PC's own, for its other devices.
+        PublishBios(status);
+
         // This PC's games that the cloud library has, matched by contents. Only files of a size some cloud game has
         // are hashed, so a large library costs nothing here.
         var sizes = library.Values.Where(g => g.Files.Count == 1 && g.CopyId == null)
@@ -547,6 +634,10 @@ public sealed class SyncEngine
             _journal.Generations[_writer] = _own.Generation;
             _journal.Save(_journalPath);
         }
+
+        // Other devices' BIOS files this PC doesn't have yet (never replacing one it has).
+        try { InstallBios(status); }
+        catch (Exception error) when (error is SyncException or IOException or UnauthorizedAccessException) { Log.Write("sync: BIOS: " + error.Message); }
 
         // Apply what other devices changed.
         var conflicts = new List<SyncConflict>();
@@ -946,6 +1037,17 @@ public static class SyncLayout
         var ext = Path.GetExtension(file);
         ext = ext.Length is > 1 and <= 13 ? "." + Clean(ext[1..], "bin") : "";
         return "Games/" + Console(system) + "/" + Clean(title) + " [" + hash + "]" + ext;
+    }
+
+    /// A BIOS, texture pack or manual file: `<folder>/<path's folders>/<name> [<hash>].<ext>` (iOS SyncLayout.extra).
+    public static string Extra(string folder, string path, string hash)
+    {
+        var parts = path.Split('/');
+        var last = parts[^1];
+        var ext = Path.GetExtension(last);
+        var stem = ext.Length is > 1 and <= 13 ? last[..^ext.Length] : last;
+        ext = ext.Length is > 1 and <= 13 ? "." + Clean(ext[1..], "bin") : "";
+        return string.Join("/", new[] { folder }.Concat(parts[..^1].Select(p => Clean(p, "File")))) + "/" + Clean(stem, "File") + " [" + hash + "]" + ext;
     }
 
     /// `Saves/<console>/<title>/<what> - <device> - <date> [<hash>].<ext>`.

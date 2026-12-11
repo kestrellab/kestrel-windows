@@ -446,12 +446,15 @@ public sealed class AppModel
             {
                 if (!Settings.FetchCovers) break;
                 if (missed.Contains(game.Id) || CoverArt.Declined(game) || CoverArt.PathFor(game) != null) continue;
-                if (await CoverArt.FetchAsync(game))
+                switch (await CoverArt.FetchAsync(game))
                 {
-                    found++;
-                    if (found % 8 == 1) Library.NotifyChanged();
+                    case CoverArt.Outcome.Found:
+                        found++;
+                        if (found % 8 == 1) Library.NotifyChanged();
+                        break;
+                    // Only a real "nothing for this name" waits two weeks; no answer is tried again next start.
+                    case CoverArt.Outcome.NotFound: CoverArt.RememberMiss(game.Id); break;
                 }
-                else CoverArt.RememberMiss(game.Id);
             }
             if (found > 0) Library.NotifyChanged();
         }

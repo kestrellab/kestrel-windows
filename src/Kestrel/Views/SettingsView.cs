@@ -55,6 +55,10 @@ public sealed class SettingsView : IPage
         }
         _root.AttachedToVisualTree += (_, _) => _app.SyncChanged += OnSync;
         _root.DetachedFromVisualTree += (_, _) => _app.SyncChanged -= OnSync;
+        // Settings › Manuals follows "find manuals for all games" as it runs.
+        void OnManuals() { if (_detail == ManualsPage) Dispatcher.UIThread.Post(UpdateManualSearch); }
+        _root.AttachedToVisualTree += (_, _) => ManualSearch.Shared.Changed += OnManuals;
+        _root.DetachedFromVisualTree += (_, _) => ManualSearch.Shared.Changed -= OnManuals;
         Build();
     }
 
@@ -112,6 +116,7 @@ public sealed class SettingsView : IPage
         else if (_detail == AddGamesPage) BuildAddGames(form);
         else if (_detail == ControlsPage) BuildControls(form);
         else if (_detail == SystemFilesPage) BuildSystemFiles(form);
+        else if (_detail == ManualsPage) BuildManuals(form);
         else if (DetailSystem is GameSystem system) BuildConsoleControls(form, system);
         else BuildMain(form);
         _scroll.Content = form;
@@ -194,6 +199,9 @@ public sealed class SettingsView : IPage
 
         form.Children.Add(Section(null, null,
             Row("Cloud Sync", Chevron(settings.SyncFolder != null ? "Folder" : settings.EffectiveSyncFolder != null ? "iCloud Drive" : "Off"), () => { _detail = "Cloud Sync"; _focus = 0; Build(); }, Icons.Cloud)));
+
+        form.Children.Add(Section(null, "Find game manuals online, from ScreenScraper.",
+            Row("Manuals", Chevron(ScreenScraper.IsReady ? "Ready" : "Not set up"), () => { _detail = ManualsPage; _focus = 0; Build(); }, Icons.Document)));
 
         form.Children.Add(Section(null, "Keys, BIOS and firmware from your own consoles. Most games don't need them.",
             Row("System files", Chevron(SystemFile.All.Count(f => f.Installed.Count > 0) is var n && n > 0 ? $"{n} added" : ""), () => { _detail = SystemFilesPage; _focus = 0; Build(); }, Icons.Key)));
@@ -290,6 +298,86 @@ public sealed class SettingsView : IPage
     // MARK: Add games
 
     public const string SystemFilesPage = "System files";
+    public const string ManualsPage = "Manuals";
+
+    private TextBlock? _manualLine;
+    private ProgressBar? _manualBar;
+
+    /// Settings › Manuals (iOS ManualSettingsView): whether online search is ready, finding every game's manual with
+    /// progress, the player's optional ScreenScraper account, and the developer login for a build without one.
+    private void BuildManuals(StackPanel form)
+    {
+        var search = ManualSearch.Shared;
+        var games = ManualSearch.Candidates(_app.Library.Games);
+        _manualLine = KTheme.Body("", 13, opacity: 0.7).With(t => t.TextWrapping = TextWrapping.Wrap);
+        _manualBar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, MinHeight = 6 };
+        var status = UI.VStack(6, _manualBar, _manualLine).Pad(16, 10, 16, 12);
+        Control action = search.IsRunning
+            ? Row("Stop", null, search.Cancel, Icons.Close)
+            : Row(games.Count == 0 ? "Every game has a manual or was looked up" : $"Find manuals for {games.Count} game{(games.Count == 1 ? "" : "s")}", null, () =>
+            {
+                if (!ScreenScraper.IsReady || games.Count == 0) return;
+                _ = search.RunAsync(games);
+                Build();
+            }, Icons.Search);
+        form.Children.Add(Section("Online search",
+            ScreenScraper.IsReady
+                ? "Looks up each game without a manual on ScreenScraper by its console, file name, size and checksum, and nothing else. One game at a time, within ScreenScraper's daily allowance. A game's page also has Find manual online. Manuals are kept in the Manuals folder of Kestrel Lab's data folder."
+                : "This copy of Kestrel Lab was built without the ScreenScraper developer login. Add one below to search online.",
+            Row("Online search", Chevron(ScreenScraper.IsReady ? "Ready" : "Not set up"), () => { }, Icons.Document),
+            action, status));
+        UpdateManualSearch();
+
+        TextBox Field(string watermark, string text, bool secret) => new TextBox { Watermark = watermark, Text = text, MinWidth = 220, PasswordChar = secret ? '•' : '\0' };
+        var account = ScreenScraper.Account;
+        var user = Field("Username", account?.User ?? "", false);
+        var password = Field("Password", account?.Password ?? "", true);
+        form.Children.Add(Section("ScreenScraper account (optional)",
+            "Manual search works without an account. Your own free account from screenscraper.fr gives you your own daily allowance, so searches keep working when the shared one runs out. The login stays on this PC, encrypted for your Windows user.",
+            Row("Username", user, () => user.Focus()),
+            Row("Password", password, () => password.Focus()),
+            Row(account != null ? "Save login (saved)" : "Save login", null, () =>
+            {
+                var login = new ScreenScraper.Login((user.Text ?? "").Trim(), password.Text ?? "");
+                ScreenScraper.SaveAccount(login.IsComplete ? login : null);
+                _app.Window.ShowToast(login.IsComplete ? "Login saved" : "Login removed");
+                Build();
+            }, Icons.Key)));
+
+        if (ScreenScraper.BundledDeveloper == null)
+        {
+            var developer = ScreenScraper.Developer;
+            var id = Field("Developer ID", developer?.User ?? "", false);
+            var secret = Field("Developer password", developer?.Password ?? "", true);
+            form.Children.Add(Section("Developer login",
+                "ScreenScraper's API needs the developer login it gives a program's developer. Official builds include it.",
+                Row("Developer ID", id, () => id.Focus()),
+                Row("Developer password", secret, () => secret.Focus()),
+                Row("Save developer login", null, () =>
+                {
+                    var login = new ScreenScraper.Login((id.Text ?? "").Trim(), secret.Text ?? "");
+                    ScreenScraper.SaveDeveloper(login.IsComplete ? login : null);
+                    Build();
+                }, Icons.Key)));
+        }
+    }
+
+    private void UpdateManualSearch()
+    {
+        if (_manualLine == null || _manualBar == null) return;
+        var search = ManualSearch.Shared;
+        _manualBar.IsVisible = search.IsRunning;
+        _manualBar.Value = search.Total > 0 ? (double)search.Done / search.Total : 0;
+        _manualLine.Text = search.IsRunning
+            ? $"{search.Done} of {search.Total} looked up · {search.Found} found" + (search.Current != null ? $" · {search.Current}" : "")
+                + $" · about {Math.Max(1, (int)Math.Ceiling((search.Total - search.Done) * 2.5 / 60))} min left"
+            : search.Report ?? "";
+        _manualLine.IsVisible = _manualLine.Text.Length > 0;
+        if (!search.IsRunning && _detail == ManualsPage && _manualStop) { _manualStop = false; Build(); }
+        _manualStop = search.IsRunning;
+    }
+
+    private bool _manualStop;
 
     /// The iPhone's System files page: what each console can use, whether it's added, and Add / Replace / Remove.
     private void BuildSystemFiles(StackPanel form)

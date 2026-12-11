@@ -49,7 +49,11 @@ public sealed class GameDetailView : IPage
         background.Children.Add(new Border { Background = KTheme.Vertical((KTheme.Graphite.Opacity(0.55), 0), (KTheme.Graphite.Opacity(0.85), 1)) });
 
         // MARK: Left: the cover and the secondary row.
-        var aspect = ArtKind.box.AspectRatio(game.System);
+        // The frame takes the picture's own shape (a SteamGridDB cover is 2:3, a Switch case taller), so a cover never sits
+        // between tinted bands; the console's box shape when there's no picture.
+        var aspect = CoverArt.Load(game) is { PixelSize: { Width: > 0, Height: > 0 } size }
+            ? Math.Clamp((double)size.Width / size.Height, 0.5, 1.6)
+            : ArtKind.box.AspectRatio(game.System);
         var coverWidth = Math.Min(400 * aspect, 440);
         var cover = new Border
         {
@@ -115,10 +119,10 @@ public sealed class GameDetailView : IPage
         var external = Emulation.ExternalEmulator.For(game.System);
         cells.Children.Add(Focusable(Cell(external != null ? $"{external.Name} folder" : "Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));
-        cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _ = ChooseArtAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+        cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(CoverArt.PathFor(game) != null
             ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
-            : Focusable(Cell("Find box art", Icons.Search), () => _ = FindArtAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            : Focusable(Cell("Find box art", Icons.Search), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
         // The console's buttons and keys (iOS: the game page's Controls row). Xbox 360 and PS3 games use their
         // emulator's own controller settings.
         if (external == null) cells.Children.Add(Focusable(Cell("Controls", Icons.Controller), () =>
@@ -133,7 +137,14 @@ public sealed class GameDetailView : IPage
             cells.Children.Add(Focusable(Cell("Manual", Icons.Document), () => Manuals.Open(game), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(Focusable(Cell("Remove manual", Icons.Close), () => { Manuals.Remove(game); Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
         }
-        else cells.Children.Add(Focusable(Cell("Add manual", Icons.Document), () => _ = AddManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+        else
+        {
+            if (ScreenScraper.IsReady && ScreenScraper.SystemId(game.System, game.Path) != null)
+                cells.Children.Add(_findingManual
+                    ? Focusable(Cell("Looking for the manual…", Icons.Search), () => { }, 18, 1.03).Pad(5, 5, 5, 5)
+                    : Focusable(Cell("Find manual online", Icons.Search), () => _ = FindManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            cells.Children.Add(Focusable(Cell("Add manual", Icons.Document), () => _ = AddManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+        }
 
         // HD texture packs (iOS: Add HD texture pack): a folder is linked, a .zip unpacked.
         if (TexturePacks.Supports(game.System))
@@ -236,17 +247,24 @@ public sealed class GameDetailView : IPage
         Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_game.Path}\"") { UseShellExecute = true });
     }
 
-    private async Task ChooseArtAsync()
+
+    private bool _findingManual;
+
+    /// Looks the game up on ScreenScraper (iOS "Find manual online"); the cell says so while it runs.
+    private async Task FindManualAsync()
     {
-        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        if (_findingManual) return;
+        _findingManual = true;
+        Rebuild();
+        var (pdf, region, problem) = await ScreenScraper.ManualAsync(_game);
+        _findingManual = false;
+        if (pdf != null)
         {
-            Title = $"Box art for {_game.DisplayTitle}",
-            FileTypeFilter = new[] { FilePickerFileTypes.ImageAll },
-        });
-        if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
-        var ok = await Task.Run(() => CoverArt.Choose(_game, path));
-        _app.Window.ShowToast(ok ? "Box art changed" : "That file isn't a picture Kestrel Lab can read");
-        if (ok) ArtChanged();
+            await Task.Run(() => Manuals.SaveDownloaded(_game, pdf));
+            _app.Window.ShowToast(region.Length > 0 ? $"Manual found ({region.ToUpperInvariant()})" : "Manual found");
+        }
+        else _app.Window.ShowToast(problem?.Message ?? "No manual found.");
+        Rebuild();
     }
 
     private async Task AddManualAsync()
@@ -306,13 +324,6 @@ public sealed class GameDetailView : IPage
         Rebuild();
     }
 
-    private async Task FindArtAsync()
-    {
-        _app.Window.ShowToast("Looking for box art…");
-        var found = await CoverArt.FindAgainAsync(_game);
-        _app.Window.ShowToast(found ? "Box art found" : "No box art found for this name. You can choose a picture instead.");
-        if (found) ArtChanged();
-    }
 
     private void UsePlainCover()
     {

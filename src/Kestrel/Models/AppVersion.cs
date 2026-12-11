@@ -26,6 +26,6 @@ public static class AppVersion
     /// The SteamGridDB API key the release was built with (null in builds without it).
     public static string? SteamGridDBKey => Metadata("SteamGridDBKey");
 
-    private static string? Metadata(string key) =>
+    public static string? Metadata(string key) =>
         App.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == key)?.Value is { Length: > 0 } value ? value : null;
 }

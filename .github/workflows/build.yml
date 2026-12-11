@@ -296,10 +296,12 @@ jobs:
         # (the STEAMGRIDDB_KEY secret, as for the iPhone app). Without it the build still works, with fewer covers.
         env:
           STEAMGRIDDB_KEY: ${{ secrets.STEAMGRIDDB_KEY }}
+          SCREENSCRAPER_DEV_ID: ${{ secrets.SCREENSCRAPER_DEV_ID }}
+          SCREENSCRAPER_DEV_PASSWORD: ${{ secrets.SCREENSCRAPER_DEV_PASSWORD }}
         run: |
           $key = "$env:STEAMGRIDDB_KEY".Trim()
           if (-not $key) { Write-Output "::warning::no STEAMGRIDDB_KEY secret: Switch covers won't be found" }
-          dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -o out/KestrelLab -p:KestrelBuild=${{ github.run_number }} -p:KestrelCommit=${{ github.sha }} "-p:SteamGridDBKey=$key"
+          dotnet publish src/Kestrel/Kestrel.csproj -c Release -r win-x64 --self-contained true -o out/KestrelLab -p:KestrelBuild=${{ github.run_number }} -p:KestrelCommit=${{ github.sha }} "-p:SteamGridDBKey=$key" "-p:ScreenScraperDevId=$("$env:SCREENSCRAPER_DEV_ID".Trim())" "-p:ScreenScraperDevPassword=$("$env:SCREENSCRAPER_DEV_PASSWORD".Trim())"
           $version = ([xml](Get-Content src/Kestrel/Kestrel.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
           New-Item -ItemType Directory -Force out/KestrelLab/about | Out-Null
           "Kestrel Lab $version (build ${{ github.run_number }}, ${{ github.sha }})" | Set-Content out/KestrelLab/about/VERSION.txt

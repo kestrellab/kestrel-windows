@@ -25,6 +25,36 @@ public static class Manuals
         File.Move(target + ".adding", target, overwrite: true);
     }
 
+    /// Saves a manual ScreenScraper found.
+    public static void SaveDownloaded(Game game, byte[] pdf)
+    {
+        if (Find(game) is string old) File.Delete(old);
+        AtomicFile.Write(Path.Combine(Folder, game.Id + ".pdf"), pdf);
+        NoManual.Remove(game.Id);
+        SaveNoManual();
+    }
+
+    // Games ScreenScraper had no manual for, so "find manuals for all games" doesn't ask again for 30 days.
+    private static string NoManualFile => Path.Combine(AppPaths.Root, "Cache", "no-manual.json");
+    private static Dictionary<Guid, DateTime>? _noManual;
+    private static Dictionary<Guid, DateTime> NoManual
+    {
+        get
+        {
+            if (_noManual != null) return _noManual;
+            try { _noManual = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, DateTime>>(File.ReadAllText(NoManualFile)); }
+            catch (Exception) { }
+            return _noManual ??= new();
+        }
+    }
+    public static bool KnownMissing(Game game) => NoManual.TryGetValue(game.Id, out var when) && DateTime.UtcNow - when < TimeSpan.FromDays(30);
+    public static void MarkMissing(Game game) { NoManual[game.Id] = DateTime.UtcNow; SaveNoManual(); }
+    private static void SaveNoManual()
+    {
+        AppPaths.Ensure(Path.GetDirectoryName(NoManualFile)!);
+        AtomicFile.Write(NoManualFile, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(NoManual));
+    }
+
     public static void Remove(Game game)
     {
         if (Find(game) is string path) File.Delete(path);

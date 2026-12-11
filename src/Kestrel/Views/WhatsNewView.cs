@@ -15,16 +15,12 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Cloud, "Send PC games to your phone",
-            "Right-click a game and choose Send to your phone: it goes into the Kestrel Lab Sync folder with your iPhone's games, and your phone downloads it with its saves. Settings › Cloud Sync lists what you're sending."),
-        (Icons.Controller, "Switch covers",
-            "Switch games (and others the box art database lacks) now get their covers from SteamGridDB, as on iPhone. Games that had no cover are looked up again."),
-        (Icons.Cloud, "Sync progress with time left",
-            "Sending and downloading games shows a bar, which game of how many, how much has moved and roughly how long is left. With Wi-Fi sync you also see what your iPhone is sending."),
-        (Icons.Cloud, "Long Wi-Fi transfers keep going",
-            "The PC doesn't go to sleep while your iPhone is sending, and an interrupted transfer carries on where it stopped. The pairing code is only needed once."),
-        (Icons.Drive, "Free up space only where it works",
-            "Settings › Cloud Sync only offers Free up space on C: when your cloud app keeps files online-only; some iCloud for Windows setups keep full copies, which can't be freed."),
+        (Icons.Photo, "A cover picker",
+            "Choose box art (or Find box art) on a game's page opens a picker: search by any name, see every cover the box art database and SteamGridDB have as they load, and click one. It says what it's doing the whole time. Covers that failed to download before are looked up again."),
+        (Icons.Document, "Find manuals online",
+            "As on iPhone, a game's page has Find manual online, and Settings › Manuals finds the manuals for all your games from ScreenScraper, with progress. No account is needed; your own free ScreenScraper account is optional."),
+        (Icons.Photo, "Box art fits its picture",
+            "A game's page shows its cover at the picture's own shape, without coloured bands around it."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

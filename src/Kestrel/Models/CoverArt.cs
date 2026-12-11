@@ -59,7 +59,7 @@ public static class CoverArt
     }
 
     /// Looks the game up again, even if it was declined or missed before.
-    public static Task<bool> FindAgainAsync(Game game)
+    public static Task<Outcome> FindAgainAsync(Game game)
     {
         File.Delete(DeclinedPath(game));
         return FetchAsync(game);
@@ -109,8 +109,8 @@ public static class CoverArt
         return bitmap;
     }
 
-    // "-2": SteamGridDB joined as a source, so games missed before are looked up once more.
-    private static string MissedFile => Path.Combine(IndexFolder, "missed-2.json");
+    // "-3": SteamGridDB joined as a source (and build 120's key didn't work), so games missed before are looked up again.
+    private static string MissedFile => Path.Combine(IndexFolder, "missed-3.json");
 
     /// Games looked up in the last two weeks and not found.
     public static HashSet<Guid> Missed()
@@ -177,16 +177,85 @@ public static class CoverArt
 
     private static readonly Dictionary<GameSystem, List<string>> Listings = new();
 
-    /// Looks up and saves box art for one game. True when a picture was saved.
-    public static async Task<bool> FetchAsync(Game game, CancellationToken cancel = default)
+    /// What a lookup found: a picture, nothing for this name, or no answer (offline, or a service refused), which isn't
+    /// remembered as a miss so the next start tries again.
+    public enum Outcome { Found, NotFound, Failed }
+
+    /// Looks up and saves box art for one game.
+    public static async Task<Outcome> FetchAsync(Game game, CancellationToken cancel = default)
     {
         var data = Repository(game.System) is string repository ? await FromDatabaseAsync(game, repository, cancel) : null;
+        var failed = false;
         // Switch has no collection in the database, and it misses some games: SteamGridDB's portrait art then (as on iOS).
-        data ??= await SteamGridDBAsync(game.Title, cancel);
-        if (data == null || Normalized(data) is not byte[] jpeg) return false;
+        if (data == null)
+        {
+            foreach (var title in TitleTries(game.Title))
+            {
+                var (grids, ok) = await SteamGridDBAsync(title, exactOnly: true, limit: 1, cancel);
+                failed |= !ok;
+                if (grids.FirstOrDefault() is CoverOption first) { data = await DownloadOptionAsync(first, cancel); break; }
+            }
+        }
+        if (data == null || Normalized(data) is not byte[] jpeg) return failed ? Outcome.Failed : Outcome.NotFound;
         await File.WriteAllBytesAsync(FetchedPath(game), jpeg, cancel);
+        return Outcome.Found;
+    }
+
+    /// The title as listed, then without a trailing copy number ("Mario Kart 8 Deluxe 2" when the library has two).
+    private static IEnumerable<string> TitleTries(string title)
+    {
+        var clean = Regex.Replace(title, @"\s*[\(\[][^\)\]]*[\)\]]", "").Trim();
+        if (clean.Length > 0) yield return clean;
+        var shorter = Regex.Replace(clean, @"\s+\d$", "");
+        if (shorter != clean && shorter.Length > 0) yield return shorter;
+    }
+
+    /// A picture a player can pick in the cover picker.
+    public sealed record CoverOption(string Source, string Name, string Url, string? Thumb);
+
+    /// Every cover the box art database and SteamGridDB have for a name, box scans first. `failed`: a service didn't
+    /// answer, so an empty list may not mean there's nothing.
+    public static async Task<(List<CoverOption> options, bool failed)> SearchAsync(Game game, string title, CancellationToken cancel = default)
+    {
+        var options = new List<CoverOption>();
+        if (Repository(game.System) is string repository)
+        {
+            var wanted = Key(title);
+            var names = await ListingAsync(game.System, repository, cancel);
+            static int Rank(string name) => name.Contains("(USA") ? 0 : name.Contains("(World") ? 1 : name.Contains("(Europe") ? 2 : 3;
+            if (wanted.Length >= 2)
+                foreach (var name in names.Where(n => Key(n) is var k && (k == wanted || (wanted.Length >= 4 && k.Contains(wanted, StringComparison.Ordinal))))
+                             .OrderBy(n => Key(n) == wanted ? 0 : 1).ThenBy(Rank).ThenBy(n => n.Length).Take(8))
+                    options.Add(new CoverOption("Box art", name, BoxArtUrl(repository, name), null));
+        }
+        var (grids, ok) = await SteamGridDBAsync(title, exactOnly: false, limit: 16, cancel);
+        options.AddRange(grids);
+        return (options, !ok);
+    }
+
+    /// Downloads a picked cover and makes it the game's box art (it wins over a found one, as a chosen file does).
+    public static async Task<bool> ChooseAsync(Game game, CoverOption option, CancellationToken cancel = default)
+    {
+        if (await DownloadOptionAsync(option, cancel) is not byte[] data || Normalized(data) is not byte[] jpeg) return false;
+        await File.WriteAllBytesAsync(ChosenPath(game), jpeg, cancel);
+        File.Delete(DeclinedPath(game));
         return true;
     }
+
+    public static async Task<byte[]?> DownloadOptionAsync(CoverOption option, CancellationToken cancel = default, bool thumb = false)
+    {
+        var url = thumb && option.Thumb != null ? option.Thumb : option.Url;
+        if (option.Source == "Box art" && url.StartsWith("https://raw.githubusercontent.com/libretro-thumbnails/", StringComparison.Ordinal))
+        {
+            var parts = url.Split('/');
+            return await DownloadAsync(parts[4], Uri.UnescapeDataString(parts[^1][..^4]), cancel);
+        }
+        try { return await Http.GetByteArrayAsync(url, cancel); }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException) { return null; }
+    }
+
+    private static string BoxArtUrl(string repository, string name) =>
+        $"https://raw.githubusercontent.com/libretro-thumbnails/{repository}/master/Named_Boxarts/{Uri.EscapeDataString(name)}.png";
 
     private static async Task<byte[]?> FromDatabaseAsync(Game game, string repository, CancellationToken cancel)
     {
@@ -199,37 +268,44 @@ public static class CoverArt
         return data;
     }
 
-    /// Portrait art (600×900) from SteamGridDB for a title: the game it knows by that name (tags such as "(USA)" or
-    /// "[v0]" left out), else its nearest guess when that starts the same way.
-    private static async Task<byte[]?> SteamGridDBAsync(string title, CancellationToken cancel)
+    /// Portrait covers (600×900) from SteamGridDB for a title: the game it knows by that name, else (`exactOnly` off, or
+    /// when its nearest guess starts the same way) its nearest guess. `ok`: the service answered.
+    private static async Task<(List<CoverOption> grids, bool ok)> SteamGridDBAsync(string title, bool exactOnly, int limit, CancellationToken cancel)
     {
-        if (AppVersion.SteamGridDBKey is not string key) return null;
-        var clean = System.Text.RegularExpressions.Regex.Replace(title, @"\s*[\(\[][^\)\]]*[\)\]]", "").Trim();
-        if (clean.Length == 0) return null;
+        var none = new List<CoverOption>();
+        if (AppVersion.SteamGridDBKey is not string key) return (none, true);
+        var clean = Regex.Replace(title, @"\s*[\(\[][^\)\]]*[\)\]]", "").Trim();
+        if (clean.Length == 0) return (none, true);
         try
         {
-            async Task<System.Text.Json.JsonElement?> Get(string path)
+            async Task<JsonElement?> Get(string path)
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, "https://www.steamgriddb.com/api/v2/" + path);
                 request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", key);
                 using var response = await Http.SendAsync(request, cancel);
-                if (!response.IsSuccessStatusCode) return null;
-                using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel));
-                return json.RootElement.TryGetProperty("data", out var data) && data.ValueKind == System.Text.Json.JsonValueKind.Array ? data.Clone() : null;
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return default(JsonElement);
+                response.EnsureSuccessStatusCode();
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel));
+                return json.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array ? data.Clone() : default(JsonElement);
             }
-            if (await Get("search/autocomplete/" + Uri.EscapeDataString(clean)) is not { } found || found.GetArrayLength() == 0) return null;
+            if (await Get("search/autocomplete/" + Uri.EscapeDataString(clean)) is not { ValueKind: JsonValueKind.Array } found) return (none, true);
             var wanted = Key(clean);
             var games = found.EnumerateArray().Select(g => (Id: g.GetProperty("id").GetInt64(), Name: g.GetProperty("name").GetString() ?? "")).ToList();
             var match = games.FirstOrDefault(g => Key(g.Name) == wanted);
-            if (match.Name.Length == 0)
+            if (match.Name == null || match.Name.Length == 0)
                 match = games.FirstOrDefault(g => Key(g.Name) is var k && k.Length > 0 && (k.StartsWith(wanted, StringComparison.Ordinal) || wanted.StartsWith(k, StringComparison.Ordinal)));
-            if (match.Name.Length == 0) return null;
-            if (await Get($"grids/game/{match.Id}?dimensions=600x900&types=static&nsfw=false&humor=false") is not { } grids || grids.GetArrayLength() == 0) return null;
-            var url = grids[0].GetProperty("url").GetString();
-            return url == null ? null : await Http.GetByteArrayAsync(url, cancel);
+            if ((match.Name == null || match.Name.Length == 0) && !exactOnly && games.Count > 0) match = games[0];
+            if (match.Name == null || match.Name.Length == 0) return (none, true);
+            if (await Get($"grids/game/{match.Id}?dimensions=600x900&types=static&nsfw=false&humor=false") is not { ValueKind: JsonValueKind.Array } grids) return (none, true);
+            return (grids.EnumerateArray().Take(limit)
+                .Select(g => new CoverOption("SteamGridDB", match.Name, g.GetProperty("url").GetString() ?? "", g.TryGetProperty("thumb", out var t) ? t.GetString() : null))
+                .Where(o => o.Url.Length > 0).ToList(), true);
         }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
-        { return null; }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            Log.Write("covers: SteamGridDB: " + error.Message);
+            return (none, false);
+        }
     }
 
     private static async Task<byte[]?> DownloadAsync(string repository, string name, CancellationToken cancel, int followLinks = 2)
