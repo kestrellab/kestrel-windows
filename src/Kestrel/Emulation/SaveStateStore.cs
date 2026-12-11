@@ -88,13 +88,13 @@ public static class SaveStateStore
         catch (IOException) { }
     }
 
-    /// The state's bytes. Large states are packed: TXL4 (Apple's LZ4, written by both apps) is read here; TXLZ (the
-    /// iPhone's LZFSE) not yet.
+    /// The state's bytes. Large states are packed: TXL4 (Apple's LZ4, written by both apps) and TXLZ (LZFSE, from older
+    /// iPhone builds).
     public static byte[]? Read(SaveSlot slot)
     {
         var data = File.ReadAllBytes(slot.StatePath);
         if (data.Length >= 4 && data[0] == 'T' && data[1] == 'X' && data[2] == 'L' && data[3] == '4') return AppleLz4.Decode(data.AsSpan(4));
-        if (data.Length >= 4 && data[0] == 'T' && data[1] == 'X' && data[2] == 'L' && data[3] == 'Z') return null; // LZFSE: not yet
+        if (data.Length >= 4 && data[0] == 'T' && data[1] == 'X' && data[2] == 'L' && data[3] == 'Z') return AppleLzfse.Decode(data.AsSpan(4));
         return data.Length == 0 ? null : data;
     }
 }

@@ -654,6 +654,40 @@ jobs:
           New-Item -ItemType Directory -Force out/KestrelLab/about | Out-Null
           "Kestrel Lab $version (build ${{ github.run_number }}, ${{ github.sha }})" | Set-Content out/KestrelLab/about/VERSION.txt
 
+      # Old iPhone save states (TXLZ) are LZFSE: the app's decoder against the reference encoder, built from source.
+      - name: LZFSE check
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          git clone -q --depth 1 --branch lzfse-1.0 https://github.com/lzfse/lzfse.git lzfse-ref
+          cmake -S lzfse-ref -B lzfse-ref/build -DCMAKE_BUILD_TYPE=Release | Out-Null
+          cmake --build lzfse-ref/build --config Release | Out-Null
+          $lzfse = Get-ChildItem lzfse-ref/build -Recurse -Filter lzfse.exe | Select-Object -First 1
+          New-Item -ItemType Directory -Force lzfse-test | Out-Null
+          $random = [Random]::new(1234)
+          $words = 'state', 'cpu', 'ram', 'vram', 'register', 'frame', 'audio', 'mapper', 'bank', 'timer'
+          function Write-Sample([string]$name, [int]$size, [double]$noise) {
+            $bytes = [byte[]]::new($size)
+            $at = 0
+            while ($at -lt $size) {
+              if ($random.NextDouble() -lt $noise) { $bytes[$at] = [byte]$random.Next(256); $at++ }
+              else { foreach ($c in [Text.Encoding]::ASCII.GetBytes($words[$random.Next($words.Count)] + [string]$random.Next(100))) { if ($at -lt $size) { $bytes[$at] = $c; $at++ } } }
+            }
+            [IO.File]::WriteAllBytes("lzfse-test/$name", $bytes)
+          }
+          Write-Sample 'small.bin' 1500 0.2
+          Write-Sample 'text.bin' 3000000 0.02
+          Write-Sample 'mixed.bin' 2000000 0.5
+          [IO.File]::WriteAllBytes('lzfse-test/zeros.bin', [byte[]]::new(5000000))
+          $pairs = @()
+          foreach ($file in 'small.bin', 'text.bin', 'mixed.bin', 'zeros.bin') {
+            & $lzfse.FullName -encode -i "lzfse-test/$file" -o "lzfse-test/$file.lzfse"
+            $pairs += "lzfse-test/$file.lzfse", "lzfse-test/$file"
+          }
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList (@('--lzfse-check', 'lzfse-report.txt') + $pairs) -Wait -PassThru
+          Get-Content lzfse-report.txt
+          if ($p.ExitCode -ne 0) { Write-Output "::error::LZFSE decoding failed"; exit 1 }
+
       - uses: actions/upload-artifact@v4
         with:
           name: app-bin

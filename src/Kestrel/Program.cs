@@ -24,6 +24,23 @@ public static class Program
                 $"{Path.GetFileName(file)}: {Kestrel.Models.RomIdentifier.Classify(file)?.ToString() ?? "none"} / drive scan: {Kestrel.Models.RomIdentifier.Classify(file, strict: true)?.ToString() ?? "none"}"));
             return 0;
         }
+        if (args.Length > 3 && args[0] == "--lzfse-check")
+        {
+            // `KestrelLab.exe --lzfse-check <report.txt> <packed> <original>...` (pairs): decodes each file the reference
+            // lzfse encoder wrote and compares it with the original (the CI check for old iPhone TXLZ states).
+            var lines = new List<string>();
+            var failed = false;
+            for (var i = 2; i + 1 < args.Length; i += 2)
+            {
+                var decoded = Kestrel.Emulation.AppleLzfse.Decode(File.ReadAllBytes(args[i]));
+                var original = File.ReadAllBytes(args[i + 1]);
+                var same = decoded != null && decoded.AsSpan().SequenceEqual(original);
+                failed |= !same;
+                lines.Add($"{Path.GetFileName(args[i])}: {(decoded == null ? "FAILED to decode" : same ? $"OK, {original.Length} bytes" : $"WRONG, {decoded.Length} bytes for {original.Length}")}");
+            }
+            File.WriteAllLines(args[1], lines);
+            return failed ? 1 : 0;
+        }
         if (args.Length > 1 && args[0] == "--probe")
         {
             // `KestrelLab.exe --probe <report.txt> <core dlls...>`: loads each core and says what it is (the package check).

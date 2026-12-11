@@ -151,7 +151,7 @@ public static partial class SaveImport
     {
         if (file.Length == 0) return null;
         if (file.AsSpan(0, Math.Min(4, file.Length)).SequenceEqual("TXL4"u8)) return AppleLz4.Decode(file.AsSpan(4));
-        if (file.AsSpan(0, Math.Min(4, file.Length)).SequenceEqual("TXLZ"u8)) return null; // the iPhone's LZFSE: not yet
+        if (file.AsSpan(0, Math.Min(4, file.Length)).SequenceEqual("TXLZ"u8)) return Kestrel.Emulation.AppleLzfse.Decode(file.AsSpan(4)); // older iPhone builds
         if (file.Length < 16 || !file.AsSpan(0, 7).SequenceEqual("RASTATE"u8)) return file;
         var at = 8;
         while (at + 8 <= file.Length)
