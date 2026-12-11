@@ -38,6 +38,8 @@ public sealed class SyncEngine
     private readonly Dictionary<string, HashSet<string>> _byHash = new();
     private readonly Dictionary<Guid, SyncCatalog> _catalogs = new();
     private readonly List<string> _ownCatalogFiles = new();
+    /// This PC's catalog as it is in the folder, to rewrite one an older build wrote differently.
+    private byte[]? _ownStored;
     private SyncCatalog _own;
 
     public const long PartSize = 32L << 20;
@@ -217,10 +219,15 @@ public sealed class SyncEngine
         foreach (var (file, id) in SyncLibrary.CatalogFiles(_root))
         {
             var relative = Path.GetRelativePath(_root, file).Replace('\\', '/');
-            if (id == _writer) _ownCatalogFiles.Add(relative);
-            using var document = JsonDocument.Parse(File.ReadAllBytes(file));
+            var bytes = File.ReadAllBytes(file);
+            using var document = JsonDocument.Parse(bytes);
             Release(file);
             var catalog = SyncLibrary.ParseCatalog(document.RootElement);
+            if (id == _writer)
+            {
+                _ownCatalogFiles.Add(relative);
+                if (_ownStored == null || catalog.Generation >= (_catalogs.TryGetValue(id, out var newest) ? newest.Generation : 0)) _ownStored = bytes;
+            }
             if (catalog.Format is < 1 or > SyncLibrary.CurrentFormat) throw new SyncException("This cloud library needs a newer Kestrel Lab.");
             if (catalog.Writer != id) throw new SyncException("The cloud catalog has the wrong device name.");
             if (!_catalogs.TryGetValue(id, out var seen) || catalog.Generation > seen.Generation) _catalogs[id] = catalog;
@@ -625,6 +632,8 @@ public sealed class SyncEngine
         }
 
         if (SyncWire.Catalog(_own).AsSpan().SequenceEqual(originalWire) is false
+            // Written by an older build in a form this one doesn't write (one the iPhone app couldn't read).
+            || (_ownStored != null && !_ownStored.AsSpan().SequenceEqual(originalWire))
             || (_catalogs.ContainsKey(_writer) && original.Format != SyncLibrary.CurrentFormat)
             || _ownCatalogFiles.Count > 1
             || (_ownCatalogFiles.Count == 1 && !_ownCatalogFiles[0].StartsWith("Devices/" + SyncLayout.Clean(_deviceName, "Device") + " [", StringComparison.Ordinal)))
