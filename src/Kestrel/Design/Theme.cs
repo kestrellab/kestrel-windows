@@ -103,10 +103,10 @@ public static class KTheme
     };
 
     /// The iPhone's glass: a little lighter at the top, as if lit from above.
-    public static IBrush GlassFill => Vertical((Color.FromArgb(0x3A, 0x9C, 0xA6, 0xC4), 0), (Color.FromArgb(0x24, 0x8C, 0x96, 0xB4), 1));
+    public static IBrush GlassFill => Vertical((Color.FromArgb(0x4C, 0xA8, 0xB2, 0xD0), 0), (Color.FromArgb(0x26, 0x8C, 0x96, 0xB4), 1));
 
     /// A glass edge: bright along the top, faint at the bottom.
-    public static IBrush Rim => Vertical((Colors.White.Opacity(0.28), 0), (Colors.White.Opacity(0.07), 1));
+    public static IBrush Rim => Vertical((Colors.White.Opacity(0.4), 0), (Colors.White.Opacity(0.08), 1));
 
     /// The glow under a selected or main button (Play, the chosen tab), in the brand's colours as on the iPhone.
     public static BoxShadows AccentGlow => new(new BoxShadow { OffsetY = 6, Blur = 30, Color = U.Opacity(0.55) },
@@ -135,9 +135,9 @@ public static class KTheme
     public static BoxShadows SheetShadow => new(new BoxShadow { OffsetY = 14, Blur = 30, Color = Colors.Black.Opacity(0.5) },
         new[]
         {
-            new BoxShadow { Blur = 46, Spread = 1, Color = U.Opacity(0.22) },
-            new BoxShadow { OffsetX = -10, OffsetY = -10, Blur = 40, Color = Violet.Opacity(0.16) },
-            new BoxShadow { OffsetX = 10, OffsetY = 10, Blur = 40, Color = V.Opacity(0.14) },
+            new BoxShadow { Blur = 40, Spread = 2, Color = U.Opacity(0.34) },
+            new BoxShadow { OffsetX = -10, OffsetY = -10, Blur = 36, Color = Violet.Opacity(0.26) },
+            new BoxShadow { OffsetX = 10, OffsetY = 10, Blur = 36, Color = V.Opacity(0.22) },
         });
 
     public static BoxShadows Shadow(Color color, double radius, double y) =>

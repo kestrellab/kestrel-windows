@@ -47,7 +47,7 @@ public sealed class SettingsView : IPage
             Width = 720,
             Margin = new Thickness(32),
             Background = new SolidColorBrush(KTheme.Substrate),
-            BorderBrush = KTheme.Tint(0.16),
+            BorderBrush = KTheme.Rim,
             BorderThickness = new Thickness(1),
             BoxShadow = KTheme.SheetShadow,
         };

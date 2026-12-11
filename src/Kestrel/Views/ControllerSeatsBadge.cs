@@ -50,7 +50,7 @@ public sealed class ControllerSeatsBadge : Border
             if (Charge(seat) is string charge) row.Children.Add(BatteryIcon(seat, 12));
             if (Charge(seat) is string words) row.Children.Add(KTheme.Mono(words, 11).With(t => t.VerticalAlignment = VerticalAlignment.Center));
             row.VerticalAlignment = VerticalAlignment.Center;
-            Child = _capsules ? KTheme.Capsule(row, KTheme.Tint(0.1), 30, 10) : row;
+            Child = _capsules ? KTheme.Capsule(row, KTheme.Tint(0.1), 30, 10).Glass() : row;
             return;
         }
         var small = seats.Count > 2;
