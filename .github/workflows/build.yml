@@ -141,6 +141,7 @@ jobs:
             mingw-w64-x86_64-binutils
             mingw-w64-x86_64-python
             mingw-w64-x86_64-ccache
+            mingw-w64-x86_64-SDL2
 
       - name: Build MAME from source
         if: steps.cache.outputs.cache-hit != 'true'

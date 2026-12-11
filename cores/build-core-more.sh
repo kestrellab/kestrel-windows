@@ -155,7 +155,7 @@ echo "$url/tree/$rev" > "$out/$name.SOURCE.txt"
 
 echo "Imports of $name.dll:"
 objdump -p "$out/$name.dll" | grep "DLL Name" | sort -u
-if objdump -p "$out/$name.dll" | grep "DLL Name" | grep -Eiq "libstdc|libgcc|libwinpthread|zlib1|libssp"; then
+if objdump -p "$out/$name.dll" | grep "DLL Name" | grep -Eiq "libstdc|libgcc|libwinpthread|zlib1|libssp|SDL2"; then
   echo "error: $name.dll still needs a MinGW runtime DLL" >&2
   exit 1
 fi

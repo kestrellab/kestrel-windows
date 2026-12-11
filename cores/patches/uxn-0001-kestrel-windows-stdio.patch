@@ -1,0 +1,25 @@
+diff --git a/src/libretro.zig b/src/libretro.zig
+index aa27ebe..6d048ed 100644
+--- a/src/libretro.zig
++++ b/src/libretro.zig
+@@ -5,8 +5,9 @@ const varvara = @import("uxn-varvara");
+ const allocator = std.heap.c_allocator;
+ var threaded: std.Io.Threaded = .init_single_threaded;
+ const io = threaded.io();
+-var stdout = std.Io.File.stdout().writer(io, &.{});
+-var stderr = std.Io.File.stderr().writer(io, &.{});
++// Kestrel Lab: on Windows the standard handles come from the process block at run time, so they are opened when a game loads.
++var stdout: @TypeOf(std.Io.File.stdout().writer(io, &.{})) = undefined;
++var stderr: @TypeOf(std.Io.File.stderr().writer(io, &.{})) = undefined;
+ 
+ const RETRO_API_VERSION: c_int = 1;
+ const RETRO_PIXEL_FORMAT_XRGB8888: c_int = 1;
+@@ -404,6 +405,8 @@ export fn retro_load_game(game: [*c]const struct_retro_game_info) bool {
+         return false;
+     };
+     emu.cpu = uxn.Cpu.init(emu.rom);
++    stdout = std.Io.File.stdout().writer(io, &.{});
++    stderr = std.Io.File.stderr().writer(io, &.{});
+     emu.sys = varvara.VarvaraDefault.init(allocator, io, null, &stdout.interface, &stderr.interface) catch {
+         return false;
+     };
