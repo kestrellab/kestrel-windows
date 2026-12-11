@@ -46,6 +46,9 @@
     <!-- Manual search (ScreenScraper): the app's developer login, from the SCREENSCRAPER_DEV_ID / _PASSWORD secrets. -->
     <AssemblyMetadata Include="ScreenScraperDevId" Value="$(ScreenScraperDevId)" />
     <AssemblyMetadata Include="ScreenScraperDevPassword" Value="$(ScreenScraperDevPassword)" />
+    <!-- Google Drive as a game source: Kestrel Lab's OAuth "Desktop app" client, from the GOOGLE_CLIENT_ID / _SECRET secrets. -->
+    <AssemblyMetadata Include="GoogleClientId" Value="$(GoogleClientId)" />
+    <AssemblyMetadata Include="GoogleClientSecret" Value="$(GoogleClientSecret)" />
   </ItemGroup>
 
   <ItemGroup>

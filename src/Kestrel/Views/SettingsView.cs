@@ -722,6 +722,10 @@ public sealed class SettingsView : IPage
         form.Children.Add(Section(null,
             "Or choose the folder your iPhone syncs to with OneDrive, Dropbox or Google Drive, as their Windows apps mirror it. Kestrel Lab reads the Kestrel Lab Sync folder there. This version lists what is in it; syncing saves both ways comes next.",
             Row(settings.SyncFolder ?? "Choose another folder", Chevron(settings.SyncFolder == null ? "" : "Change"), () => _ = ChooseSyncFolder(), Icons.Folder)));
+        form.Children.Add(Section("Google Drive",
+            "Add games straight from Google Drive, without Google Drive for desktop: connect once, tick folders, and Kestrel Lab finds the games in them. Only the games you pick download, into the data folder.",
+            Row(Sync.GoogleDrive.Connected ? "Browse Google Drive" : "Connect Google Drive",
+                Chevron(Sync.GoogleDrive.Connected ? Sync.GoogleDrive.Email ?? "Connected" : ""), () => _app.Window.ShowSheet(new GoogleDriveView(_app)), Icons.Cloud)));
         // Where each cloud folder is, and how to keep it off C: (it fills easily).
         var providers = Sync.CloudFiles.Find();
         if (providers.Count > 0)

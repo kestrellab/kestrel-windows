@@ -15,6 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Cloud, "Games from Google Drive",
+            "Settings › Cloud Sync › Google Drive: connect your account, tick folders, and Kestrel Lab finds the games in them. Tick the ones you want and they download into your library, no Google Drive app needed."),
         (Icons.SaveState, "Export and import saves",
             "A game's page can export its in-game save, or a PlayStation memory card, and import one from another emulator. The save it replaces is kept beside it."),
         (Icons.Ethernet, "Game language",

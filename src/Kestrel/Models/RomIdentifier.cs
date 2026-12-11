@@ -164,6 +164,9 @@ public static class RomIdentifier
     }
 
     /// Extensions the add-files picker offers.
+    /// The console an extension always means, without reading the file (null for disc images and other shared ones).
+    public static GameSystem? FromExtension(string ext) => ByExtension.TryGetValue(ext.TrimStart('.'), out var system) ? system : null;
+
     public static IEnumerable<string> KnownExtensions => ByExtension.Keys.Concat(new[] { "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin", "zip", "7z", "xex" });
 
     /// The console a cartridge file inside an archive belongs to, by its name (headers are checked once unpacked).
