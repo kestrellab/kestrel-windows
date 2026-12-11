@@ -103,6 +103,7 @@ public sealed class GameDetailView : IPage
         }
         if (game.PlaySeconds > 0) Chip(Icons.Hourglass, $"{Game.PlaytimeText(game.PlaySeconds)} played");
         Chip(Icons.Drive, game.SizeText);
+        if (game.FactsText is string facts) Chip(Icons.Info, facts);
         Chip(Icons.Calendar, $"Added {game.AddedAt.ToLocalTime():MMM d, yyyy}");
 
         var playable = CoreCatalog.CanPlay(game.System);
@@ -139,6 +140,21 @@ public sealed class GameDetailView : IPage
             cells.Children.Add(Focusable(Cell(achievementsTitle, Icons.StarFill), () =>
                 _app.Window.ShowSheet(new AchievementsView(game, () => _app.Window.ShowSheet(new GameDetailView(_app, _game)), _app)), 18, 1.03).Pad(5, 5, 5, 5));
         }
+        // Collections (the iPhone's CollectionMenu on the game page) and the game's year, genre and players.
+        var inLists = _app.Library.Collections.Count(c => c.GameIds.Contains(game.Id));
+        Control? listsCell = null;
+        listsCell = Focusable(Cell(inLists == 0 ? "Add to a collection" : inLists == 1 ? "In 1 collection" : $"In {inLists} collections", Icons.List), () =>
+        {
+            var source = HomeView.CollectionsItem(_app, game);
+            var entries = source.Items.Cast<object>().ToList();
+            source.Items.Clear();
+            var menu = new ContextMenu();
+            foreach (var entry in entries) menu.Items.Add(entry);
+            menu.Closed += (_, _) => _app.Window.ShowSheet(new GameDetailView(_app, _game));
+            menu.Open(listsCell!);
+        }, 18, 1.03);
+        cells.Children.Add(listsCell.Pad(5, 5, 5, 5));
+        cells.Children.Add(Focusable(Cell("Year, genre, players", Icons.Info), () => _ = EditFactsAsync(), 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(CoverArt.PathFor(game) != null
             ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
@@ -448,5 +464,22 @@ public sealed class GameDetailView : IPage
                 _app.Window.CloseSheet();
                 break;
         }
+    }
+
+    /// The player's own year, genre and players (the iPhone's GameFactsEditor); an empty field is cleared.
+    private async Task EditFactsAsync()
+    {
+        var game = _game;
+        var answers = await TextPrompt.AskAsync(_app.Window, "Year, genre and players", new[]
+        {
+            ("Release year", game.ReleaseYear?.ToString() ?? ""),
+            ("Genre", game.Genre ?? ""),
+            ("Number of players", game.Players?.ToString() ?? ""),
+        });
+        if (answers == null) return;
+        int? year = int.TryParse(answers[0].Trim(), out var y) && y is >= 1950 and <= 2100 ? y : null;
+        int? players = int.TryParse(answers[2].Trim(), out var n) && n is >= 1 and <= 64 ? n : null;
+        _app.Library.SetFacts(game, year, answers[1], players);
+        _app.Window.ShowSheet(new GameDetailView(_app, _game));
     }
 }

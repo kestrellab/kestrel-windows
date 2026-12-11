@@ -15,6 +15,10 @@ public sealed class HomeView : IPage
     private GameSystem? _system;
     /// The Newly added chip: the newest additions, every console.
     private bool _newly;
+    /// The Favorites chip, or one of the player's collections (the iPhone's LibraryFilter), and a genre.
+    private bool _favorites;
+    private Guid? _collection;
+    private string? _genre;
     private string _query = "";
     private int _quickIndex;
     private bool _active;
@@ -90,7 +94,11 @@ public sealed class HomeView : IPage
 
     public void Refresh()
     {
-        var games = (_newly ? _app.Library.NewlyAdded : _app.Library.GamesIn(_system))
+        var collection = _collection is Guid id ? _app.Library.Collections.FirstOrDefault(c => c.Id == id) : null;
+        if (collection == null) _collection = null;
+        var games = (_newly ? _app.Library.NewlyAdded : collection != null ? _app.Library.GamesIn(collection) : _app.Library.GamesIn(_system))
+            .Where(game => !_favorites || game.IsFavorite)
+            .Where(game => _genre == null || string.Equals(game.Genre, _genre, StringComparison.CurrentCultureIgnoreCase))
             .Where(game => _query.Length == 0 || game.DisplayTitle.Contains(_query, StringComparison.CurrentCultureIgnoreCase)).ToList();
         var page = new StackPanel { Spacing = 26, Margin = new Thickness(0, 0, 0, 40) };
         page.Children.Add(KTheme.Display("Library", 34).With(t => t.Margin = new Thickness(20, 0, 20, -12)));
@@ -217,16 +225,43 @@ public sealed class HomeView : IPage
         };
         var heading = new Grid();
         heading.Children.Add(Header("Your games", subtitle));
-        if (!_newly) heading.Children.Add(sort);
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20, 0) };
+        // Genre (from the libretro database or the player's own), once any game has one.
+        var genres = library.GenresInLibrary;
+        if (genres.Count > 0)
+        {
+            var genreChoices = genres.Prepend("Any genre").ToList();
+            var genre = new ComboBox { ItemsSource = genreChoices, MinWidth = 150, SelectedIndex = _genre == null ? 0 : Math.Max(0, genreChoices.IndexOf(_genre)) };
+            genre.SelectionChanged += (_, _) =>
+            {
+                var picked = genre.SelectedIndex <= 0 ? null : genreChoices[genre.SelectedIndex];
+                if (picked == _genre) return;
+                _genre = picked;
+                Refresh();
+            };
+            tools.Children.Add(genre);
+        }
+        sort.Margin = new Thickness(0);
+        if (!_newly) tools.Children.Add(sort);
+        heading.Children.Add(tools);
         section.Children.Add(heading);
 
         var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(20, 0) };
-        chips.Children.Add(Chip("All", _system == null && !_newly, () => { _system = null; _newly = false; _quickIndex = 0; Refresh(); }));
-        chips.Children.Add(Chip("Newly added", _newly, () => { _system = null; _newly = true; _quickIndex = 0; Refresh(); }));
+        var plain = _system == null && !_newly && !_favorites && collection == null;
+        chips.Children.Add(Chip("All", plain, () => { Clear(); Refresh(); }));
+        chips.Children.Add(Chip("Newly added", _newly, () => { Clear(); _newly = true; Refresh(); }));
+        if (library.Games.Any(g => g.IsFavorite)) chips.Children.Add(Chip("\u2605 Favorites", _favorites, () => { Clear(); _favorites = true; Refresh(); }));
+        foreach (var list in library.Collections)
+        {
+            var chosen = list;
+            var chip = Chip(list.Name, collection == list, () => { Clear(); _collection = chosen.Id; Refresh(); });
+            chip.ContextMenu = CollectionMenu(list);
+            chips.Children.Add(chip);
+        }
         foreach (var system in library.SystemsInLibrary)
         {
             var value = system;
-            chips.Children.Add(Chip(system.Tag(), _system == system && !_newly, () => { _system = value; _newly = false; _quickIndex = 0; Refresh(); }));
+            chips.Children.Add(Chip(system.Tag(), _system == system && !_newly && !_favorites && collection == null, () => { Clear(); _system = value; Refresh(); }));
         }
         section.Children.Add(new ScrollViewer { Content = chips, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
 
@@ -283,13 +318,55 @@ public sealed class HomeView : IPage
         return section;
     }
 
+    private void Clear()
+    {
+        _system = null;
+        _newly = _favorites = false;
+        _collection = null;
+        _quickIndex = 0;
+    }
+
     private ContextMenu ContextMenuFor(Game game)
     {
         var favorite = new MenuItem { Header = game.IsFavorite ? "Remove favorite" : "Favorite" };
         favorite.Click += (_, _) => _app.Library.ToggleFavorite(game);
         var remove = new MenuItem { Header = "Remove from library" };
         remove.Click += (_, _) => _app.Library.Remove(game);
-        return new ContextMenu { Items = { favorite, remove } };
+        return new ContextMenu { Items = { favorite, CollectionsItem(_app, game), remove } };
+    }
+
+    /// "Collections" in a game's menu: a tick for each list the game is in, and a new list (the iPhone's CollectionMenu).
+    public static MenuItem CollectionsItem(AppModel app, Game game)
+    {
+        var item = new MenuItem { Header = "Collections" };
+        foreach (var list in app.Library.Collections)
+        {
+            var chosen = list;
+            var entry = new MenuItem { Header = list.Name, ToggleType = MenuItemToggleType.CheckBox, IsChecked = list.GameIds.Contains(game.Id) };
+            entry.Click += (_, _) => app.Library.Toggle(game, chosen);
+            item.Items.Add(entry);
+        }
+        if (app.Library.Collections.Count > 0) item.Items.Add(new Separator());
+        var create = new MenuItem { Header = "New collection…" };
+        create.Click += async (_, _) =>
+        {
+            if (await TextPrompt.AskAsync(app.Window, "New collection", $"A name for the new list (with {game.DisplayTitle} in it)") is string name)
+                app.Library.CreateCollection(name, game);
+        };
+        item.Items.Add(create);
+        return item;
+    }
+
+    private ContextMenu CollectionMenu(GameCollection list)
+    {
+        var rename = new MenuItem { Header = "Rename…" };
+        rename.Click += async (_, _) =>
+        {
+            if (await TextPrompt.AskAsync(_app.Window, "Rename collection", "Name", list.Name) is string name) _app.Library.RenameCollection(list, name);
+        };
+        var delete = new MenuItem { Header = "Delete collection (the games stay)" };
+        delete.Click += (_, _) => { if (_collection == list.Id) _collection = null; _app.Library.DeleteCollection(list); };
+        return new ContextMenu { Items = { rename, delete } };
     }
 
     private static Control Chip(string title, bool selected, Action action)

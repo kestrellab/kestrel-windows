@@ -92,6 +92,7 @@ public static class AppPaths
             key.SetValue(RegistryValue, target);
     }
     public static string LibraryFile => Path.Combine(Root, "library.json");
+    public static string CollectionsFile => Path.Combine(Root, "collections.json");
     public static string SettingsFile => Path.Combine(Root, "settings.json");
     /// Battery saves: Saves\<game id>.sav, as on iOS.
     public static string Saves => Ensure(Path.Combine(Root, "Saves"));
@@ -274,6 +275,7 @@ public sealed class LibraryStore
             }
         }
         catch (Exception error) { Log.Write("library: " + error.Message); }
+        store.LoadCollections();
         return store;
     }
 
@@ -305,12 +307,13 @@ public sealed class LibraryStore
             "recentlyPlayed" => games.OrderByDescending(game => game.LastPlayedAt ?? DateTime.MinValue).ThenBy(game => game.DisplayTitle, byTitle),
             "playtime" => games.OrderByDescending(game => game.PlaySeconds).ThenBy(game => game.DisplayTitle, byTitle),
             "recentlyAdded" => games.OrderByDescending(game => game.AddedAt).ThenBy(game => game.DisplayTitle, byTitle),
+            "releaseYear" => games.OrderByDescending(game => game.ReleaseYear ?? int.MinValue).ThenBy(game => game.DisplayTitle, byTitle),
             _ => games.OrderBy(game => game.DisplayTitle, byTitle),
         };
     }
 
     public static readonly (string Value, string Label)[] Sorts =
-        { ("title", "Title"), ("recentlyPlayed", "Recently played"), ("playtime", "Most played"), ("recentlyAdded", "Recently added") };
+        { ("title", "Title"), ("recentlyPlayed", "Recently played"), ("playtime", "Most played"), ("recentlyAdded", "Recently added"), ("releaseYear", "Release year") };
 
     /// The games added most recently, newest first (the Newly added tab).
     public IReadOnlyList<Game> NewlyAdded => Games.OrderByDescending(game => game.AddedAt).Take(40).ToList();
@@ -606,9 +609,114 @@ public sealed class LibraryStore
         NotifyChanged();
     }
 
+    // MARK: Collections (the iPhone's LibraryStore collections)
+
+    public List<GameCollection> Collections { get; private set; } = new();
+
+    private void LoadCollections()
+    {
+        try
+        {
+            if (File.Exists(AppPaths.CollectionsFile))
+                Collections = JsonSerializer.Deserialize<List<GameCollection>>(File.ReadAllText(AppPaths.CollectionsFile), Options) ?? new();
+        }
+        catch (Exception error) { Log.Write("collections: " + error.Message); }
+    }
+
+    private void SaveCollections()
+    {
+        try { AtomicFile.Write(AppPaths.CollectionsFile, JsonSerializer.SerializeToUtf8Bytes(Collections, Options)); }
+        catch (Exception error) { Log.Write("collections: " + error.Message); }
+        Changed?.Invoke();
+    }
+
+    public GameCollection? CreateCollection(string name, Game? with = null)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length == 0) return null;
+        var collection = new GameCollection { Name = trimmed.Length > 60 ? trimmed[..60] : trimmed };
+        if (with != null) collection.GameIds.Add(with.Id);
+        Collections.Add(collection);
+        SaveCollections();
+        return collection;
+    }
+
+    public void RenameCollection(GameCollection collection, string name)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length == 0) return;
+        collection.Name = trimmed.Length > 60 ? trimmed[..60] : trimmed;
+        SaveCollections();
+    }
+
+    public void DeleteCollection(GameCollection collection)
+    {
+        Collections.Remove(collection);
+        SaveCollections();
+    }
+
+    public void Toggle(Game game, GameCollection collection)
+    {
+        if (!collection.GameIds.Remove(game.Id)) collection.GameIds.Add(game.Id);
+        SaveCollections();
+    }
+
+    public IEnumerable<Game> GamesIn(GameCollection collection) => GamesIn((GameSystem?)null).Where(game => collection.GameIds.Contains(game.Id));
+
+    // MARK: Year, genre and players
+
+    /// The player's own values from the game page; null clears a field.
+    public void SetFacts(Game game, int? year, string? genre, int? players)
+    {
+        game.ReleaseYear = year;
+        game.Genre = string.IsNullOrWhiteSpace(genre) ? null : genre.Trim();
+        game.Players = players;
+        game.FactsChecked = true;
+        NotifyChanged();
+    }
+
+    private bool _fillingFacts;
+
+    /// Looks up year, genre and players for every game not looked up yet, one at a time, filling only empty fields.
+    /// Stops when the database can't be reached; the next call tries again.
+    public async Task FillMissingFactsAsync()
+    {
+        if (_fillingFacts) return;
+        _fillingFacts = true;
+        var changed = false;
+        try
+        {
+            foreach (var game in Games.Where(g => !g.FactsChecked).ToList())
+            {
+                if (!GameFactsDatabase.Covers(game.System)) { game.FactsChecked = true; changed = true; continue; }
+                // Discs are looked up by the ID their emulator reports, so they wait until they've been played once.
+                if (game.System is GameSystem.ps1 or GameSystem.ps2 or GameSystem.psp or GameSystem.gamecube or GameSystem.wii && game.MediaId == null) continue;
+                var (result, facts) = await GameFactsDatabase.FactsAsync(game);
+                if (result == GameFactsDatabase.Lookup.unavailable) break;
+                if (facts != null)
+                {
+                    game.ReleaseYear ??= facts.Year;
+                    game.Genre ??= facts.Genre;
+                    game.Players ??= facts.Players;
+                }
+                game.FactsChecked = true;
+                changed = true;
+            }
+        }
+        catch (Exception error) { Log.Write("game facts: " + error.Message); }
+        finally
+        {
+            _fillingFacts = false;
+            if (changed) NotifyChanged();
+        }
+    }
+
+    public IReadOnlyList<string> GenresInLibrary => Games.Select(g => g.Genre).OfType<string>().Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g).ToList();
+
     public void Remove(Game game)
     {
         Games.Remove(game);
+        if (Collections.Any(c => c.GameIds.Remove(game.Id))) SaveCollections();
         // A 3DS game's decrypted copy goes with it (it can be large).
         if (game.System == GameSystem.n3ds) Emulation.N3dsDecryption.Forget(game);
         NotifyChanged();

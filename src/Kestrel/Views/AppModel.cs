@@ -184,6 +184,8 @@ public sealed class AppModel
         Sync.WifiSyncServer.PhoneProgressChanged = () => Avalonia.Threading.Dispatcher.UIThread.Post(() => SyncChanged?.Invoke());
         Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromSeconds(5));
         Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = CheckForUpdatesAsync(quiet: true), TimeSpan.FromSeconds(20));
+        // Year, genre and players for games not looked up yet (the iPhone's fillMissingFacts).
+        Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = Library.FillMissingFactsAsync(), TimeSpan.FromSeconds(30));
         if (Settings.WifiSync)
         {
             try { Sync.WifiSyncServer.Start(); }
@@ -606,6 +608,7 @@ public sealed class AppModel
 
     public void FindNewManuals()
     {
+        if (Playing == null) _ = Library.FillMissingFactsAsync();
         if (!Settings.AutoDownloadManuals || !ScreenScraper.IsReady || Playing != null || ManualSearch.Shared.IsRunning) return;
         var since = _manualsSince;
         _manualsSince = DateTime.UtcNow;
@@ -743,6 +746,7 @@ public sealed class AppModel
                 _ = RelaunchWithSaveAsync(game, session, pending.path);
                 return;
             }
+            _ = Library.FillMissingFactsAsync();
             // The session has written its last battery save by now (the window closes after it).
             Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromSeconds(2));
             Window.Aurora.Animating = true;

@@ -29,6 +29,26 @@ public sealed class Game
     /// files whose ID can't be read without the emulator (GCZ, WBFS, encrypted 3DS games). Texture packs use it.
     public string? MediaId { get; set; }
 
+    /// Release year, genre and number of players: from the libretro database (GameFactsDatabase) or the player's own.
+    public int? ReleaseYear { get; set; }
+    public string? Genre { get; set; }
+    public int? Players { get; set; }
+    /// The database was asked (or the player set them), so it isn't asked again.
+    public bool FactsChecked { get; set; }
+
+    /// "1991 · Platform · 2 players", or null with none.
+    public string? FactsText
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (ReleaseYear is int year) parts.Add(year.ToString());
+            if (!string.IsNullOrEmpty(Genre)) parts.Add(Genre!);
+            if (Players is int players) parts.Add(players == 1 ? "1 player" : $"{players} players");
+            return parts.Count > 0 ? string.Join(" · ", parts) : null;
+        }
+    }
+
     public string DisplayTitle => string.IsNullOrEmpty(CustomTitle) ? Title : CustomTitle!;
 
     public string SizeText => FormatBytes(SizeBytes);

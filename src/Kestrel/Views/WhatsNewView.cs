@@ -39,6 +39,8 @@ public sealed class WhatsNewView : IPage
             "Settings › Playing › Run-ahead (and per game in Game settings) shows the game a frame or two ahead, so buttons feel quicker, as on iPhone."),
         (Icons.Controller, "Wii controllers",
             "Each Wii game starts with the controller it suits: Remote and Nunchuk, sideways Remote or Classic Controller, or play with a real Wii Remote. MotionPlus and swinging with the right stick too, in Game settings."),
+        (Icons.List, "Collections",
+            "Make your own lists of games (right-click a game › Collections) and pick them beside the consoles, plus Favorites, genre and release year, filled in from the libretro database or by you on the game page."),
         (Icons.Tray, "PS3 packages",
             "Add a PS3 .pkg (and its .rap licence) and Kestrel Lab installs it with RPCS3, then lists the game. Updates and DLC go in beside their game."),
     };
