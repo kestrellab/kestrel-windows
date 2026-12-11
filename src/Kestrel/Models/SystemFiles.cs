@@ -346,7 +346,8 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         if (Id == "switchFirmware") { Emulation.ExternalEmulator.RemoveSwitchFirmware(); return; }
         if (Id == "vitaFirmware")
         {
-            foreach (var drive in new[] { "os0", "vs0", "sa0", "pd0" } // never ux0, ur0 or uma0: the player's games and saves)
+            // Never ux0, ur0 or uma0: the player's installed games and saves.
+            foreach (var drive in new[] { "os0", "vs0", "sa0", "pd0" })
                 try { Directory.Delete(Path.Combine(AppPaths.Root, "Emulators", Emulation.ExternalEmulator.Vita3K.Name, "fs", drive), recursive: true); } catch (IOException) { }
             return;
         }
