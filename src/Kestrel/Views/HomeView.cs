@@ -13,6 +13,8 @@ public sealed class HomeView : IPage
     private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly TextBox _search;
     private GameSystem? _system;
+    /// The Newly added chip: the newest additions, every console.
+    private bool _newly;
     private string _query = "";
     private int _quickIndex;
     private bool _active;
@@ -88,7 +90,7 @@ public sealed class HomeView : IPage
 
     public void Refresh()
     {
-        var games = _app.Library.GamesIn(_system)
+        var games = (_newly ? _app.Library.NewlyAdded : _app.Library.GamesIn(_system))
             .Where(game => _query.Length == 0 || game.DisplayTitle.Contains(_query, StringComparison.CurrentCultureIgnoreCase)).ToList();
         var page = new StackPanel { Spacing = 26, Margin = new Thickness(0, 0, 0, 40) };
         page.Children.Add(KTheme.Display("Library", 34).With(t => t.Margin = new Thickness(20, 0, 20, -12)));
@@ -202,11 +204,12 @@ public sealed class HomeView : IPage
         section.Children.Add(Header("Your games", subtitle));
 
         var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(20, 0) };
-        chips.Children.Add(Chip("All", _system == null, () => { _system = null; _quickIndex = 0; Refresh(); }));
+        chips.Children.Add(Chip("All", _system == null && !_newly, () => { _system = null; _newly = false; _quickIndex = 0; Refresh(); }));
+        chips.Children.Add(Chip("Newly added", _newly, () => { _system = null; _newly = true; _quickIndex = 0; Refresh(); }));
         foreach (var system in library.SystemsInLibrary)
         {
             var value = system;
-            chips.Children.Add(Chip(system.Tag(), _system == system, () => { _system = value; _quickIndex = 0; Refresh(); }));
+            chips.Children.Add(Chip(system.Tag(), _system == system && !_newly, () => { _system = value; _newly = false; _quickIndex = 0; Refresh(); }));
         }
         section.Children.Add(new ScrollViewer { Content = chips, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
 

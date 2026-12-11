@@ -452,19 +452,27 @@ public sealed class AppModel
     /// The first drive scan believed file extensions alone and took cache files for games; take those out once.
     private bool _fetchingCovers;
 
-    /// Fetches box art for games without a picture, one at a time in the background. A game that wasn't found is
-    /// remembered for two weeks, so it isn't asked for at every start.
-    public async void FetchCovers()
+    /// Fetches box art for games without a picture, one at a time in the background, taking only art named for the
+    /// very same game (CoverArt.FetchAsync). A game that wasn't found is remembered for two weeks, so it isn't asked
+    /// for at every start. `now`: the player's Fetch box art now, which also tries the games missed lately and says
+    /// what it found.
+    public async void FetchCovers(bool now = false)
     {
-        if (_fetchingCovers || !Settings.FetchCovers) return;
+        if (_fetchingCovers)
+        {
+            if (now) Window.ShowToast("Already looking for box art");
+            return;
+        }
+        if (!now && !Settings.FetchCovers) return;
         _fetchingCovers = true;
+        var found = 0;
         try
         {
-            var missed = CoverArt.Missed();
-            var found = 0;
+            if (now) Window.ShowToast("Looking for box art");
+            var missed = now ? new HashSet<Guid>() : CoverArt.Missed();
             foreach (var game in Library.Games.ToList())
             {
-                if (!Settings.FetchCovers) break;
+                if (!now && !Settings.FetchCovers) break;
                 if (missed.Contains(game.Id) || CoverArt.Declined(game) || CoverArt.PathFor(game) != null) continue;
                 switch (await CoverArt.FetchAsync(game))
                 {
@@ -488,6 +496,7 @@ public sealed class AppModel
         }
         catch (Exception error) { Log.Write("covers: " + error.Message); }
         finally { _fetchingCovers = false; }
+        if (now) Window.ShowToast(found == 0 ? "No new box art found: games without it have no exact match" : found == 1 ? "Found box art for 1 game" : $"Found box art for {found} games");
     }
 
     public async void TidyDriveScanOnce()

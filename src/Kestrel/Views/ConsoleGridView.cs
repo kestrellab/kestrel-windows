@@ -13,12 +13,14 @@ public sealed class ConsoleGridView : IPage
     {
         public sealed record All : Tab;
         public sealed record Recent : Tab;
+        public sealed record Newly : Tab;
         public sealed record System(GameSystem Value) : Tab;
 
         public string Title => this switch
         {
             All => "All",
             Recent => "Recent",
+            Newly => "Newly added",
             System s => s.Value.Tag(),
             _ => "",
         };
@@ -154,6 +156,7 @@ public sealed class ConsoleGridView : IPage
     {
         var tabs = new List<Tab> { new Tab.All() };
         if (RecentGames.Count > 0) tabs.Add(new Tab.Recent());
+        if (_app.Library.Games.Count > 0) tabs.Add(new Tab.Newly());
         tabs.AddRange(_app.Library.SystemsInLibrary.Select(system => (Tab)new Tab.System(system)));
         return tabs;
     }
@@ -167,6 +170,7 @@ public sealed class ConsoleGridView : IPage
     {
         Tab.All => _app.Library.GamesIn(null).Select(game => (Item)new Item.GameItem(game)).Append(new Item.Add()).ToList(),
         Tab.Recent => RecentGames.Select(game => (Item)new Item.GameItem(game)).ToList(),
+        Tab.Newly => _app.Library.NewlyAdded.Select(game => (Item)new Item.GameItem(game)).ToList(),
         Tab.System s => _app.Library.GamesIn(s.Value).Select(game => (Item)new Item.GameItem(game)).Append(new Item.Add()).ToList(),
         _ => new List<Item>(),
     };

@@ -264,6 +264,9 @@ public sealed class LibraryStore
         Games.Where(game => system == null || game.System == system)
             .OrderBy(game => game.DisplayTitle, StringComparer.CurrentCultureIgnoreCase);
 
+    /// The games added most recently, newest first (the Newly added tab).
+    public IReadOnlyList<Game> NewlyAdded => Games.OrderByDescending(game => game.AddedAt).Take(40).ToList();
+
     public IReadOnlyList<Game> RecentGames =>
         Games.Where(game => game.LastPlayedAt != null).OrderByDescending(game => game.LastPlayedAt).ToList();
 

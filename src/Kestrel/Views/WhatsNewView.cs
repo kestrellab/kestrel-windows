@@ -15,6 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Clock, "Newly added",
+            "The library has a Newly added tab after Recent, and a Newly added bubble on the home page: the games you added last, newest first."),
+        (Icons.Photo, "Fetch box art now",
+            "Settings › Library › Box art has Fetch box art now, which looks again for every game without a picture. Games you add get box art by themselves, but only art named for that very same game: a near match is never taken. Pick any other picture from a game's page."),
         (Icons.Sliders, "Settings in groups",
             "Settings opens on a row of bubbles, Display, Playing, Library, Controls, Data and About, so each group is a short page instead of one long scroll. LB and RB (or [ and ]) move between them."),
         (Icons.Sparkle, "Screen effect previews",

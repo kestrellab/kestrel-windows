@@ -232,13 +232,12 @@ public static class CoverArt
         return Outcome.Found;
     }
 
-    /// The title as listed, then without a trailing copy number ("Mario Kart 8 Deluxe 2" when the library has two).
+    /// The title without region and version tags. Only that: box art is taken by itself only for the very same game,
+    /// and a shortened title ("Super Mario Bros. 3" without its 3) would name another one.
     private static IEnumerable<string> TitleTries(string title)
     {
         var clean = Regex.Replace(title, @"\s*[\(\[][^\)\]]*[\)\]]", "").Trim();
         if (clean.Length > 0) yield return clean;
-        var shorter = Regex.Replace(clean, @"\s+\d$", "");
-        if (shorter != clean && shorter.Length > 0) yield return shorter;
     }
 
     /// A picture a player can pick in the cover picker.
@@ -294,13 +293,13 @@ public static class CoverArt
         // The database replaces these characters in file names.
         var direct = string.Concat(original.Select(c => "&*/:`<>?\\|\"".Contains(c) ? '_' : c));
         var data = await DownloadAsync(repository, direct, cancel);
-        if (data == null && BestMatch(game.Title, await ListingAsync(game.System, repository, cancel)) is string name)
+        if (data == null && BestMatch(game.Title, await ListingAsync(game.System, repository, cancel), exact: true) is string name)
             data = await DownloadAsync(repository, name, cancel);
         return data;
     }
 
-    /// Portrait covers (600×900) from SteamGridDB for a title: the game it knows by that name, else (`exactOnly` off, or
-    /// when its nearest guess starts the same way) its nearest guess. `ok`: the service answered.
+    /// Portrait covers (600×900) from SteamGridDB for a title: the game it knows by that name; with `exactOnly` off,
+    /// else one whose name starts the same way, else its nearest guess. `ok`: the service answered.
     private static async Task<(List<CoverOption> grids, bool ok)> SteamGridDBAsync(string title, bool exactOnly, int limit, CancellationToken cancel, string dimensions = "600x900")
     {
         var none = new List<CoverOption>();
@@ -323,7 +322,8 @@ public static class CoverArt
             var wanted = Key(clean);
             var games = found.EnumerateArray().Select(g => (Id: g.GetProperty("id").GetInt64(), Name: g.GetProperty("name").GetString() ?? "")).ToList();
             var match = games.FirstOrDefault(g => Key(g.Name) == wanted);
-            if (match.Name == null || match.Name.Length == 0)
+            // Taken by itself (exactOnly): only the game with this very name, never one whose name starts the same.
+            if ((match.Name == null || match.Name.Length == 0) && !exactOnly)
                 match = games.FirstOrDefault(g => Key(g.Name) is var k && k.Length > 0 && (k.StartsWith(wanted, StringComparison.Ordinal) || wanted.StartsWith(k, StringComparison.Ordinal)));
             if ((match.Name == null || match.Name.Length == 0) && !exactOnly && games.Count > 0) match = games[0];
             if (match.Name == null || match.Name.Length == 0) return (none, true);
@@ -424,12 +424,14 @@ public static class CoverArt
         return string.Concat(words);
     }
 
-    public static string? BestMatch(string title, List<string> names)
+    /// The database name for a title: the same name once region tags, punctuation, articles and case are set aside;
+    /// unless `exact`, else a name that starts with the title.
+    public static string? BestMatch(string title, List<string> names, bool exact = false)
     {
         var wanted = Key(title);
         if (wanted.Length < 3) return null;
         var candidates = names.Where(name => Key(name) == wanted).ToList();
-        if (candidates.Count == 0 && wanted.Length >= 6) candidates = names.Where(name => Key(name).StartsWith(wanted, StringComparison.Ordinal)).ToList();
+        if (candidates.Count == 0 && !exact && wanted.Length >= 6) candidates = names.Where(name => Key(name).StartsWith(wanted, StringComparison.Ordinal)).ToList();
         static int Rank(string name) => name.Contains("(USA") ? 0 : name.Contains("(World") ? 1 : name.Contains("(Europe") ? 2 : 3;
         return candidates.OrderBy(Rank).ThenBy(name => name.Length).FirstOrDefault();
     }
