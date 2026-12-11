@@ -90,6 +90,7 @@ public sealed class ExternalEmulator
             info.ArgumentList.Add("--discord=false");
             info.ArgumentList.Add("--fullscreen=false");
             info.ArgumentList.Add("--show_profiler=false");
+            foreach (var argument in EmulatorOptions.XeniaArguments(game)) info.ArgumentList.Add(argument);
             info.ArgumentList.Add(game.Path);
         }
         else if (System == GameSystem.nintendoSwitch2)
@@ -102,6 +103,9 @@ public sealed class ExternalEmulator
             foreach (var file in new[] { SwitchKeysFile, SwitchTitleKeysFile })
                 if (File.Exists(file)) File.Copy(file, Path.Combine(keys, Path.GetFileName(file)), overwrite: true);
             info.Environment["KESTREL_AUTOMAP"] = "1"; // player 1 on the first controller (Kestrel Lab's patch)
+            // The game's Game settings, as a config file of its own (written fresh each start; Lichii fills in the rest).
+            info.ArgumentList.Add("-c");
+            info.ArgumentList.Add(GameConfig(game, "ini", EmulatorOptions.LichiiConfig(game)));
             info.ArgumentList.Add("-g");
             info.ArgumentList.Add(game.Path);
         }
@@ -111,10 +115,21 @@ public sealed class ExternalEmulator
             info.Environment["RPCS3_CONFIG_DIR"] = DataFolder + Path.DirectorySeparatorChar;
             info.ArgumentList.Add("--no-gui");
             info.ArgumentList.Add("--allow-any-location");
+            // The game's Game settings, which RPCS3 applies over its own config.
+            info.ArgumentList.Add("--config");
+            info.ArgumentList.Add(GameConfig(game, "yml", EmulatorOptions.Rpcs3Config(game)));
             info.ArgumentList.Add(game.Path);
         }
         Log.Write($"start {Name}: {info.FileName} {string.Join(' ', info.ArgumentList)}");
         return Process.Start(info) ?? throw new InvalidOperationException($"{Name} didn't start.");
+    }
+
+    /// Writes one game's settings file in the emulator's data folder and returns its path.
+    private string GameConfig(Game game, string extension, string text)
+    {
+        var file = Path.Combine(AppPaths.Ensure(Path.Combine(DataFolder, "kestrel-games")), $"{game.Id}.{extension}");
+        File.WriteAllText(file, text);
+        return file;
     }
 
     /// The first time: player 1 on the first XInput controller (RPCS3 otherwise starts on the keyboard).

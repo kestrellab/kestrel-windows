@@ -15,6 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Sliders, "Emulator settings for Switch, Xbox 360, PS3 and Switch 2 games",
+            "Pause one of these games and open Game settings: that emulator's own options for the game, such as resolution, docked or handheld, aspect ratio, VSync, graphics API and texture filtering. Language, volume and controllers keep following Kestrel Lab's settings."),
+        (Icons.Tray, "Switch updates and DLC",
+            "Updates and DLC you add with a Switch game load with it again: Kestrel Lab picks the newest update and every DLC that belongs to the game."),
         (Icons.Cloud, "Games from Google Drive",
             "Settings › Cloud Sync › Google Drive: connect your account, tick folders, and Kestrel Lab finds the games in them. Tick the ones you want and they download into your library, no Google Drive app needed."),
         (Icons.SaveState, "Export and import saves",

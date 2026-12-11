@@ -57,7 +57,7 @@ namespace Kestrel.RyujinxHost
     /// Lifetime: Setup once per process, then for each game: new, Start (loads the game; throws with a message for the
     /// player), Pause/Resume, Resize, Stop. One game at a time, as Ryujinx itself allows.
     /// </summary>
-    public sealed class KestrelSwitch : IHostUIHandler, IDisposable
+    public sealed partial class KestrelSwitch : IHostUIHandler, IDisposable
     {
         private static VirtualFileSystem _fileSystem;
         private static readonly object _setupLock = new();
@@ -200,35 +200,48 @@ namespace Kestrel.RyujinxHost
             _firstFrame = firstFrame;
         }
 
-        /// <summary>Loads the game and starts it. Throws with a message for the player when it can't.</summary>
-        public void Start(bool docked, int resolutionScale, string language)
+        /// <summary>Loads the game and starts it with Kestrel Lab's Game settings for it (Kestrel Lab names the keys:
+        /// docked, resolution, aspect, vsync, anisotropy, textureRecompression, shaderCache, macroHle, pptc, memory,
+        /// memoryManager, threading, region, ignoreMissingServices, language). Throws with a message for the player when it can't.</summary>
+        public void Start(Dictionary<string, string> options)
         {
             if (Switch.Current != null) throw new InvalidOperationException("Another Switch game is still closing. Try again in a moment.");
+            options ??= new Dictionary<string, string>();
+            string Option(string key, string standard) => options.TryGetValue(key, out string value) && !string.IsNullOrEmpty(value) ? value : standard;
+            bool On(string key, bool standard) => Option(key, standard ? "on" : "off") == "on";
+            T Choice<T>(string key, T standard) where T : struct, Enum => Enum.TryParse(Option(key, standard.ToString()), true, out T parsed) ? parsed : standard;
+
             _fileSystem.ReloadKeySet();
-            GraphicsConfig.ResScale = Math.Clamp(resolutionScale, 1, 4);
+            GraphicsConfig.ResScale = Math.Clamp(int.TryParse(Option("resolution", "1"), out int scale) ? scale : 1, 1, 4);
+            GraphicsConfig.MaxAnisotropy = float.TryParse(Option("anisotropy", "-1"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float anisotropy) ? anisotropy : -1;
+            GraphicsConfig.EnableTextureRecompression = On("textureRecompression", false);
+            GraphicsConfig.EnableShaderCache = On("shaderCache", true);
+            GraphicsConfig.EnableMacroHLE = On("macroHle", true);
+            bool docked = Option("docked", "docked") != "handheld";
+            string language = Option("language", "AmericanEnglish");
 
             _renderer = new VulkanRenderer(Vk.GetApi(), CreateSurface, () => new[] { KhrSurface.ExtensionName, KhrWin32Surface.ExtensionName }, string.Empty);
 
             DeviceConfig device = new(
-                MemoryConfiguration.MemoryConfiguration4GiB,
-                MemoryManagerMode.HostMappedUnsafe,
-                true,   // PPTC: the translated-code cache
+                Choice("memory", MemoryConfiguration.MemoryConfiguration4GiB),
+                Choice("memoryManager", MemoryManagerMode.HostMappedUnsafe),
+                On("pptc", true),   // PPTC: the translated-code cache
                 false, 0,
                 false,  // no hypervisor (macOS only)
                 IntegrityCheckLevel.ErrorOnInvalid,
                 false,  // guest internet access: off
                 MultiplayerMode.Disabled, string.Empty,
                 "UTC", 0,
-                ParseLanguage(language), RegionCode.USA,
+                ParseLanguage(language), Choice("region", RegionCode.USA),
                 docked,
                 0,
                 new DirtyHacks(Array.Empty<ulong>()));
             HorizonConfig horizon = new(
-                false, false, "0", string.Empty, false,
-                AspectRatio.Fixed16x9, VSyncMode.Switch, 120,
+                On("ignoreMissingServices", false), false, "0", string.Empty, false,
+                Choice("aspect", AspectRatio.Fixed16x9), Choice("vsync", VSyncMode.Switch), 120,
                 TickSource.RealityTickScalar, 1f);
 
-            new Switch(device, horizon, _fileSystem, _renderer.TryMakeThreaded(BackendThreading.Auto), this, CreateAudio(),
+            new Switch(device, horizon, _fileSystem, _renderer.TryMakeThreaded(Choice("threading", BackendThreading.Auto)), this, CreateAudio(),
                 crash => { if (!_disposed) _message($"The game stopped: {crash}", true); });
 
             bool loaded;
@@ -452,6 +465,9 @@ namespace Kestrel.RyujinxHost
         public void Resume() => Switch.Current?.TogglePauseEmulation(false);
 
         public void SetVolume(float volume) => Switch.Current?.SetVolume(volume);
+
+        /// <summary>Docked (TV) or handheld, while the game runs, as undocking a Switch does.</summary>
+        public void SetDocked(bool docked) => Switch.Current?.ChangeDockedModeState(docked);
 
         /// <summary>The picture's size in pixels (the child window's client size).</summary>
         public void Resize(int width, int height)

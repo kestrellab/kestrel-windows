@@ -169,8 +169,24 @@ Host work this needs:
 - The player's own `prod.keys`, `title.keys` and firmware only, added through Settings > System files, never
   downloaded or bundled. No online services: guest internet access is off and Ryujinx blocks Nintendo's hosts
   itself; Kestrel Lab turns nothing on.
-- Later: game updates and DLC (the bridge can add them through Ryujinx's TitleUpdate/DLC managers; the old
-  updates.json hand-off went with Ryujinx.exe), docked/handheld choice, Joy-Con pairs and motion.
+- Updates and DLC: before each start, `KestrelSwitch.PrepareAddOns` (emulators/ryujinx-host/KestrelAddOns.cs)
+  opens the files added with the game (SwitchContent) with the player's keys, keeps those whose title ID is the
+  game's, and writes Ryujinx's own games\<id>\updates.json (newest update selected) and dlc.json (DLC the player
+  turned off stays off), which Ryujinx's loader reads.
+- Game settings (pause card, Emulation/EmulatorOptions.cs), per game, for the whole emulators only:
+  - Ryujinx: console mode (changes at once), resolution 1-4x, aspect ratio, VSync, texture filtering, texture
+    recompression, shader cache, macro HLE, graphics threading, PPTC, memory size and mode, region, ignore missing
+    services. Passed to the bridge's Start as a string dictionary.
+  - Xenia: graphics API, resolution scale, VSync, frame limit, letterbox, FXAA, CAS/FSR, readback, license (full
+    game by default), cache partition, as `--name=value` flags.
+  - RPCS3: renderer, output resolution, resolution scale, aspect, stretch, frame limit, VSync, upscaling,
+    anisotropy, shader mode, write color buffers, strict rendering, ZCULL, SPU block size and threads, RSX
+    reservations, as a per-game YAML given with `--config` (applied over its own config).
+  - Lichii: console mode, resolution, aspect, VSync, backend, GPU accuracy, scaling filter, AA, anisotropy,
+    async shaders, shader cache, as a per-game ini given with `-c`.
+  - Where Kestrel Lab has the same setting, Kestrel Lab's wins: Game language (told to Ryujinx, RPCS3 and Lichii
+    in their own terms; Xenia has none to set), volume, controllers; no internet or updater settings.
+- Later: Joy-Con pairs and motion; a per-game language row on the hosted pause card.
 - Shared pieces with the iPhone app (the Kestrel interpreter lab, patches) stay per-core so they don't slow others.
 
 ## Milestone 5: RetroAchievements

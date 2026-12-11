@@ -147,6 +147,18 @@ public static class SwitchHost
     public static object Create(IntPtr hwnd, string path, Func<int, (long, int, int, int, int)> readPad, Func<int> players,
         Action<string, bool> message, Func<string, string, string, string?> askText, Action<int, float, float> rumble, Action firstFrame) =>
         Activator.CreateInstance(Bridge(), hwnd, path, readPad, players, message, askText, rumble, firstFrame)!;
+
+    /// Hands the game's update and DLC files (those added with it, SwitchContent) to Ryujinx. A failure is logged and
+    /// the game starts without them.
+    public static void PrepareAddOns(string gamePath)
+    {
+        try
+        {
+            var files = SwitchContent.UpdatesFor(gamePath).Concat(SwitchContent.DlcFor(gamePath)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            Log.Write($"Switch add-ons: {Call(Bridge(), "PrepareAddOns", gamePath, files)}");
+        }
+        catch (Exception error) { Log.Write($"Switch add-ons: {error.Message}"); }
+    }
 }
 
 /// One Switch game played in-process (SwitchHost): Kestrel Lab's controllers, seats and pause card.
@@ -182,7 +194,6 @@ public sealed class SwitchGame : IHostedGame
 
     public async Task StartAsync(IntPtr hwnd, int width, int height)
     {
-        var prefs = GamePreferences.For(Game.Id);
         if (Volatile.Read(ref _closing) > 0)
             throw new InvalidOperationException("Ryujinx is still closing the last Switch game. Try again in a moment; if it keeps saying this, restart Kestrel Lab.");
         await Task.Run(() =>
@@ -190,12 +201,13 @@ public sealed class SwitchGame : IHostedGame
             TimerResolution.Acquire();
             try
             {
+                SwitchHost.PrepareAddOns(Game.Path);
                 object game = SwitchHost.Create(hwnd, Game.Path, ReadPad, () => Math.Max(1, _pad.PadCount),
                     (text, fatal) => Message?.Invoke(Friendly(text), fatal), (header, sub, initial) => AskText?.Invoke(header, sub, initial),
                     Rumble, () => FirstFrame?.Invoke());
                 _game = game;
                 _switch.Resize(width, height);
-                _switch.Start(true, Math.Max(1, ResolutionScale(prefs.Resolution)), "AmericanEnglish");
+                _switch.Start(EmulatorOptions.RyujinxStart(Game));
                 _switch.SetVolume(Volume());
                 Log.Write($"Switch: started {Game.Path} in-process");
             }
@@ -209,8 +221,8 @@ public sealed class SwitchGame : IHostedGame
         });
     }
 
-    /// The game's "Internal resolution" setting as Ryujinx's scale (1x is the Switch's own 720p/1080p).
-    private static int ResolutionScale(string value) => int.TryParse(value.TrimEnd('x', '×'), out var scale) ? scale : 1;
+    /// Docked or handheld at once, as undocking a Switch does (Game settings' Console mode).
+    public void SetDocked(bool docked) => _switch?.SetDocked(docked);
 
     /// Player n's buttons as Ryujinx's ControllerKeys bits, through the player's Switch control profile. Player 1's
     /// Plus held 0.45 s opens the pause card (as on the iPhone); a tap reaches the game.

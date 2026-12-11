@@ -70,6 +70,33 @@ public static class GameLanguages
             (GameLanguage.english, "english"), (GameLanguage.japanese, "japanese"), (GameLanguage.german, "german"),
             (GameLanguage.french, "french"), (GameLanguage.spanish, "spanish"), (GameLanguage.italian, "italian"),
         }),
+        // Switch (Ryujinx, in-process), PS3 (RPCS3) and Switch 2 (Lichii): the system language, which Kestrel Lab hands
+        // to the emulator at start (Emulation/EmulatorOptions); the keys aren't core options.
+        GameSystem.nintendoSwitch => new("ryujinx_language", new[]
+        {
+            (GameLanguage.english, "AmericanEnglish"), (GameLanguage.britishEnglish, "BritishEnglish"), (GameLanguage.japanese, "Japanese"),
+            (GameLanguage.french, "French"), (GameLanguage.canadianFrench, "CanadianFrench"), (GameLanguage.german, "German"),
+            (GameLanguage.italian, "Italian"), (GameLanguage.spanish, "Spanish"), (GameLanguage.latinAmericanSpanish, "LatinAmericanSpanish"),
+            (GameLanguage.dutch, "Dutch"), (GameLanguage.portuguese, "Portuguese"), (GameLanguage.brazilianPortuguese, "BrazilianPortuguese"),
+            (GameLanguage.russian, "Russian"), (GameLanguage.korean, "Korean"), (GameLanguage.simplifiedChinese, "SimplifiedChinese"),
+            (GameLanguage.traditionalChinese, "TraditionalChinese"),
+        }),
+        GameSystem.nintendoSwitch2 => new("lichii_language", new[]
+        {
+            (GameLanguage.english, "1"), (GameLanguage.britishEnglish, "12"), (GameLanguage.japanese, "0"), (GameLanguage.french, "2"),
+            (GameLanguage.canadianFrench, "13"), (GameLanguage.german, "3"), (GameLanguage.italian, "4"), (GameLanguage.spanish, "5"),
+            (GameLanguage.latinAmericanSpanish, "14"), (GameLanguage.dutch, "8"), (GameLanguage.portuguese, "9"),
+            (GameLanguage.brazilianPortuguese, "17"), (GameLanguage.russian, "10"), (GameLanguage.korean, "7"),
+            (GameLanguage.simplifiedChinese, "15"), (GameLanguage.traditionalChinese, "16"),
+        }),
+        GameSystem.ps3 => new("rpcs3_language", new[]
+        {
+            (GameLanguage.english, "English (US)"), (GameLanguage.britishEnglish, "English (UK)"), (GameLanguage.japanese, "Japanese"),
+            (GameLanguage.french, "French"), (GameLanguage.german, "German"), (GameLanguage.italian, "Italian"), (GameLanguage.spanish, "Spanish"),
+            (GameLanguage.dutch, "Dutch"), (GameLanguage.portuguese, "Portuguese (Portugal)"), (GameLanguage.brazilianPortuguese, "Portuguese (Brazil)"),
+            (GameLanguage.russian, "Russian"), (GameLanguage.korean, "Korean"), (GameLanguage.simplifiedChinese, "Chinese (Simplified)"),
+            (GameLanguage.traditionalChinese, "Chinese (Traditional)"),
+        }),
         GameSystem.ngp => new("ngp_language", new[] { (GameLanguage.english, "english"), (GameLanguage.japanese, "japanese") }),
         GameSystem.wonderSwan => new("wswan_language", new[] { (GameLanguage.english, "english"), (GameLanguage.japanese, "japanese") }),
         _ => null,

@@ -16,7 +16,13 @@ namespace Kestrel.Views;
 /// to the library; nothing of the emulator's own is ever left on screen.
 public sealed class HostedPlayerWindow : Window
 {
-    private enum Item { resume, restart, exit, confirmRestart, cancelRestart, back, ok }
+    private enum Item { resume, restart, exit, confirmRestart, cancelRestart, back, ok, settings }
+
+    // Game settings: this emulator's options for this game (EmulatorOptions). Row 0 resets them; the last row, once
+    // something that needs it changed, restarts the game with them.
+    private bool _settings, _needsRestart;
+    private int _settingIndex;
+    private Vector _settingScroll;
 
     private readonly AppModel _app;
     private readonly Func<IHostedGame> _make;
@@ -140,6 +146,7 @@ public sealed class HostedPlayerWindow : Window
         _app.Pad.GameHasInput = false;
         _app.Pad.ClearKeyboard();
         _confirmRestart = false;
+        _settings = false;
         await ShowPictureAsync();
         _game.Pause();
         _selected = Item.resume;
@@ -281,6 +288,10 @@ public sealed class HostedPlayerWindow : Window
             _order = message.fatal ? new List<Item> { Item.back } : new List<Item> { Item.ok, Item.back };
             actions = UI.VStack(12, text, row);
         }
+        else if (_settings)
+        {
+            actions = SettingsList();
+        }
         else if (_confirmRestart)
         {
             var row = new UniformGrid { Columns = 2 };
@@ -292,10 +303,12 @@ public sealed class HostedPlayerWindow : Window
         else
         {
             var resume = Row(Item.resume, "Resume", Icons.Play);
-            var top = new UniformGrid { Columns = 2 };
-            top.Children.Add(Tile(Item.restart, "Restart", Icons.Restart).Pad(0, 0, 3, 0));
+            var hasSettings = EmulatorOptions.Supports(Game.System);
+            var top = new UniformGrid { Columns = hasSettings ? 3 : 2 };
+            if (hasSettings) top.Children.Add(Tile(Item.settings, "Game settings", Icons.Sliders).Pad(0, 0, 3, 0));
+            top.Children.Add(Tile(Item.restart, "Restart", Icons.Restart).Pad(3, 0, 3, 0));
             top.Children.Add(Tile(Item.exit, "Exit game", Icons.Close, destructive: true).Pad(3, 0, 0, 0));
-            _order = new List<Item> { Item.resume, Item.restart, Item.exit };
+            _order = hasSettings ? new List<Item> { Item.resume, Item.settings, Item.restart, Item.exit } : new List<Item> { Item.resume, Item.restart, Item.exit };
             var note = Game.System == GameSystem.nintendoSwitch
                 ? "Switch games save as they do on a Switch; Ryujinx has no save states. Hold Plus or press Guide or Esc for this card. F12 saves a screenshot."
                 : $"{_game.EmulatorName} is paused. The game saves as on its console; {_game.EmulatorName} has no save states. Hold Start + Back or press Guide or Esc for this card.";
@@ -368,6 +381,7 @@ public sealed class HostedPlayerWindow : Window
     private void HandlePad(PadCommand command)
     {
         if (!_paused || _textEntry != null) { if (_textEntry != null && command is PadCommand.back) FinishText(false); return; }
+        if (_settings && _message == null) { HandleSettingsPad(command); return; }
         var at = Math.Max(0, _order.IndexOf(_selected));
         switch (command)
         {
@@ -389,11 +403,149 @@ public sealed class HostedPlayerWindow : Window
         switch (item)
         {
             case Item.resume or Item.ok: Resume(); break;
+            case Item.settings: _settings = true; _settingIndex = 0; _settingScroll = default; BuildCard(); break;
             case Item.restart: _confirmRestart = true; _selected = Item.cancelRestart; BuildCard(); break;
             case Item.cancelRestart: _confirmRestart = false; _selected = Item.restart; BuildCard(); break;
             case Item.confirmRestart: await RestartAsync(); break;
             case Item.exit or Item.back: Close(); break;
         }
+    }
+
+    // MARK: Game settings
+
+    private IReadOnlyList<EmulatorOptions.Option> SettingOptions => EmulatorOptions.For(Game.System);
+
+    /// Rows: Reset, each option, and Restart to apply once a change needs it.
+    private int SettingRowCount => 1 + SettingOptions.Count + (_needsRestart ? 1 : 0);
+
+    private Control SettingsList()
+    {
+        var prefs = GamePreferences.For(Game.Id);
+        var options = SettingOptions;
+        var rows = new List<Control>();
+        Border? focusedRow = null;
+        var category = "";
+        _settingIndex = Math.Clamp(_settingIndex, 0, SettingRowCount - 1);
+        for (var i = 0; i < SettingRowCount; i++)
+        {
+            var index = i;
+            var focused = i == _settingIndex;
+            Control content;
+            if (i == 0 || i > options.Count)
+            {
+                var restart = i > options.Count;
+                var changed = EmulatorOptions.Changed(prefs, Game.System);
+                var text = restart ? "Restart the game with these settings"
+                    : changed > 0 ? $"Reset to {_game.EmulatorName}'s defaults ({changed} changed)" : $"All at {_game.EmulatorName}'s defaults";
+                content = UI.HStack(8, KTheme.Icon(Icons.Restart, 13, new SolidColorBrush(restart ? KTheme.V : KTheme.Rose)),
+                    KTheme.Body(text, 13.5, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+            }
+            else
+            {
+                var option = options[i - 1];
+                if (option.Category != category)
+                {
+                    category = option.Category;
+                    rows.Add(KTheme.Body(category, 12, FontWeight.SemiBold, 0.55).Pad(4, 8, 0, 0));
+                }
+                var changed = EmulatorOptions.Value(prefs, option) != option.Default;
+                var value = KTheme.Body((focused ? "‹ " : "") + EmulatorOptions.Label(prefs, option) + (focused ? " ›" : ""), 13, FontWeight.SemiBold).With(t =>
+                    t.Foreground = changed ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.7));
+                DockPanel.SetDock(value, Dock.Right);
+                var name = KTheme.Body(option.Title, 13.5).With(t => { t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(0, 0, 10, 0); });
+                var line = new DockPanel();
+                line.Children.Add(value);
+                line.Children.Add(name);
+                content = line;
+            }
+            var border = new Border
+            {
+                Child = content, Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(10),
+                Background = KTheme.Tint(focused ? 0.12 : 0.045), BorderThickness = new Thickness(focused ? 2 : 1),
+                BorderBrush = focused ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.075),
+            };
+            border.Tap(() => { _settingIndex = index; ActivateSetting(1); });
+            rows.Add(border);
+            if (focused) focusedRow = border;
+        }
+        var list = new ScrollViewer { MaxHeight = 360, Content = UI.VStack(5, rows.ToArray()) };
+        var saved = _settingScroll;
+        Dispatcher.UIThread.Post(() =>
+        {
+            list.Offset = saved;
+            list.ScrollChanged += (_, _) => _settingScroll = list.Offset;
+            focusedRow?.BringIntoView();
+        }, DispatcherPriority.Loaded);
+        var info = _settingIndex >= 1 && _settingIndex <= options.Count ? options[_settingIndex - 1].Info
+            : $"{_game.EmulatorName}'s options for this game only. Left and right or a click change one; Back, Esc or B returns. "
+              + "Language follows Kestrel Lab's Game language, and volume and controllers Kestrel Lab's own settings.";
+        if (_settingIndex >= 1 && _settingIndex <= options.Count && !options[_settingIndex - 1].Live) info += " Takes effect when the game restarts.";
+        var help = KTheme.Body(info, 11.5, opacity: 0.5);
+        help.TextWrapping = TextWrapping.Wrap;
+        help.MaxHeight = 60;
+        var heading = KTheme.Display("Game settings", 17, FontWeight.SemiBold);
+        return UI.VStack(8, heading, list, help);
+    }
+
+    private void HandleSettingsPad(PadCommand command)
+    {
+        switch (command)
+        {
+            case PadCommand.up: if (_settingIndex > 0) _settingIndex--; break;
+            case PadCommand.down: if (_settingIndex < SettingRowCount - 1) _settingIndex++; break;
+            case PadCommand.left: ChangeSetting(-1); return;
+            case PadCommand.right: ChangeSetting(1); return;
+            case PadCommand.confirm: ActivateSetting(1); return;
+            case PadCommand.back or PadCommand.menu:
+                _settings = false;
+                _selected = Item.settings;
+                break;
+            default: return;
+        }
+        BuildCard();
+    }
+
+    private void ActivateSetting(int step)
+    {
+        var options = SettingOptions;
+        if (_settingIndex == 0)
+        {
+            var prefs = GamePreferences.For(Game.Id);
+            var before = options.Where(o => EmulatorOptions.Value(prefs, o) != o.Default).ToList();
+            foreach (var option in options) prefs.OwnCoreOptions.Remove(option.Key);
+            prefs.Save(Game.Id);
+            foreach (var option in before) Applied(option, option.Default);
+            BuildCard();
+        }
+        else if (_settingIndex > options.Count) _ = RestartAsync();
+        else ChangeSetting(step);
+    }
+
+    private void ChangeSetting(int step)
+    {
+        var options = SettingOptions;
+        if (_settingIndex < 1 || _settingIndex > options.Count) return;
+        var option = options[_settingIndex - 1];
+        var prefs = GamePreferences.For(Game.Id);
+        var values = option.Values;
+        var at = Array.FindIndex(values, v => v.Value == EmulatorOptions.Value(prefs, option));
+        var next = values[((at < 0 ? 0 : at) + step + values.Length) % values.Length].Value;
+        if (next == option.Default) prefs.OwnCoreOptions.Remove(option.Key);
+        else prefs.OwnCoreOptions[option.Key] = next;
+        prefs.Save(Game.Id);
+        Applied(option, next);
+        BuildCard();
+    }
+
+    /// Applies a changed option at once where the emulator can; otherwise the game needs a restart for it.
+    private void Applied(EmulatorOptions.Option option, string value)
+    {
+        if (option.Live && option.Key == "ryujinx_docked" && _game is SwitchGame switchGame)
+        {
+            try { switchGame.SetDocked(value != "handheld"); }
+            catch (Exception error) { Log.Write($"Switch docked: {error.Message}"); _needsRestart = true; }
+        }
+        else _needsRestart = true;
     }
 
     /// Ends the emulator and starts the game again in the same window.
@@ -402,6 +554,8 @@ public sealed class HostedPlayerWindow : Window
         _busy = true;
         _layer.IsVisible = false;
         _confirmRestart = false;
+        _settings = false;
+        _needsRestart = false;
         _root.Children.Remove(_loading!);
         _loading = new GameLoadingView(Game, "Restarting", immediate: true);
         _root.Children.Insert(_root.Children.IndexOf(_layer), _loading);
@@ -434,7 +588,7 @@ public sealed class HostedPlayerWindow : Window
         {
             // The card takes the keyboard itself (not through the controller handler stack, which a page of the hidden
             // library can sit on top of when a game starts with the app).
-            if (e.Key == Key.Escape && _message == null && !_confirmRestart) { Resume(); return; }
+            if (e.Key == Key.Escape && _message == null && !_confirmRestart && !_settings) { Resume(); return; }
             PadCommand? command = e.Key switch
             {
                 Key.Up => PadCommand.up, Key.Down => PadCommand.down, Key.Left => PadCommand.left, Key.Right => PadCommand.right,
