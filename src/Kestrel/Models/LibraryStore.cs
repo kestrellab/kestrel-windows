@@ -154,6 +154,8 @@ public sealed class AppSettings
     public bool DriveScanTidied { get; set; }
     /// A folder the player chose (OneDrive, Dropbox, Google Drive...). Null means iCloud Drive, found automatically.
     public string? SyncFolder { get; set; }
+    /// Serves a sync folder to paired iPhones on the home network (docs/wifi-sync.md).
+    public bool WifiSync { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string? EffectiveSyncFolder => SyncFolder ?? Sync.SyncLibrary.FindICloudLibrary();
@@ -275,7 +277,11 @@ public sealed class LibraryStore
                 unknown.Add(Path.GetFileName(file));
                 continue;
             }
-            Games.Add(new Game { Title = ConsoleFolders.TitleFor(file, system), System = system, Path = file, SizeBytes = new FileInfo(file).Length });
+            // iCloud Drive can only live on C:: a game from it is copied into the data folder and its iCloud copy freed.
+            var path = Sync.CloudFiles.InICloudDrive(file) ? Sync.CloudFiles.TakeFromICloud(file, system.Name()) : file;
+            if (path != file && known.Contains(path)) continue;
+            Games.Add(new Game { Title = ConsoleFolders.TitleFor(file, system), System = system, Path = path, SizeBytes = new FileInfo(path).Length });
+            known.Add(path);
             known.Add(file);
             added++;
         }

@@ -18,6 +18,8 @@ public sealed class PlayerWindow : Window
     private List<GameCheat>? _cheats;
     private int _cheatIndex;
     private const int CheatActions = 3;
+    /// Where the cheat list was scrolled to: the panel is rebuilt on each change, and keeps its place.
+    private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
     private enum SettingRow { aspect, smooth, resolution, widescreen, dsSwap, hdTextures, motion, aimMotion, sensitivity, invert, recenter }
@@ -576,6 +578,7 @@ public sealed class PlayerWindow : Window
             return UI.VStack(8, heading, _cheatName, _cheatCode, note, buttons);
         }
         var rows = new List<Control> { heading };
+        Control? focusedRow = null;
         string[] actionTitles = { _cheatBusy ? "Looking for cheats…" : "Find cheats for this game", "Add from a .cht file", "Type a code" };
         for (var i = 0; i < CheatActions + _cheats!.Count; i++)
         {
@@ -607,8 +610,17 @@ public sealed class PlayerWindow : Window
             };
             border.Tap(() => { _cheatIndex = index; CheatRow(index); });
             rows.Add(border);
+            if (focused) focusedRow = border;
         }
         var list = new ScrollViewer { MaxHeight = 360, Content = UI.VStack(5, rows.Skip(1).ToArray()) };
+        // Back to the same place once laid out, then just far enough to show the row a pad or arrow keys moved to.
+        var saved = _cheatScroll;
+        Dispatcher.UIThread.Post(() =>
+        {
+            list.Offset = saved;
+            list.ScrollChanged += (_, _) => _cheatScroll = list.Offset;
+            focusedRow?.BringIntoView();
+        }, DispatcherPriority.Loaded);
         var help = KTheme.Body(_cheats.Count == 0
             ? "Cheats come from the libretro database on GitHub (only the game's name is sent), a .cht file, or codes you type."
             : "Enter or A turns a cheat on or off · Delete removes it · Back, Esc or B returns. Some cheats need a restart.", 11.5, opacity: 0.5);
@@ -996,6 +1008,7 @@ public sealed class PlayerWindow : Window
                 break;
             case PauseItem.cheats:
                 _cheats = GameCheats.For(_session.Game.Id);
+                _cheatScroll = default;
                 _cheatIndex = 0;
                 BuildPauseCard();
                 break;

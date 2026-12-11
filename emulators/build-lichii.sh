@@ -37,10 +37,11 @@ cmake -S . -B build -G Ninja \
   -DLICHII_USE_BUNDLED_SDL3=OFF -DLICHII_USE_BUNDLED_FFMPEG=OFF -DLICHII_USE_BUNDLED_OPENSSL=OFF \
   -DLICHII_USE_BUNDLED_SIRIT=OFF -DLICHII_DISABLE_LLVM=ON -DLICHII_CRASH_DUMPS=OFF
 ninja -C build lichii-cmd
-exe=$(find build/bin -name 'lichii-cmd.exe' | head -1)
-[[ -n "$exe" ]] || { echo "lichii-cmd.exe is missing"; exit 1; }
+# The lichii-cmd target is named eden-cli.exe upstream (it is an Eden fork); Kestrel Lab runs it as lichii-cmd.exe.
+exe=$(find build/bin \( -name 'lichii-cmd.exe' -o -name 'eden-cli.exe' \) | head -1)
+[[ -n "$exe" ]] || { echo "lichii-cmd.exe (eden-cli.exe) is missing"; exit 1; }
 rm -rf "$out" && mkdir -p "$out"
-cp "$exe" "$out/"
+cp "$exe" "$out/lichii-cmd.exe"
 # The MSYS2 libraries it loads, found the way ldd sees them.
 ldd "$exe" | awk '/\/clang64\/bin\// { print $3 }' | sort -u | xargs -r -I{} cp {} "$out/"
 cp LICENSE.txt "$out/LICENSE.txt"

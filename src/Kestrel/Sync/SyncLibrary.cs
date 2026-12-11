@@ -42,6 +42,9 @@ public sealed record SaveRevision(Guid Id, Guid Writer, string DeviceName, Dicti
 public sealed record SyncCatalog(int Format, ulong Generation, Guid Writer, Dictionary<string, SyncedGame> Games,
     Dictionary<string, Dictionary<string, SaveRevision>> Saves)
 {
+    /// BIOS, texture packs and manuals the device has ("bios", "textures", "manuals" -> path -> blob; docs/sync-format.md).
+    public Dictionary<string, Dictionary<string, SyncBlob>> Extras { get; init; } = new();
+
     public const string ConsoleKey = "console-saves";
 }
 
@@ -128,29 +131,98 @@ public sealed class SyncLibrary
     public static string Root(string picked) =>
         Path.GetFileName(picked.TrimEnd('\\', '/')) == FolderName ? picked : Path.Combine(picked, FolderName);
 
+    /// The newest catalog format this version reads. 1: flat names; 2: the readable layout (Devices/, Games/, Saves/).
+    public const int CurrentFormat = 2;
+
+    /// Each device's main catalog, in either format: format 1's `device-<UUID>.json` at the top, format 2's
+    /// `Devices/<device name> [<UUID>]/catalog.json`. The device's UUID is the one in the name.
+    public static IEnumerable<(string path, Guid id)> CatalogFiles(string root)
+    {
+        foreach (var file in Directory.EnumerateFiles(root, "device-*.json"))
+        {
+            var name = Path.GetFileName(file);
+            if (Guid.TryParse(name["device-".Length..^".json".Length], out var id) && name == $"device-{id.ToString().ToUpperInvariant()}.json")
+                yield return (file, id);
+        }
+        var devices = Path.Combine(root, "Devices");
+        if (!Directory.Exists(devices)) yield break;
+        foreach (var folder in Directory.EnumerateDirectories(devices))
+        {
+            var name = Path.GetFileName(folder);
+            var open = name.LastIndexOf(" [", StringComparison.Ordinal);
+            if (open < 0 || !name.EndsWith(']')) continue;
+            var text = name[(open + 2)..^1];
+            if (!Guid.TryParse(text, out var id) || text != id.ToString().ToUpperInvariant()) continue;
+            var file = Path.Combine(folder, "catalog.json");
+            if (File.Exists(file)) yield return (file, id);
+        }
+    }
+
     public static SyncLibrary Read(string picked)
     {
         var root = Root(picked);
         var library = new SyncLibrary();
         if (!Directory.Exists(root)) return library;
-        foreach (var file in Directory.EnumerateFiles(root, "device-*.json"))
+        // A device that moved to format 2 (or was renamed) can briefly leave an older copy: the newest generation wins.
+        var newest = new Dictionary<Guid, DeviceCatalog>();
+        foreach (var (file, id) in CatalogFiles(root))
         {
-            var name = Path.GetFileName(file);
-            if (!Guid.TryParse(name["device-".Length..^".json".Length], out _)) continue;
+            var name = Path.GetRelativePath(root, file).Replace('\\', '/');
             try
             {
                 using var document = JsonDocument.Parse(File.ReadAllBytes(file));
                 var catalog = ParseCatalog(document.RootElement);
-                if (catalog.Format != 1) { library.Problems.Add($"{name} needs a newer Kestrel Lab."); continue; }
-                library.Catalogs.Add(new DeviceCatalog(name, catalog));
-                foreach (var (key, game) in catalog.Games) library.Games.TryAdd(key, game);
+                if (catalog.Format is < 1 or > CurrentFormat) { library.Problems.Add($"{name} needs a newer Kestrel Lab."); continue; }
+                if (catalog.Writer != id) { library.Problems.Add($"{name} belongs to another device."); continue; }
+                if (!newest.TryGetValue(id, out var seen) || catalog.Generation > seen.Catalog.Generation) newest[id] = new DeviceCatalog(name, catalog);
             }
             catch (Exception error)
             {
                 library.Problems.Add($"{name} couldn't be read ({error.Message}).");
             }
         }
+        foreach (var device in newest.Values.OrderBy(d => d.Catalog.Writer.ToString().ToUpperInvariant(), StringComparer.Ordinal))
+        {
+            library.Catalogs.Add(device);
+            foreach (var (key, game) in device.Catalog.Games) library.Games.TryAdd(key, game);
+        }
         return library;
+    }
+
+    /// The SHA-256 a blob's file name carries: format 2 `… [<hash>].ext` (anywhere under Games/ or Saves/), format 1
+    /// `rom-<hash>`, `save-<UUID>-<hash>`, `wii-miis-save-<UUID>-<hash>`, `3ds-extdata-save-<UUID>-<hash>`. Without a
+    /// `.part-<n>` suffix.
+    public static string? HashInName(string name)
+    {
+        static bool IsHash(string text) => text.Length == 64 && text.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+        if (name.StartsWith("rom-", StringComparison.Ordinal)) return IsHash(name[4..]) ? name[4..] : null;
+        foreach (var prefix in new[] { "save-", "wii-miis-save-", "3ds-extdata-save-" })
+            if (name.StartsWith(prefix, StringComparison.Ordinal) && name.Length == prefix.Length + 36 + 1 + 64
+                && Guid.TryParse(name.AsSpan(prefix.Length, 36), out _))
+                return IsHash(name[^64..]) ? name[^64..] : null;
+        var open = name.LastIndexOf(" [", StringComparison.Ordinal);
+        if (open < 0) return null;
+        var close = name.IndexOf(']', open);
+        if (close < 0) return null;
+        var hash = name[(open + 2)..close];
+        return IsHash(hash) ? hash : null;
+    }
+
+    /// Where a blob's bytes are in the sync folder (the file, or its first `.part-0`), found by hash wherever they are.
+    public static string? Locate(string root, SyncBlob blob)
+    {
+        IEnumerable<string> Files(string folder, SearchOption depth) =>
+            Directory.Exists(folder) ? Directory.EnumerateFiles(folder, "*" + blob.Hash + "*", depth) : Enumerable.Empty<string>();
+        foreach (var file in Files(Path.Combine(root, "Games"), SearchOption.AllDirectories)
+                     .Concat(Files(Path.Combine(root, "Saves"), SearchOption.AllDirectories))
+                     .Concat(Files(root, SearchOption.TopDirectoryOnly)))
+        {
+            var name = Path.GetFileName(file);
+            var part = name.LastIndexOf(".part-", StringComparison.Ordinal);
+            if (part >= 0 && name[(part + 6)..] != "0") continue;
+            if (HashInName(part >= 0 ? name[..part] : name) == blob.Hash) return file;
+        }
+        return null;
     }
 
     /// Save slots any device has for a game, by slot name ("battery", "manual-3", ...): the newest revision of each.
@@ -192,8 +264,12 @@ public sealed class SyncLibrary
             if (!saves.TryGetValue(SyncCatalog.ConsoleKey, out var console)) saves[SyncCatalog.ConsoleKey] = console = new();
             console["wii-miis/RFL_DB.dat"] = ParseRevision(miis);
         }
+        var extras = new Dictionary<string, Dictionary<string, SyncBlob>>();
+        if (json.TryGetProperty("extras", out var extrasJson) && extrasJson.ValueKind == JsonValueKind.Object)
+            foreach (var kind in extrasJson.EnumerateObject())
+                if (kind.Value.ValueKind == JsonValueKind.Object) extras[kind.Name] = ParseFiles(kind.Value);
         return new SyncCatalog(json.GetProperty("format").GetInt32(), json.GetProperty("generation").GetUInt64(),
-            json.GetProperty("writer").GetGuid(), games, saves);
+            json.GetProperty("writer").GetGuid(), games, saves) { Extras = extras };
     }
 
     private static SyncedGame ParseGame(JsonElement json) => new(

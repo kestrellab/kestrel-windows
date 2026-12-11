@@ -539,6 +539,25 @@ public sealed class SettingsView : IPage
         form.Children.Add(Section(null,
             "Or choose the folder your iPhone syncs to with OneDrive, Dropbox or Google Drive, as their Windows apps mirror it. Kestrel Lab reads the Kestrel Lab Sync folder there. This version lists what is in it; syncing saves both ways comes next.",
             Row(settings.SyncFolder ?? "Choose another folder", Chevron(settings.SyncFolder == null ? "" : "Change"), () => _ = ChooseSyncFolder(), Icons.Folder)));
+        // Where each cloud folder is, and how to keep it off C: (it fills easily).
+        var providers = Sync.CloudFiles.Find();
+        if (providers.Count > 0)
+        {
+            var notes = providers.Where(p => p.OnSystemDrive).Select(p => p.HowToMove).Distinct().ToList();
+            var dataOnC = string.Equals(Path.GetPathRoot(AppPaths.Root), Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase);
+            if (dataOnC) notes.Add("Kestrel Lab's own data folder is on C: too; Settings › Data folder can move it.");
+            form.Children.Add(Section("Cloud folders on this PC",
+                notes.Count == 0 ? "None of them is on C:." : "On C:, which fills easily. " + string.Join(" ", notes),
+                providers.Select(p => Row(p.Name, Chevron(p.SyncFolder != null ? $"{p.Drive} · has Kestrel Lab Sync" : p.Drive), () =>
+                {
+                    if (p.SyncFolder == null) { _app.Window.ShowToast($"No Kestrel Lab Sync folder in {p.Name} ({p.Folder}) yet."); return; }
+                    settings.SyncFolder = p.SyncFolder;
+                    settings.Save();
+                    _app.Window.ShowToast($"Using {p.Name}: {p.SyncFolder}");
+                    Build();
+                }, Icons.Cloud)).ToArray()));
+        }
+        BuildWifiSync(form);
         var folder = settings.EffectiveSyncFolder;
         if (folder == null) return;
 
@@ -564,6 +583,49 @@ public sealed class SettingsView : IPage
         }).ToArray();
         form.Children.Add(Section("Games in the cloud library", "Matched by the game file's contents, as on iPhone.",
             rows.Length == 0 ? new[] { Labeled("No games yet", "") } : rows));
+    }
+
+    // Wi-Fi sync: this PC serves a sync folder that paired iPhones use like a cloud folder.
+    private void BuildWifiSync(StackPanel form)
+    {
+        var settings = _app.Settings;
+        var on = new ToggleSwitch { IsChecked = settings.WifiSync, OnContent = null, OffContent = null };
+        on.IsCheckedChanged += (_, _) =>
+        {
+            settings.WifiSync = on.IsChecked == true;
+            settings.Save();
+            try
+            {
+                if (settings.WifiSync) Sync.WifiSyncServer.Start(); else Sync.WifiSyncServer.Stop();
+            }
+            catch (Exception error)
+            {
+                settings.WifiSync = false;
+                settings.Save();
+                _app.Window.ShowToast("Couldn't start Wi-Fi sync: " + error.Message);
+            }
+            Build();
+        };
+        var rows = new List<Control> { Row("Wi-Fi sync with iPhone", on, () => on.IsChecked = !(on.IsChecked == true), Icons.Cloud) };
+        var server = Sync.WifiSyncServer.Running;
+        if (settings.WifiSync && server != null)
+        {
+            rows.Add(Row(server.Code is string code ? "Pairing code: " + code : "Pair a phone", Chevron(server.Code != null ? "Valid 5 minutes" : ""), () =>
+            {
+                server.NewCode();
+                Build();
+            }, Icons.Key));
+            foreach (var phone in Sync.WifiSyncServer.Phones())
+                rows.Add(Row(phone.Name, Chevron("Remove"), () =>
+                {
+                    Sync.WifiSyncServer.Forget(phone.Id);
+                    _app.Window.ShowToast($"Removed {phone.Name}");
+                    Build();
+                }, Icons.Controller));
+        }
+        form.Children.Add(Section("Wi-Fi sync",
+            "Syncs with the iPhone app over your home network, no cloud account needed. Turn it on, press Pair a phone, and type the code on the iPhone in Settings › Cloud Sync › Your PC (Wi-Fi). The folder it serves is " + Sync.WifiSyncServer.Folder + ". Windows may ask to let Kestrel Lab through the firewall on private networks.",
+            rows.ToArray()));
     }
 
     private async System.Threading.Tasks.Task ChooseSyncFolder()

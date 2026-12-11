@@ -12,8 +12,8 @@ iPhone app writes it. The source of truth is the iPhone app's code:
 - `Texel/Sync/SyncPlay.swift`: play history
 - `Texel/Sync/SyncDisk.swift`, `ConsoleSave.swift`: which local files belong to which slot
 
-Windows status: **read-only**. `src/Kestrel/Sync/SyncLibrary.cs` lists devices, games and save slots. It never
-writes to the folder. Two-way sync is milestone 3 (PLAN.md).
+Windows status: **read-only**. `src/Kestrel/Sync/SyncLibrary.cs` lists devices, games and save slots in format 1 or 2
+and finds any blob by its hash. It never writes to the folder. Two-way sync is step 4 of PLAN.md.
 
 ## Where the folder is
 
@@ -27,9 +27,49 @@ writes to the folder. Two-way sync is milestone 3 (PLAN.md).
 ## The folder
 
 The player picks a folder. The library lives in a subfolder named **`Kestrel Lab Sync`** inside it (or the picked
-folder itself, if it already has that name). Every object is a flat file in that one folder; there are no
-subfolders. Names come only from the formats below. Anything else is ignored, never deleted. iCloud Drive may show an
-evicted file as `.<name>.icloud`; the iPhone treats that as `<name>`.
+folder itself, if it already has that name). Names come only from the formats below; anything else is ignored, never
+deleted. iCloud Drive may show an evicted file as `.<name>.icloud`; readers treat that as `<name>`.
+
+### Format 2: folders a person can read (iPhone `Texel/Sync/SyncLayout.swift`)
+
+```
+Kestrel Lab Sync/
+  Read me.txt
+  Devices/<device name> [<device UUID>]/catalog.json        the device's catalog (below)
+                                       /miis.json           its Wii Mii database revision (a side catalog)
+                                       /3ds-extdata.json    its Nintendo 3DS extra data revisions (a side catalog)
+                                       /play-<UUID>.json    its play history (the UUID is the play-history ID)
+  Games/<console>/<title> [<sha256>].<ext>                   a one-file game
+  Games/<console>/<title>/<folders>/<file> [<sha256>].<ext>  each file of a game of several files
+  Saves/<console>/<title>/<what> - <device> - <yyyy-MM-dd HH.mm> [<sha256>].<ext>
+  Saves/Console storage/<what> - <device> - <date> [<sha256>]   saves that belong to a console (Wii Miis, 3DS extra data)
+  <any blob name>.part-<n>                                   a blob over 32 MB, in 32 MB parts numbered from 0
+```
+
+- **Every blob is found by the SHA-256 in its name**, in brackets just before the extension, wherever it is. So the same
+  bytes are stored once (an upload first looks for the hash), a person may rename titles and folders (keeping the
+  `[hash]`), and format 1's flat names still work. Catalogs keep naming blobs by hash and size, as in format 1.
+- Names are cleaned for every file system: no `/ \ : * ? " < > |` or control characters (each becomes a space), no
+  leading or trailing dot or space, at most 80 characters a name, Windows' reserved names get a `_`.
+- `<console>` is the console's display name (`GameSystem.name`), `<what>` the slot's title ("Battery save", "Save slot
+  3", "Auto save 1", or a console save location and its file). Device names come from the device that wrote the file.
+- `catalog.json` etc. carry `"format": 2`. The catalog itself is unchanged from format 1; the number says the device
+  uses this layout. Readers take formats 1 and 2. The device's UUID is the one in its folder name and must equal
+  `writer`. If one device has two copies (format 1's name, or a folder under an earlier device name), the higher
+  `generation` wins; equal generations must hold the same data apart from the format number.
+- **Moving from format 1.** The first sync after updating publishes the device's catalogs in its `Devices` folder,
+  then removes its own `device-`, `wii-miis-` and `3ds-extdata-<UUID>.json` and its old `play-<UUID>.json`; moves its
+  own saves (`save-<its UUID>-<hash>` …) and the games it has (`rom-<hash>`) into `Saves/` and `Games/` (a rename:
+  nothing is uploaded). Other devices' format-1 files are left for them to move.
+- **Removing.** A device removes a save file only when its own previous catalog named the hash, its new one doesn't,
+  and no other device's catalog names it (a file can serve several devices). Only files under `Saves/` (or its own
+  format-1 `save-` names); games are shared and kept.
+- **Account storages** on iPhone (Google Drive's app folder, a Dropbox App Folder) are one flat collection: a path's `/`
+  is stored there as `∕` (U+2215).
+
+### Format 1 (still read)
+
+Every object is a flat file in that one folder; there are no subfolders.
 
 | Name | What |
 | --- | --- |
@@ -70,13 +110,31 @@ Swift's default `JSONEncoder`:
 }
 ```
 
-- `format` is 1. A reader that sees anything else stops ("needs a different version of Kestrel Lab").
+- `format` is 1 or 2 (above). A reader that sees anything else stops ("needs a different version of Kestrel Lab").
 - `generation` goes up by one each time this device publishes. A device only ever replaces its own catalog; if two
   copies with the same generation differ, the library is in conflict and the sync stops. Each device remembers the
   highest generation it has seen of every other device and waits ("still catching up") if a provider serves an
   older one.
 - `writer` must match the UUID in the file name.
 - Unknown top-level fields are skipped by older readers; unknown entries inside `saves` are rejected by them.
+
+### Extras: BIOS, texture packs and manuals (optional)
+
+```json
+"extras": {
+  "bios":     { "scph5501.bin": SyncBlob, "pcsx2/bios/ps2.bin": SyncBlob },
+  "textures": { "GameCube/GM4E01/tex1_....png": SyncBlob },
+  "manuals":  { "Super Nintendo/Some Game.pdf": SyncBlob }
+}
+```
+
+- Top-level and optional (older readers skip unknown top-level fields). Paths are relative to the kind's folder on the
+  device: the `System` folder (BIOS: only the player's own files, the names Settings › System files recognises at its
+  top, plus `pcsx2/bios/*`, `Azahar/sysdata/aes_keys.txt`, `Azahar/sysdata/seeddb.bin`, `vita/vita_keys.txt`), the
+  `Texture Packs` folder (`<console>/<game>/…`) and the `Manuals` folder.
+- In the sync folder: `BIOS/…`, `Texture packs/…`, `Manuals/…`, the same folders, each file `<name> [<sha256>].<ext>`.
+- A device lists only kinds switched on in its Cloud Sync settings (BIOS and manuals on, texture packs off at first).
+  It gets each listed file it doesn't have and puts it at the same path; it never replaces or removes a local file.
 
 ### SyncedGame
 

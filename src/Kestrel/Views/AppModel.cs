@@ -38,6 +38,12 @@ public sealed class AppModel
             if (MenuAudio.CueFor(command) is MenuAudio.Cue cue) Audio.Play(cue);
         };
         Pad.OnMenu = () => Window.TogglePanel();
+        Sync.WifiSyncServer.Notice = text => Avalonia.Threading.Dispatcher.UIThread.Post(() => Window.ShowToast(text));
+        if (Settings.WifiSync)
+        {
+            try { Sync.WifiSyncServer.Start(); }
+            catch (Exception error) { Models.Log.Write("wifi sync: " + error.Message); }
+        }
         Library.DuplicatesRemoved += count => Window.ShowToast(count == 1 ? "Removed a duplicate game" : $"Removed {count} duplicate games");
         Pad.ConnectionChanged += () =>
         {
