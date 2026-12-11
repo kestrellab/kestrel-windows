@@ -90,8 +90,38 @@ public sealed class SyncLibrary
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
-        return candidates.FirstOrDefault(c => Directory.Exists(Path.Combine(c, FolderName)))
-            ?? candidates.FirstOrDefault(Directory.Exists);
+        var direct = candidates.FirstOrDefault(c => Directory.Exists(Path.Combine(c, FolderName)));
+        if (direct != null) return direct;
+        // On iPhone the player picks any folder in iCloud Drive and the app makes "Kestrel Lab Sync" inside it: look a
+        // few folders down for it (names only; iCloud doesn't download anything for this).
+        foreach (var drive in ICloudDriveFolders())
+        {
+            try
+            {
+                var found = Directory.EnumerateDirectories(drive, FolderName, new EnumerationOptions
+                {
+                    RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive,
+                }).FirstOrDefault();
+                if (found != null) return found;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return candidates.FirstOrDefault(Directory.Exists);
+    }
+
+    /// Why iCloud Drive's sync folder wasn't found, for the player.
+    public static string ICloudProblem()
+    {
+        var drive = ICloudDriveFolders().FirstOrDefault();
+        if (drive == null)
+            return "iCloud Drive isn't on this PC. Install iCloud for Windows (Microsoft Store), sign in and turn on iCloud Drive, then try again.";
+        bool empty;
+        try { empty = !Directory.EnumerateFileSystemEntries(drive).Any(); }
+        catch (Exception) { empty = true; }
+        return empty
+            ? $"iCloud Drive ({drive}) is still empty here. iCloud for Windows may still be setting it up; open it in File Explorer, wait for its folders to appear, then try again."
+            : $"No Kestrel Lab Sync folder in iCloud Drive ({drive}) yet. On your iPhone, turn on Cloud Sync and choose a folder in iCloud Drive; once it has synced here, try again, or choose the folder below.";
     }
 
     /// The sync root: the folder itself when the player picked "Kestrel Lab Sync", otherwise that folder inside it.

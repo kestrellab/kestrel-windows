@@ -525,11 +525,15 @@ public sealed class SettingsView : IPage
         form.Children.Add(Section(null,
             icloud != null
                 ? "Kestrel Lab found the iPhone app's iCloud folder in iCloud Drive (" + icloud + ")."
-                : "To sync with iCloud like the iPhone app, install iCloud for Windows and turn on iCloud Drive. Kestrel Lab then finds the Kestrel folder in iCloud Drive by itself.",
+                : "To sync with iCloud like the iPhone app, install iCloud for Windows and turn on iCloud Drive, and on your iPhone choose a folder in iCloud Drive for Cloud Sync. Kestrel Lab then finds its Kestrel Lab Sync folder by itself; press iCloud Drive to look again.",
             Row("iCloud Drive", Chevron(icloudStatus), () =>
             {
+                // Looks again each time, and says what it found.
+                var found = SyncLibrary.FindICloudLibrary();
+                if (found == null) { _app.Window.ShowToast(SyncLibrary.ICloudProblem()); Build(); return; }
                 settings.SyncFolder = null;
                 settings.Save();
+                _app.Window.ShowToast("Using iCloud Drive: " + found);
                 Build();
             }, Icons.Cloud)));
         form.Children.Add(Section(null,
