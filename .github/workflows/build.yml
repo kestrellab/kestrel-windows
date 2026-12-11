@@ -649,8 +649,8 @@ jobs:
           New-Item -ItemType Directory -Force src/Kestrel/Assets/Fonts | Out-Null
           foreach ($weight in @(@(500, 'Medium'), @(600, 'SemiBold'), @(700, 'Bold'), @(800, 'ExtraBold'), @(900, 'Black'))) {
             $out = "src/Kestrel/Assets/Fonts/Nunito-$($weight[1]).ttf"
-            python -m fontTools.varLib.instancer Nunito-variable.ttf "wght=$($weight[0])" --static --update-name-table -q -o $out
-            if ($LASTEXITCODE -ne 0) { python -m fontTools.varLib.instancer Nunito-variable.ttf "wght=$($weight[0])" --static -q -o $out }
+            python -m fontTools.varLib.instancer Nunito-variable.ttf "wght=$($weight[0])" --update-name-table -q -o $out
+            if ($LASTEXITCODE -ne 0) { python -m fontTools.varLib.instancer Nunito-variable.ttf "wght=$($weight[0])" -q -o $out }
             if ($LASTEXITCODE -ne 0) { Remove-Item -Recurse -Force src/Kestrel/Assets/Fonts; exit 1 }
           }
           Get-ChildItem src/Kestrel/Assets/Fonts | Format-Table Name, Length
@@ -678,7 +678,7 @@ jobs:
         shell: pwsh
         run: |
           git clone -q --depth 1 --branch lzfse-1.0 https://github.com/lzfse/lzfse.git lzfse-ref
-          cmake -S lzfse-ref -B lzfse-ref/build -DCMAKE_BUILD_TYPE=Release | Out-Null
+          cmake -S lzfse-ref -B lzfse-ref/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 | Out-Null
           cmake --build lzfse-ref/build --config Release | Out-Null
           $lzfse = Get-ChildItem lzfse-ref/build -Recurse -Filter lzfse.exe | Select-Object -First 1
           New-Item -ItemType Directory -Force lzfse-test | Out-Null
