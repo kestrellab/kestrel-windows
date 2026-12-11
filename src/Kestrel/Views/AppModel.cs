@@ -276,7 +276,9 @@ public sealed class AppModel
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log.Write("free games: " + error.Message); }
             }
-            Write("Mr. Boom.mrboom", () => global::System.Text.Encoding.UTF8.GetBytes("Kestrel Lab: Mr. Boom is built into its engine.\n"));
+            foreach (var (title, ext, core) in new[] { ("Mr. Boom", "mrboom", "mrboom"), ("Craft", "craft", "craft"), ("2048", "2048", "2048") })
+                if (File.Exists(Path.Combine(AppPaths.Cores, core + "_libretro.dll")))
+                    Write(title + "." + ext, () => global::System.Text.Encoding.UTF8.GetBytes($"Kestrel Lab: {title} is built into its engine.\n"));
             var jumpBump = Path.Combine(AppPaths.Cores, "jumpbump.dat");
             if (File.Exists(jumpBump)) Write("Jump 'n Bump.jnb", () => File.ReadAllBytes(jumpBump));
             var dice = Path.Combine(AppPaths.Cores, "dice_launchers");

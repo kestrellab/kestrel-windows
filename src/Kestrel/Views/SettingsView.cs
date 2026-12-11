@@ -538,7 +538,7 @@ public sealed class SettingsView : IPage
             Row("Add files", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFilesAsync()), Icons.Document),
             Row("Add a folder", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFolderAsync()), Icons.Folder)));
         form.Children.Add(Section(null,
-            "Mr. Boom, Jump 'n Bump and DICE's discrete-logic games (Pong, Breakout and more) are free software built into Kestrel Lab. This adds them to the library.",
+            "Mr. Boom, Jump 'n Bump, Craft, 2048 and DICE's discrete-logic games (Pong, Breakout and more) are free software built into Kestrel Lab. This adds them to the library.",
             Row("Add the free games", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFreeGamesAsync()), Icons.Sparkle)));
 
         var rows = new List<Control>();

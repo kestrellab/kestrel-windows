@@ -15,12 +15,14 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Controller, "Every iPhone system, now on PC",
+            "Cassette Vision, IBM PC/XT, TI-83 (with your own ROM), Quake II and its mission packs, and game music (NSF, SPC, VGM and more)."),
         (Icons.Keyboard, "Home computers",
             "C64, Amiga, DOS, MSX, ZX Spectrum, Amstrad CPC, Atari 8-bit and ST, Mac, Apple II, PC-98, BBC Micro and more. They take your keyboard and mouse: hold Esc for the menu."),
         (Icons.Controller, "Classic PC game engines",
             "ScummVM, Doom, Doom 3, Quake, Wolfenstein 3D, Cave Story and RPG Maker play your own copies of those games."),
         (Icons.Sparkle, "Add the free games",
-            "Settings › Add files › Add the free games puts Mr. Boom, Jump 'n Bump and DICE's discrete-logic games (Pong, Breakout and more) in your library."),
+            "Settings › Add files › Add the free games puts Mr. Boom, Jump 'n Bump, Craft, 2048 and DICE's discrete-logic games (Pong, Breakout and more) in your library."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
