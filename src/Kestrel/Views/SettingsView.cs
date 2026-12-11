@@ -205,6 +205,23 @@ public sealed class SettingsView : IPage
             Orientation = Orientation.Horizontal, Spacing = 16, HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(16, 14), Children = { handheldPreview, tvPreview },
         };
+        var tracks = Enum.GetValues<MenuTrack>();
+        var track = new ComboBox { ItemsSource = tracks.Select(t => t.Title()).ToArray(), MinWidth = 140,
+            SelectedIndex = Math.Max(0, Array.IndexOf(tracks, Enum.TryParse<MenuTrack>(settings.MenuTrack, out var chosen) ? chosen : MenuTrack.glass)) };
+        var trackNote = KTheme.Body(tracks[Math.Max(0, track.SelectedIndex)].Summary(), 13).With(t => t.Opacity = 0.6);
+        track.SelectionChanged += (_, _) =>
+        {
+            var picked = tracks[Math.Max(0, track.SelectedIndex)];
+            settings.MenuTrack = picked.ToString();
+            settings.Save();
+            trackNote.Text = picked.Summary();
+            _app.Audio.SetTrack(picked);
+            if (settings.MusicLevel <= 0) _app.Window.ShowToast("Turn the music up in the quick menu to hear it");
+        };
+        if (Shows("Display")) form.Children.Add(Section("Menu music",
+            "Music for the menus, made by Kestrel Lab itself as on iPhone. It's quiet while a game plays. The level is in the quick menu.",
+            Row("Track", track, () => track.SelectedIndex = (track.SelectedIndex + 1) % tracks.Length, Icons.Music),
+            trackNote.Pad(16, 0, 16, 8)));
         if (Shows("Display")) form.Children.Add(Section("Screen effects",
             "How the picture of older consoles looks: an LCD grid like a handheld's screen, a CRT like a tube TV, or scanlines. The pictures above show each choice. A game can choose its own in Game settings while it's paused. Later consoles draw at high resolution and aren't offered one.",
             previews,

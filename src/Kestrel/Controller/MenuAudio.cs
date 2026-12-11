@@ -23,6 +23,29 @@ public sealed unsafe class MenuAudio
     private int _blipRemaining, _blipLength;
     private double _blipLevel;
     private volatile bool _gamePlaying;
+    /// The chosen track's loop (44.1 kHz mono, read at 48 kHz), or null for Glass, the live chord.
+    private float[]? _loop;
+    private double _loopAt;
+    private int _trackGeneration;
+
+    /// Settings › Display › Menu music: changes the track. A loop is written on a worker thread (a second or two), the
+    /// live chord carrying on until it's ready.
+    public void SetTrack(MenuTrack track)
+    {
+        var generation = Interlocked.Increment(ref _trackGeneration);
+        if (track == MenuTrack.glass) { lock (_lock) _loop = null; return; }
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            var loop = MenuMusicSynth.Render(track);
+            lock (_lock)
+            {
+                if (generation != _trackGeneration) return;
+                _loop = loop;
+                _loopAt = 0;
+            }
+            MusicChanged();
+        });
+    }
 
     public MenuAudio(Func<double> level, Func<double> music)
     {
@@ -99,7 +122,17 @@ public sealed unsafe class MenuAudio
                 for (var i = 0; i < Chunk; i++)
                 {
                     var sample = 0.0;
-                    if (music > 0)
+                    if (music > 0 && _loop is { Length: > 1 } loop)
+                    {
+                        // The iPhone plays its loops at the music level as they are (normalised when written).
+                        var index = (int)_loopAt;
+                        var fraction = _loopAt - index;
+                        var next = index + 1 < loop.Length ? index + 1 : 0;
+                        sample += (loop[index] * (1 - fraction) + loop[next] * fraction) * music;
+                        _loopAt += MenuMusicSynth.SampleRate / Rate;
+                        if (_loopAt >= loop.Length) _loopAt -= loop.Length;
+                    }
+                    else if (music > 0)
                     {
                         var chord = 0.0;
                         foreach (var (frequency, rate) in Voices)

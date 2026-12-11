@@ -21,6 +21,8 @@ public sealed class WhatsNewView : IPage
             "Settings › Manuals › Download manuals automatically looks up a manual online for each game you add, as on iPhone."),
         (Icons.Photo, "Game page artwork",
             "Settings › Display › Game page artwork shows a game's wide art on its page instead of the box cover, as the iPhone's Cover style does."),
+        (Icons.Music, "Menu music tracks",
+            "Settings › Display › Menu music has all seven of the iPhone's tracks: Glass, Deep, Warm, Arcade, Lo-fi, Ambient and Synthwave."),
         (Icons.Tray, "PS3 packages",
             "Add a PS3 .pkg (and its .rap licence) and Kestrel Lab installs it with RPCS3, then lists the game. Updates and DLC go in beside their game."),
     };

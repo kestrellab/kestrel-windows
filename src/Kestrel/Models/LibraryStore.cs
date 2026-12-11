@@ -154,6 +154,8 @@ public sealed class AppSettings
     public double GameLevel { get; set; } = 1;
     /// Menu music (an ambient chord, as on iPhone); off by default there too.
     public double MusicLevel { get; set; }
+    /// The menu music track (the iPhone's menuMusic.track): glass, deep, warm, arcade, lofi, ambient or synthwave.
+    public string MenuTrack { get; set; } = "glass";
     public bool KeepAwake { get; set; } = true;
     /// Wii motion from a DSU ("cemuhook") server: a phone app, DS4Windows, BetterJoy. Used only by games set to DSU.
     public string DsuHost { get; set; } = "127.0.0.1";

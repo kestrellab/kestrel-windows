@@ -168,6 +168,7 @@ public sealed class AppModel
         Window = window;
         ApplyMotionSettings();
         Audio = new MenuAudio(() => Settings.SoundLevel, () => Settings.MusicLevel);
+        Audio.SetTrack(Enum.TryParse<MenuTrack>(Settings.MenuTrack, out var track) ? track : MenuTrack.glass);
         Audio.MusicChanged();
         Pad.OnCommand = command =>
         {
