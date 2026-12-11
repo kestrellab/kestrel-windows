@@ -1477,8 +1477,8 @@ public sealed class PlayerWindow : Window
             {
                 // Each speed, then back to following Settings.
                 var picks = EmulatorSession.FastForwardChoices.Select(s => (int?)s).Append(null).ToArray();
-                var at = Array.IndexOf(picks, _prefs.FastForwardSpeed);
-                _prefs.FastForwardSpeed = picks[(at + step + picks.Length) % picks.Length];
+                var speedAt = Array.IndexOf(picks, _prefs.FastForwardSpeed);
+                _prefs.FastForwardSpeed = picks[(speedAt + step + picks.Length) % picks.Length];
                 _prefs.Save(_session.Game.Id);
                 _session.RefreshFastSpeed();
                 break;
