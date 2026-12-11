@@ -1839,7 +1839,8 @@ public sealed class PlayerWindow : Window
         try
         {
             var info = new Netplay.NetplayGame(game.Title, game.System.ToString(), game.Sha256, game.ContentKey, game.SizeBytes, _session.CoreName,
-                _session.Core.GameOptions ?? new Dictionary<string, string>());
+                // Every option the core runs with, this PC's own choices included, so a joiner (a PC or an iPhone) runs the same.
+                _session.Core.EffectiveOptions());
             var net = await Netplay.NetplaySession.HostAsync(info, _app.Settings.NetplayName);
             AttachNetplay(net);
             _session.Netplay = net;

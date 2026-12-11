@@ -459,13 +459,15 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // Options that follow the game file (a computer's model, PUAE's Kickstart) under the game's own.
                 var options = Computers.FileOptions(game.System, coreName, content);
                 foreach (var (key, value) in GamePreferences.For(game.Id).CoreOptions(game)) options[key] = value;
-                // Joining a netplay game: the host's core options, so both PCs run it the same way.
-                if (optionsOverride != null) foreach (var (key, value) in optionsOverride) options[key] = value;
+                // Joining a netplay game: the host's core options and nothing else (any it didn't send at the core's
+                // default), so both players run it the same way.
+                if (optionsOverride != null) options = new Dictionary<string, string>(optionsOverride);
                 // A computer that writes to its disks plays the game's own copy of them; an engine may open its game
                 // through a layout of its own (Computers.LaunchFile, Engines.LaunchFile).
                 content = Computers.Cores.Contains(coreName) ? Computers.LaunchFile(coreName, content, saves) : Engines.LaunchFile(coreName, content);
                 var core = LibretroCore.Load(dll, systemFolder != null ? AppPaths.Ensure(systemFolder) : AppPaths.SystemFiles, saves);
                 core.GameOptions = options;
+                core.OnlyGameOptions = optionsOverride != null;
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable, _coreName = coreName };
                 core.Buttons = session.GameButtons;
                 LibretroCore.Rumble = pad.SetRumble;

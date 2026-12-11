@@ -417,7 +417,21 @@ public sealed unsafe class LibretroCore : IDisposable
     };
 
     private string? ChosenValue(string key) =>
-        GameOptions.TryGetValue(key, out var own) ? own : OptionOverrides.TryGetValue(key, out var chosen) ? chosen : null;
+        GameOptions.TryGetValue(key, out var own) ? own : !OnlyGameOptions && OptionOverrides.TryGetValue(key, out var chosen) ? chosen : null;
+
+    /// Joining an online game: only the host's options (GameOptions) count, every other option at the core's default,
+    /// not this PC's own choices, so both players run the core exactly alike.
+    public bool OnlyGameOptions { get; set; }
+
+    /// Every option the core declared with the value it runs with: what a netplay host sends its players.
+    public Dictionary<string, string> EffectiveOptions()
+    {
+        var found = new Dictionary<string, string>();
+        lock (_options)
+            foreach (var option in _options)
+                if (_variables.TryGetValue(option.Key, out var value) && Read(value) is string text) found[option.Key] = text;
+        return found;
+    }
 
     /// The game asked for Vulkan: Kestrel Lab's renderer choice, or a core's own renderer option set to Vulkan.
     private bool WantsVulkan => ChosenValue(RendererKey) == "vulkan" || RendererOptions.Any(r => ChosenValue(r.Key) == r.Vulkan);
@@ -882,7 +896,7 @@ public sealed unsafe class LibretroCore : IDisposable
         {
             bool Offered(string v) => option.Values.Any(o => o.Value == v);
             var value = GameOptions.TryGetValue(option.Key, out var own) && Offered(own) ? own
-                : OptionOverrides.TryGetValue(option.Key, out var chosen) && Offered(chosen) ? chosen : option.Default;
+                : !OnlyGameOptions && OptionOverrides.TryGetValue(option.Key, out var chosen) && Offered(chosen) ? chosen : option.Default;
             SetVariable(option.Key, RendererValue(option, value));
         }
     }
