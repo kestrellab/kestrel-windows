@@ -15,7 +15,7 @@ public static class DiscordPresence
 {
     /// Kestrel Lab's application on Discord's developer portal (the name Discord shows: "Playing Kestrel Lab").
     /// KESTREL_DISCORD_ID overrides it for testing.
-    private const string BuiltInApplicationId = "";
+    private const string BuiltInApplicationId = "1581065741187293307";
     public static string ApplicationId => Environment.GetEnvironmentVariable("KESTREL_DISCORD_ID") is { Length: > 0 } id ? id : BuiltInApplicationId;
 
     /// Whether the setting can do anything in this build (an application id is set).
@@ -77,7 +77,9 @@ public static class DiscordPresence
     {
         if (_pipe == null && !Connect()) return;
         Write(1, payload);
-        Read();
+        var (_, reply) = Read();
+        if (reply.Contains("\"evt\":\"ERROR\"")) Log.Write("discord: " + (reply.Length > 300 ? reply[..300] : reply));
+        else Log.Write("discord: shown");
     }
 
     private static bool Connect()
