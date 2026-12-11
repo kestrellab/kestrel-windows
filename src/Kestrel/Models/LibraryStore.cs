@@ -124,6 +124,8 @@ public sealed class AppSettings
     public bool LandscapeTiles { get; set; }
     /// How the home grid's tiles stand off the background (TileStyle: plain, card, glow, gameCase, shelf).
     public string TileStyle { get; set; } = "plain";
+    /// The Jump back in layout (DeckStyle: spotlight, stacks, cinema, spines).
+    public string DeckStyle { get; set; } = "spotlight";
     /// Screen effects' defaults for handheld and TV consoles (a game can choose its own in Game settings).
     public ScreenEffect HandheldEffect { get; set; }
     public ScreenEffect TvEffect { get; set; }

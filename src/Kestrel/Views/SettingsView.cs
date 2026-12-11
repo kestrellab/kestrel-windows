@@ -595,7 +595,7 @@ public sealed class SettingsView : IPage
         _verifyAll = null;
         var results = games.Select(GameVerification.For).ToList();
         int matched = results.Count(r => r?.Status == VerifyStatus.verified), unlisted = results.Count(r => r?.Status == VerifyStatus.notInDatabase);
-        _app.Window.ShowToast((cancelled ? "Stopped. " : "") + $"{matched} verified, {unlisted} not in the databases, {games.Count - matched - unlisted} couldn't be checked", 6);
+        _app.Window.ShowToast((cancelled ? "Stopped. " : "") + $"{matched} verified, {unlisted} not in the databases, {games.Count - matched - unlisted} couldn't be checked");
         Build();
     }
 

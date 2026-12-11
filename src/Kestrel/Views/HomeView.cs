@@ -20,14 +20,20 @@ public sealed class HomeView : IPage
     private Guid? _collection;
     private string? _genre;
     private string _query = "";
-    private int _quickIndex;
     private bool _active;
+    /// Jump back in, kept across refreshes so it holds its place, and the backdrop that takes on its game's colours.
+    private readonly JumpBackDeck _deck;
+    private readonly SpotlightBackdrop _backdrop = new();
 
     public Control View => _root;
 
     public HomeView(AppModel app)
     {
         _app = app;
+        _deck = new JumpBackDeck(app);
+        _deck.Moved += _backdrop.Follow;
+        Grid.SetRowSpan(_backdrop, 2);
+        _root.Children.Add(_backdrop);
 
         // MARK: Toolbar: the logo, then grid layout, quick menu, add and settings.
         var logo = UI.HStack(7, MainWindow.MarkImage(28), KTheme.Display("kestrel lab", 21).With(t => t.VerticalAlignment = VerticalAlignment.Center));
@@ -83,12 +89,12 @@ public sealed class HomeView : IPage
     private void Handle(PadCommand command)
     {
         if (!_active) return;
-        var picks = _app.Library.QuickPlayGames(_system);
         switch (command)
         {
-            case PadCommand.left: if (_quickIndex > 0) { _quickIndex--; Refresh(); } break;
-            case PadCommand.right: if (_quickIndex < picks.Count - 1) { _quickIndex++; Refresh(); } break;
-            case PadCommand.confirm: if (_quickIndex < picks.Count) _app.OpenGame(picks[_quickIndex]); break;
+            case PadCommand.left: _deck.StepBy(-1); break;
+            case PadCommand.right: _deck.StepBy(1); break;
+            // Return plays the front game, as the Play button does.
+            case PadCommand.confirm: if (_deck.Games.Count > 0) _ = _app.PlayAsync(_deck.Games[_deck.Current]); break;
         }
     }
 
@@ -143,66 +149,41 @@ public sealed class HomeView : IPage
     }
 
     /// Jump back in: every game gets a wide card; the one in front wears the focus ring, the others are smaller and dim.
+    /// Jump back in: the recent games in the chosen layout (spotlight row, book stacks, cinema or spines), with a menu
+    /// on its label to switch layout. The deck keeps its place across refreshes; the backdrop follows it.
     private Control? QuickPlayShelf()
     {
         var picks = _app.Library.QuickPlayGames(_system);
         if (picks.Count == 0) return null;
-        _quickIndex = Math.Clamp(_quickIndex, 0, picks.Count - 1);
-        var aspect = ArtKind.wide.AspectRatio();
-        var width = Math.Max(160, Math.Min(_root.Bounds.Width - 20 - 56, 174 * 1.7 * aspect));
-        if (width <= 160 && _root.Bounds.Width <= 0) width = 560;
-        var height = width / aspect;
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(20, 14, 20, 14) };
-        var cards = new List<Control>();
-        for (var i = 0; i < picks.Count; i++)
+        var style = DeckStyles.Parse(_app.Settings.DeckStyle);
+        _deck.Style = style;
+        var keep = _deck.Games.Count > 0 && _deck.Current < _deck.Games.Count ? _deck.Games[_deck.Current].Id : (Guid?)null;
+        var select = keep is Guid id ? picks.ToList().FindIndex(g => g.Id == id) : -1;
+        _backdrop.SetGames(picks);
+        _deck.SetGames(picks, select >= 0 ? select : 0);
+        var width = Math.Max(_root.Bounds.Width, 700);
+        _deck.Height = _deck.HeightFor(width);
+        (_deck.Parent as Panel)?.Children.Remove(_deck);
+        var label = KTheme.Body(picks[0].LastPlayedAt == null ? "QUICK PLAY" : "JUMP BACK IN", 12.5, FontWeight.Heavy, 0.72);
+        var chooser = UI.HStack(6, label, KTheme.Icon(Icons.ChevronUpDown, 10, KTheme.Tint(0.5)));
+        chooser.Cursor = new Cursor(StandardCursorType.Hand);
+        ToolTip.SetTip(chooser, "Layout");
+        var menu = new ContextMenu();
+        foreach (var option in Enum.GetValues<DeckStyle>())
         {
-            var index = i;
-            var game = picks[i];
-            var current = i == _quickIndex;
-            var art = new Border
+            var item = new MenuItem { Header = (option == style ? "✓  " : "     ") + option.Title() };
+            item.Click += (_, _) =>
             {
-                Width = width, Height = height,
-                CornerRadius = new CornerRadius(12),
-                ClipToBounds = true,
-                Child = new GameArtwork(game, showsTitle: false),
-                BorderBrush = current ? KTheme.Brand : KTheme.Tint(0.16),
-                BorderThickness = new Thickness(current ? 3 : 0.5),
-                BoxShadow = current ? KTheme.Shadow(KTheme.U.Opacity(0.6), 18, 6) : default,
+                _app.Settings.DeckStyle = option.ToString();
+                _app.Settings.Save();
+                Refresh();
             };
-            var play = KTheme.Icon(Icons.Play, 10, KTheme.Brand);
-            play.Opacity = current ? 1 : 0;
-            var name = KTheme.Display(game.DisplayTitle, 12);
-            var tag = KTheme.Body(game.System.Tag(), 11, FontWeight.SemiBold, 0.6);
-            tag.TextWrapping = TextWrapping.NoWrap;
-            var caption = UI.HStack(5, play, name, tag);
-            caption.Margin = new Thickness(2, 0);
-            var card = UI.VStack(6, art, caption);
-            card.Width = width;
-            card.RenderTransform = TransformOperations.Parse(current ? "scale(1)" : "scale(0.88)");
-            card.Opacity = current ? 1 : 0.55;
-            card.Tap(() =>
-            {
-                if (_quickIndex == index) _app.OpenGame(game);
-                else { _quickIndex = index; Refresh(); }
-            });
-            row.Children.Add(card);
-            cards.Add(card);
+            menu.Items.Add(item);
         }
-        var scroll = new ScrollViewer
-        {
-            Content = row,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        };
-        var front = cards[_quickIndex];
-        Dispatcher.UIThread.Post(() =>
-        {
-            var origin = front.TranslatePoint(new Point(0, 0), row);
-            if (origin != null) UI.ScrollTo(scroll, new Vector(origin.Value.X - 20, 0), TimeSpan.FromSeconds(0.3));
-        }, DispatcherPriority.Loaded);
-        var header = Header(picks[0].LastPlayedAt == null ? "Quick play" : "Jump back in", null);
-        header.Margin = new Thickness(20, 0, 20, -14);
-        return UI.VStack(10, header, scroll);
+        chooser.ContextMenu = menu;
+        chooser.Tap(() => menu.Open(chooser));
+        chooser.Margin = new Thickness(20, 0, 20, 6);
+        return UI.VStack(4, chooser, _deck);
     }
 
     private Control Emulated(List<Game> games)
@@ -338,7 +319,6 @@ public sealed class HomeView : IPage
         _system = null;
         _newly = _favorites = false;
         _collection = null;
-        _quickIndex = 0;
     }
 
     private ContextMenu ContextMenuFor(Game game)

@@ -314,7 +314,7 @@ public sealed class GameDetailView : IPage
         try
         {
             var result = await GameVerification.VerifyAsync(_game);
-            _app.Window.ShowToast(GameVerification.Describe(result), 5);
+            _app.Window.ShowToast(GameVerification.Describe(result));
         }
         catch (Exception error) { _app.Window.ShowToast("Couldn't check it: " + error.Message); }
         _verifying = false;
