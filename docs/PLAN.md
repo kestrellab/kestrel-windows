@@ -28,8 +28,8 @@ large ones, with the CI-heavy ones (new native builds) started early so their bu
 | # | Step | How | Owner to test |
 | --- | --- | --- | --- |
 | 1 | Check the current build | Wii motion against a DSU test server (tools/dsu-test-server.py), the loading screen, controller kinds, iCloud search | GameCube pad in Mario Kart; a gyro controller |
-| 2 | LZFSE save states (iPhone `TXLZ`) | A C# LZFSE decoder (Apple's open-source format: bvx-, bvxn, bvx2 blocks), tested against states made by the iPhone app | States synced from the iPhone |
 | 3 | Switch 2 (Lichii) build | Read the CI log, fix the MSYS2 CLANG64 build until it links, package beside Ryujinx | A Switch 2 game |
+| 4a | A readable sync folder (format 2) | Subfolders and names a person can read: `Read me.txt`, `Devices/<device name>/`, `Games/<console>/<title> [hash].<ext>`, `Saves/<console>/<title>/<what> - <device> - <date> [hash]`, the hash kept in each name so nothing is stored twice; catalogs name each file's path. Both apps read format 1 and 2; the first sync after updating renames the old flat files into place (a rename uploads nothing). Changes the iPhone app's SyncEngine too, in step with this app | Sync on both after updating |
 | 4 | Two-way Cloud Sync | Port SyncEngine.swift (docs/sync-format.md): publish this PC's catalog, upload and download saves and states by revision, conflicts shown with device names; the iPhone's games appear in the library and download only when played, with "Free up space" after | Sync with the iPhone both ways |
 | 5 | Core options | `SET_CORE_OPTIONS_V2`: each core's own option list under the game's settings, with categories, saved per game | |
 | 6 | Screen effects | The iPhone's CRT, scanline and LCD effects as shaders on the GPU presenter (and the software picture), per game | |
@@ -41,7 +41,8 @@ large ones, with the CI-heavy ones (new native builds) started early so their bu
 | 12 | Real Wii Remotes | Dolphin's own Bluetooth passthrough / hidapi remotes, a "Wii Remote" source per player, a pairing guide | Their remotes and sensor bar |
 | 13 | Vulkan for Dolphin, PPSSPP, Azahar | `retro_hw_render_interface_vulkan` in the host, presented through the same shared-texture path | Speed on their GPU |
 | 14 | Installer and updates | Inno Setup installer from CI, opt-in update check against this repo's releases | Install and uninstall |
-| 15 | Look | A rounded font (OFL), Mica/Acrylic behind cards, the controller battery icon | |
+| 15 | LZFSE save states (iPhone `TXLZ`) | The iPhone now writes only TXL4 (LZ4, read already); TXLZ is only in states from older iPhone builds. A C# LZFSE decoder | Old iPhone states, if any |
+| 16 | Look | A rounded font (OFL), Mica/Acrylic behind cards, the controller battery icon | |
 
 Rules for every step: never supply or download games, BIOS, firmware or keys; never connect to Nintendo or Sony
 servers; build third-party code from source at a pinned revision; a change for one core must not slow another

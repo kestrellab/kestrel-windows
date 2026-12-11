@@ -1,0 +1,13 @@
+diff --git a/src/dynarmic/src/dynarmic/backend/x64/a64_emit_x64_memory.cpp b/src/dynarmic/src/dynarmic/backend/x64/a64_emit_x64_memory.cpp
+index 21d0093..3ea6e52 100644
+--- a/src/dynarmic/src/dynarmic/backend/x64/a64_emit_x64_memory.cpp
++++ b/src/dynarmic/src/dynarmic/backend/x64/a64_emit_x64_memory.cpp
+@@ -482,7 +482,7 @@ bool AtomicFallback(const A64::UserConfig* conf, u64 vaddr, u64* value, const u3
+     const bool use_monitor = conf->global_monitor != nullptr &&
+                              !conf->HasOptimization(OptimizationFlag::Unsafe_IgnoreGlobalMonitor);
+     const auto pending = [halt_reason](u32 mask) {
+-        return (std::atomic_ref<const u32>{*halt_reason}.load(std::memory_order_relaxed) & mask) != 0;
++        return (__atomic_load_n(halt_reason, __ATOMIC_RELAXED) & mask) != 0; // libc++ 21 has no atomic_ref<const T>::load
+     };
+     for (;;) {
+         T old_val;
