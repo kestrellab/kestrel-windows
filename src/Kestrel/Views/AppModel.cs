@@ -334,6 +334,8 @@ public sealed class AppModel
             }
             var known = Library.KnownPaths.ToList();
             added += Library.Add(await Task.Run(() => Library.FindNew(folder, known)));
+            // Xbox 360 title updates and DLC in the folder go to Xenia with the files.
+            files.AddRange(await Task.Run(() => Emulation.XboxContent.FindIn(folder)));
         }
         // Games first, so saves and manuals in the same drop find the games they belong to.
         var gameFiles = files.Where(path => SystemFile.Recognise(path) == null && !Manuals.IsManual(path) && !SaveImport.Handles(path)).ToList();

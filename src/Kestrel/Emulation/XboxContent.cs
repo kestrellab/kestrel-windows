@@ -15,6 +15,22 @@ public static class XboxContent
     public sealed record Result(int Installed, List<string> Titles, List<string> Problems);
 
     /// An Xbox 360 package or install disc to install rather than list. Read from the file, whatever it's called.
+    /// Xbox 360 packages inside an added folder (a title update copied as 545408A7\000B0000\tu...): they have no
+    /// extension, so the folder scan passes over them.
+    public static List<string> FindIn(string folder)
+    {
+        var found = new List<string>();
+        try
+        {
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+            foreach (var file in Directory.EnumerateFiles(folder, "*", options).Take(20000))
+                if (Path.GetExtension(file).Length == 0 && Readable(file) is { } header && header.type is not (TypeGameOnDemand or TypeArcade))
+                    found.Add(file);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        return found;
+    }
+
     public static bool Handles(string path)
     {
         try
@@ -37,6 +53,12 @@ public static class XboxContent
     private static string ContentRoot => Path.Combine(ExternalEmulator.Xenia.DataFolder, "content");
 
     /// An STFS package's header: magic, content type, title ID and profile ID.
+    private static (uint type, uint titleId, ulong profile, string name)? Readable(string path)
+    {
+        try { return Package(path); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     private static (uint type, uint titleId, ulong profile, string name)? Package(string path)
     {
         using var file = File.OpenRead(path);
