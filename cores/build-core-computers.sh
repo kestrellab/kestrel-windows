@@ -21,9 +21,10 @@ case "${1:-}" in
   # folder (patches and scripts below), as on iPhone.
   81)         url=https://github.com/libretro/81-libretro;          rev=fa7094910d040baa5fd8b11dbf6a1a618330ecd9; dir=.; makefile=Makefile.libretro ;;
   # Apple II. Only AppleWin's own firmware is built in; Apple's ROMs come from system/applewin.
-  # Its resources are turned into C++ by xxd (from MSYS2's vim).
+  # Its resources are turned into C++ by xxd (from MSYS2's vim). Its own STATIC_LINKING ends the link line in
+  # -Wl,-Bdynamic, which brings back libstdc++'s DLL: off, and the static link flags here do it.
   applewin)   url=https://github.com/audetto/AppleWin;              rev=6e6df2cb7503af105422a01cfa08a0ebc48486a3; dir=.; build=cmake
-              args=(-DBUILD_LIBRETRO=ON -DBUILD_APPLEN=OFF -DBUILD_QAPPLE=OFF -DBUILD_SA2=OFF -DSTATIC_LINKING=ON) ;;
+              args=(-DBUILD_LIBRETRO=ON -DBUILD_APPLEN=OFF -DBUILD_QAPPLE=OFF -DBUILD_SA2=OFF -DSTATIC_LINKING=OFF) ;;
   atari800)   url=https://github.com/libretro/libretro-atari800;    rev=87ed799f7c7f4366f4253169a1cddc7efb9ab80d; dir=.; license=atari800/COPYING ;;
   # b2's and ep128emu's makefiles call a MinGW build "win64".
   b2)         url=https://github.com/zoltanvb/b2-libretro;          rev=9793f6a8040c416d147003cada29363b955b54e7; dir=src/libretro; license=src/COPYING

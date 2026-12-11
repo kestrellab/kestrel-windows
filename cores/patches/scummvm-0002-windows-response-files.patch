@@ -1,26 +1,39 @@
 diff --git a/backends/platform/libretro/Makefile b/backends/platform/libretro/Makefile
-index 5c0d7570..d57cf7d3 100644
+index 5c0d7570..99910d27 100644
 --- a/backends/platform/libretro/Makefile
 +++ b/backends/platform/libretro/Makefile
-@@ -675,16 +675,19 @@ $(TARGET): $(OBJS) libdeps.a libdetect.a
+@@ -656,6 +656,12 @@ else
+ endif
+ endif
+ 
++# Kestrel Lab: Windows limits a command line to 32K characters, less than these archive and link lines. The
++# objects go in a response file, one per line, in Windows form for MinGW's tools (MSYS2's cygpath).
++define kestrel_rsp
++$(file >$(1).list)$(foreach o,$(2),$(file >>$(1).list,$(o)))cygpath -m -f $(1).list > $(1).rsp
++endef
++
+ ifneq (,$(filter $(platform), wiiu emscripten))
+ $(TARGET): $(OBJS) libdeps.a libdetect.a
+ 	$(MKDIR) libtemp
+@@ -675,16 +681,19 @@ $(TARGET): $(OBJS) libdeps.a libdetect.a
  else
  $(TARGET): $(DETECT_OBJS) $(OBJS) libdeps.a
  	@echo Linking $@...
 -	$(HIDE)$(LD) $(LDFLAGS) $+ $(LIBS) $(LINKOUT)$@
-+	$(file >$@.rsp,$+)
++	$(call kestrel_rsp,$@,$+)
 +	$(HIDE)$(LD) $(LDFLAGS) @$@.rsp $(LIBS) $(LINKOUT)$@
  endif
  
  libdeps.a: $(OBJS_DEPS)
  	@echo Linking $@...
 -	$(HIDE)$(AR) $@ $^
-+	$(file >$@.rsp,$^)
++	$(call kestrel_rsp,$@,$^)
 +	$(HIDE)$(AR) $@ @$@.rsp
  
  libdetect.a: $(DETECT_OBJS)
  	@echo Linking $@...
 -	$(HIDE)$(AR) $@ $^
-+	$(file >$@.rsp,$^)
++	$(call kestrel_rsp,$@,$^)
 +	$(HIDE)$(AR) $@ @$@.rsp
  
  %.o: %.c
