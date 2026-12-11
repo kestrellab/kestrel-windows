@@ -87,7 +87,8 @@ public sealed class AchievementsView : IPage
     private Achievements.Leaderboard? _board;
     private readonly bool _live;
 
-    public Control View => _root;
+    private Border? _frame;
+    public Control View => _frame ??= KTheme.Lifted(_root);
 
     /// `live`: the running game's list (the pause card); otherwise the saved record.
     public AchievementsView(Game game, Action close, AppModel? app = null, bool live = false)

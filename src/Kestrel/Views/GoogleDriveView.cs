@@ -26,7 +26,8 @@ public sealed class GoogleDriveView : IPage
     private readonly HashSet<string> _pickedGames = new();
     private bool _downloading;
 
-    public Control View => _root;
+    private Border? _frame;
+    public Control View => _frame ??= KTheme.Lifted(_root);
 
     public GoogleDriveView(AppModel app)
     {

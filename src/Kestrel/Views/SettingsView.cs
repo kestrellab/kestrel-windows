@@ -34,7 +34,8 @@ public sealed class SettingsView : IPage
     private string _category = Categories[0];
     private bool Shows(string category) => _category == category;
 
-    public Control View => _root;
+    private Border? _frame;
+    public Control View => _frame ??= KTheme.Lifted(_root);
 
     public SettingsView(AppModel app, string? page = null)
     {

@@ -24,8 +24,11 @@ public sealed class AuroraBackground : Control
             return new[]
             {
                 Over(KTheme.Violet, 0.95), Over(KTheme.U, 0.95), Over(KTheme.V, 0.85),
-                Over(KTheme.Hex(c.Middle.Item1), 0.9), Over(KTheme.Hex(c.Middle.Item2), 0.9), Over(KTheme.Hex(c.Middle.Item3), 0.9),
-                KTheme.Hex(c.Bottom.Item1), KTheme.Hex(c.Bottom.Item2), KTheme.Hex(c.Bottom.Item3),
+                Over(KTheme.Hex(c.Middle.Item1), 1), Over(KTheme.Hex(c.Middle.Item2), 1), Over(KTheme.Hex(c.Middle.Item3), 1),
+                // A PC window is far bigger than a phone, so the bottom row keeps some of the colour above it instead of
+                // the lower half going almost black.
+                Mix(KTheme.Hex(c.Bottom.Item1), KTheme.Hex(c.Middle.Item1), 0.32), Mix(KTheme.Hex(c.Bottom.Item2), KTheme.Hex(c.Middle.Item2), 0.32),
+                Mix(KTheme.Hex(c.Bottom.Item3), KTheme.Hex(c.Middle.Item3), 0.32),
             };
         }
     }
@@ -70,6 +73,12 @@ public sealed class AuroraBackground : Control
         return Color.FromRgb(Mix(color.R, g.R), Mix(color.G, g.G), Mix(color.B, g.B));
     }
 
+    private static Color Mix(Color from, Color to, double amount)
+    {
+        byte M(byte a, byte b) => (byte)Math.Round(a + (b - a) * amount);
+        return Color.FromRgb(M(from.R, to.R), M(from.G, to.G), M(from.B, to.B));
+    }
+
     private static double Smooth(double t) => t * t * (3 - 2 * t);
 
     private unsafe void Paint()
@@ -79,7 +88,7 @@ public sealed class AuroraBackground : Control
         var a = Math.Sin(t * 0.21) * 0.08;
         var b = Math.Cos(t * 0.17) * 0.08;
         // The moving points of the SwiftUI mesh: the middle row's heights and the middle column's positions.
-        double[] rowY = { 0.42 + b, 0.36 + a, 0.46 - a };
+        double[] rowY = { 0.52 + b, 0.46 + a, 0.56 - a };
         double[] colX = { 0.5 + a, 0.5 - b, 0.5 + b };
         using var buffer = _bitmap.Lock();
         var row = (byte*)buffer.Address;
@@ -103,8 +112,9 @@ public sealed class AuroraBackground : Control
                 var r = Channel(c00.R, c10.R, c01.R, c11.R);
                 var g = Channel(c00.G, c10.G, c01.G, c11.G);
                 var bl = Channel(c00.B, c10.B, c01.B, c11.B);
-                // The scrim: graphite at 0.34 at the top, 0.6 in the middle, 0.5 at the bottom.
-                var scrim = v < 0.5 ? Lerp(0.34, 0.6, v / 0.5) : Lerp(0.6, 0.5, (v - 0.5) / 0.5);
+                // The scrim: graphite at 0.26 at the top, 0.46 in the middle, 0.4 at the bottom (lighter than the iPhone's
+                // 0.34/0.6/0.5, for the bigger screen).
+                var scrim = v < 0.5 ? Lerp(0.26, 0.46, v / 0.5) : Lerp(0.46, 0.4, (v - 0.5) / 0.5);
                 var gr = KTheme.Graphite;
                 r = r * (1 - scrim) + gr.R * scrim;
                 g = g * (1 - scrim) + gr.G * scrim;

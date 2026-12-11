@@ -22,7 +22,8 @@ public sealed class CoverPickerView : IPage
     private CancellationTokenSource? _search;
     private bool _choosing;
 
-    public Control View => _root;
+    private Border? _frame;
+    public Control View => _frame ??= KTheme.Lifted(_root);
 
     public CoverPickerView(AppModel app, Game game)
     {

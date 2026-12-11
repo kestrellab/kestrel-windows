@@ -18,7 +18,8 @@ public sealed class GameDetailView : IPage
     private readonly List<(FocusRing ring, Action action)> _focusables = new();
     private int _focus;
 
-    public Control View => _root;
+    private Border? _frame;
+    public Control View => _frame ??= KTheme.Lifted(_root);
 
     public GameDetailView(AppModel app, Game game)
     {

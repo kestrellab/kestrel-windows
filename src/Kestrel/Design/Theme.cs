@@ -140,6 +140,27 @@ public static class KTheme
             new BoxShadow { OffsetX = 10, OffsetY = 10, Blur = 36, Color = V.Opacity(0.22) },
         });
 
+    /// A popup clips its content to its rounded corners, which would clip its own glow too: this puts it in a frame
+    /// that carries the glow and the popup's size and place, and returns the frame (the page's View).
+    public static Border Lifted(Border inner)
+    {
+        var frame = new Border
+        {
+            Child = inner, CornerRadius = inner.CornerRadius, BoxShadow = inner.BoxShadow, Margin = inner.Margin,
+            Width = inner.Width, MaxWidth = inner.MaxWidth, MaxHeight = inner.MaxHeight,
+            HorizontalAlignment = inner.HorizontalAlignment, VerticalAlignment = inner.VerticalAlignment,
+            Background = new SolidColorBrush(Substrate),
+        };
+        inner.BoxShadow = default;
+        inner.Margin = default;
+        inner.Width = double.NaN;
+        inner.MaxWidth = double.PositiveInfinity;
+        inner.MaxHeight = double.PositiveInfinity;
+        inner.HorizontalAlignment = HorizontalAlignment.Stretch;
+        inner.VerticalAlignment = VerticalAlignment.Stretch;
+        return frame;
+    }
+
     public static BoxShadows Shadow(Color color, double radius, double y) =>
         new(new BoxShadow { OffsetX = 0, OffsetY = y, Blur = radius, Color = color });
 
