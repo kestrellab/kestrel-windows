@@ -254,6 +254,15 @@ public sealed class SettingsView : IPage
         var glow = new ToggleSwitch { IsChecked = settings.AmbientGlow, OnContent = null, OffContent = null };
         glow.IsCheckedChanged += (_, _) => { settings.AmbientGlow = glow.IsChecked == true; settings.Save(); };
         var clock = new ToggleSwitch { IsChecked = settings.ShowClock, OnContent = null, OffContent = null };
+        var profiles = new[] { ("balanced", "Balanced"), ("quality", "Quality"), ("performance", "Performance") };
+        var profile = new ComboBox { ItemsSource = profiles.Select(p => p.Item2).ToArray(), MinWidth = 160,
+            SelectedIndex = Math.Max(0, Array.FindIndex(profiles, p => p.Item1 == settings.PerformanceProfile)) };
+        profile.SelectionChanged += (_, _) =>
+        {
+            if (profile.SelectedIndex < 0) return;
+            settings.PerformanceProfile = profiles[profile.SelectedIndex].Item1;
+            settings.Save();
+        };
         var latencies = new[] { (60, "Automatic"), (40, "Low (40 ms)"), (90, "High (90 ms)"), (130, "Very high (130 ms)") };
         var latency = new ComboBox { ItemsSource = latencies.Select(l => l.Item2).ToArray(), MinWidth = 160,
             SelectedIndex = Math.Max(0, Array.FindIndex(latencies, l => l.Item1 == settings.SoundLatencyMs)) };
@@ -265,8 +274,9 @@ public sealed class SettingsView : IPage
         };
         clock.IsCheckedChanged += (_, _) => { settings.ShowClock = clock.IsChecked == true; settings.Save(); };
         if (Shows("Playing")) form.Children.Add(Section("Playing",
-            "Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings. Sound delay: raise it if sound crackles; lower it for sound that follows the buttons sooner (from the next game started).",
+            "Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings. Performance profile: for 3D consoles with a resolution choice (N64, Dreamcast, GameCube, Wii, PS2, PSP, 3DS), Quality renders one step sharper and Performance at the console's own resolution; a game's own Resolution in Game settings wins. Sound delay: raise it if sound crackles; lower it for sound that follows the buttons sooner (from the next game started).",
             Row("Game language", language, () => language.SelectedIndex = (language.SelectedIndex + 1) % (languages.Length + 1)),
+            Row("Performance profile", profile, () => profile.SelectedIndex = (profile.SelectedIndex + 1) % profiles.Length),
             Row("Sound delay", latency, () => latency.SelectedIndex = (latency.SelectedIndex + 1) % latencies.Length),
             Row("Show the frame rate while playing", fps, () => fps.IsChecked = !(fps.IsChecked == true)),
             Row("Show the time while playing", clock, () => clock.IsChecked = !(clock.IsChecked == true)),

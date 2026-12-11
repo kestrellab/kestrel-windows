@@ -85,6 +85,20 @@ public sealed class GamePreferences
         Resolutions(game.System) is { } resolution && Emulation.CoreChoice.For(game, preferences) is var core
             && (core == null || core == Emulation.CoreCatalog.CoreName(game.System)) ? resolution : null;
 
+    /// Settings › Playing › Performance profile (the iPhone's performanceProfile) for a game without a resolution of its
+    /// own: Performance is the console's native resolution, Quality one step above Kestrel Lab's usual; Balanced (null)
+    /// sets nothing.
+    public static string? ProfileResolution((string key, string[] values, string standard) resolution, string? profile)
+    {
+        var at = Array.IndexOf(resolution.values, resolution.standard);
+        return profile switch
+        {
+            "performance" => resolution.values[0],
+            "quality" when at >= 0 && at + 1 < resolution.values.Length => resolution.values[at + 1],
+            _ => null,
+        };
+    }
+
     /// How a resolution reads in the menu: "2x" for scale factors, the size for the rest.
     public static string ResolutionTitle(GameSystem system, string value) =>
         System.Text.RegularExpressions.Regex.IsMatch(value, @"^\d+x( |$)") ? value.Replace("x", "×") : value.Contains('x') ? value.Replace("x", " × ") : value + "×";
@@ -108,6 +122,8 @@ public sealed class GamePreferences
         var system = game.System;
         var options = new Dictionary<string, string>();
         if (Resolutions(system) is { } resolution && resolution.values.Contains(Resolution)) options[resolution.key] = Resolution;
+        else if (Resolutions(system) is { } profiled && ProfileResolution(profiled, AppSettings.Shared?.PerformanceProfile) is string picked)
+            options[profiled.key] = picked;
         if (system is GameSystem.gamecube or GameSystem.wii && Widescreen) options["dolphin_widescreen_hack"] = "enabled";
         // HD texture packs: the emulators look for them only when asked, and asking costs a folder scan at start.
         if (HdTextures && TexturePacks.Option(system) is string option && TexturePacks.HasPack(game)) options[option] = "enabled";

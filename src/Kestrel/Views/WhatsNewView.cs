@@ -33,6 +33,8 @@ public sealed class WhatsNewView : IPage
             "Settings › Playing › Sound delay: raise it if a game's sound crackles, as on iPhone."),
         (Icons.StarFill, "RetroAchievements",
             "Sign in with your own account in Settings › Playing › RetroAchievements and earn achievements in 51 consoles' games: unlock pop-ups, the list and leaderboards on each game page and in the pause menu, and hardcore mode."),
+        (Icons.Speed, "Performance profile",
+            "Settings › Playing › Performance profile: Quality renders 3D games one step sharper, Performance at the console's own resolution, as on iPhone."),
         (Icons.Tray, "PS3 packages",
             "Add a PS3 .pkg (and its .rap licence) and Kestrel Lab installs it with RPCS3, then lists the game. Updates and DLC go in beside their game."),
     };
