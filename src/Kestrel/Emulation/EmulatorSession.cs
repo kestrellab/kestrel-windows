@@ -194,10 +194,25 @@ public sealed class EmulatorSession : IDisposable
         _pad = pad;
     }
 
+    /// Consoles whose every game needs a BIOS from the player's own console: said before the core starts, instead of the
+    /// core's own "couldn't open this game".
+    private static readonly HashSet<GameSystem> BiosForEveryGame = new()
+    {
+        GameSystem.intellivision, GameSystem.colecoVision, GameSystem.pcfx, GameSystem.odyssey2, GameSystem.channelF,
+        GameSystem.superCassetteVision, GameSystem.cdi, GameSystem.creatiVision,
+    };
+
+    public static string? MissingSystemFile(Game game) =>
+        BiosForEveryGame.Contains(game.System)
+        && SystemFile.All.FirstOrDefault(file => file.System == game.System && file.Required && file.Installed.Count == 0) is SystemFile file
+            ? $"{game.System.Name()} games need the {file.Title} from your own console. Add it in Settings › System files."
+            : null;
+
     /// Loads the core and the game on the session's own thread. Throws with a message for the player.
     public static Task<EmulatorSession> StartAsync(Game game, ControllerManager pad, int[] padTable)
     {
         var dll = CoreCatalog.CorePath(game.System) ?? throw new InvalidOperationException(CoreCatalog.Unplayable(game.System));
+        if (MissingSystemFile(game) is string missing) throw new InvalidOperationException(missing);
         if (!File.Exists(game.Path)) throw new FileNotFoundException("The game's file isn't where it was added from.", game.Path);
         var ready = new TaskCompletionSource<EmulatorSession>();
         EmulatorSession? session = null;
