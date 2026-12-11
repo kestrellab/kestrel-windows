@@ -186,16 +186,19 @@ public static class AppleLzfse
         return block;
     }
 
-    /// The backward bit reader: starts at the payload's end and reads towards its start, 64 bits held.
+    /// The backward bit reader: starts at the payload's end and reads towards its start, 64 bits held. As in the
+    /// reference, the lower bound is the start of the whole input, not the payload's: a refill near the payload's start
+    /// (or the first read of a payload under 8 bytes) takes bytes from before it, whose bits are never used.
     private struct BitIn
     {
         private ulong _accum;
         private int _bits, _position, _start;
         private byte[]? _d;
 
-        public bool Init(byte[] d, int start, int end, int n)
+        public bool Init(byte[] d, int end, int n)
         {
             _d = d;
+            const int start = 0;
             _start = start;
             if (n != 0)
             {
@@ -340,7 +343,7 @@ public static class AppleLzfse
         var literals = new byte[block.NLiterals + 4];
         var literalStart = block.PayloadStart;
         var bits = new BitIn();
-        if (!bits.Init(d, literalStart, literalStart + block.NLiteralPayload, block.LiteralBits)) return false;
+        if (!bits.Init(d, literalStart + block.NLiteralPayload, block.LiteralBits)) return false;
         int s0 = block.LiteralState[0], s1 = block.LiteralState[1], s2 = block.LiteralState[2], s3 = block.LiteralState[3];
         for (var i = 0; i < block.NLiterals; i += 4)
         {
@@ -354,7 +357,7 @@ public static class AppleLzfse
         // Literal runs, match lengths and distances: copy L literals, then M bytes from D back (D 0: the last one).
         var lmdStart = literalStart + block.NLiteralPayload;
         bits = new BitIn();
-        if (!bits.Init(d, lmdStart, lmdStart + block.NLmdPayload, block.LmdBits)) return false;
+        if (!bits.Init(d, lmdStart + block.NLmdPayload, block.LmdBits)) return false;
         int lState = block.LState, mState = block.MState, dState = block.DState;
         var distance = -1;
         var literalAt = 0;

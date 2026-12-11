@@ -697,7 +697,6 @@ jobs:
 
       # Old iPhone save states (TXLZ) are LZFSE: the app's decoder against the reference encoder, built from source.
       - name: LZFSE check
-        continue-on-error: true
         shell: pwsh
         run: |
           git clone -q --depth 1 --branch lzfse-1.0 https://github.com/lzfse/lzfse.git lzfse-ref
