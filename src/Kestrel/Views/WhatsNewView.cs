@@ -37,6 +37,8 @@ public sealed class WhatsNewView : IPage
             "Settings › Playing › Performance profile: Quality renders 3D games one step sharper, Performance at the console's own resolution, as on iPhone."),
         (Icons.FastForward, "Run-ahead",
             "Settings › Playing › Run-ahead (and per game in Game settings) shows the game a frame or two ahead, so buttons feel quicker, as on iPhone."),
+        (Icons.Controller, "Wii controllers",
+            "Each Wii game starts with the controller it suits: Remote and Nunchuk, sideways Remote or Classic Controller, or play with a real Wii Remote. MotionPlus and swinging with the right stick too, in Game settings."),
         (Icons.Tray, "PS3 packages",
             "Add a PS3 .pkg (and its .rap licence) and Kestrel Lab installs it with RPCS3, then lists the game. Updates and DLC go in beside their game."),
     };

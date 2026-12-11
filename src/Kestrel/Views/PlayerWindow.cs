@@ -22,7 +22,7 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, core, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, wiiController, wiiMotionPlus, wiiSwing, core, coreOptions, motion, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     private Dictionary<string, string> _coreCategories = new();
@@ -1116,6 +1116,7 @@ public sealed class PlayerWindow : Window
         if (GameLanguages.Supports(system)) _settingRows.Add(SettingRow.language);
         if (GamePreferences.Resolutions(_session.Game, _prefs) != null) _settingRows.Add(SettingRow.resolution);
         if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
+        if (system == GameSystem.wii) _settingRows.AddRange(new[] { SettingRow.wiiController, SettingRow.wiiMotionPlus, SettingRow.wiiSwing });
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
         if (TexturePacks.Option(system) != null) _settingRows.Add(SettingRow.hdTextures);
         if (_session.SupportsRunAhead) _settingRows.Add(SettingRow.runAhead);
@@ -1148,6 +1149,9 @@ public sealed class PlayerWindow : Window
         SettingRow.smooth => "Smooth pixels",
         SettingRow.resolution => "Internal resolution",
         SettingRow.widescreen => "Widescreen",
+        SettingRow.wiiController => "Wii controller",
+        SettingRow.wiiMotionPlus => "MotionPlus",
+        SettingRow.wiiSwing => "Swing with the right stick",
         SettingRow.hdTextures => "HD textures",
         SettingRow.core => "Core",
         SettingRow.coreOptions => "Core options",
@@ -1171,6 +1175,10 @@ public sealed class PlayerWindow : Window
             SettingRow.resolution => GamePreferences.Resolutions(system) is { } r
                 ? GamePreferences.ResolutionTitle(system, _prefs.Resolution.Length > 0 ? _prefs.Resolution : r.standard) : "",
             SettingRow.widescreen => OnOff(_prefs.Widescreen),
+            SettingRow.wiiController => _prefs.WiiController is { } chosen ? chosen.Title()
+                : "Suggested: " + WiiControls.Suggested(_session.Game.MediaId).Title(),
+            SettingRow.wiiMotionPlus => OnOff(_prefs.MotionPlusFor()) + (_prefs.WiiMotionPlus == null ? " (default)" : ""),
+            SettingRow.wiiSwing => OnOff(_prefs.StickSwingFor()) + (_prefs.WiiStickSwing == null ? " (default)" : ""),
             SettingRow.hdTextures => !TexturePacks.HasPack(_session.Game) ? "No pack" : OnOff(_prefs.HdTextures),
             SettingRow.motion => GamePreferences.MotionTitle(_prefs.Motion)
                 + (_prefs.Motion == GamePreferences.MotionSource.off || WiiMotion.Receiving ? ""
@@ -1225,6 +1233,28 @@ public sealed class PlayerWindow : Window
                 _prefs.Effect = choices[(now + step + choices.Length) % choices.Length];
                 break;
             case SettingRow.widescreen: _prefs.Widescreen = !_prefs.Widescreen; break;
+            case SettingRow.wiiController:
+            {
+                // Each controller, then back to the game's suggestion.
+                var controllers = Enum.GetValues<WiiController>().Select(c => (WiiController?)c).Append(null).ToArray();
+                var controllerAt = Array.IndexOf(controllers, _prefs.WiiController);
+                _prefs.WiiController = controllers[(controllerAt + step + controllers.Length) % controllers.Length];
+                _prefs.Save(_session.Game.Id);
+                ShowToast(_prefs.WiiControllerFor(_session.Game).Summary(), 3.5);
+                await _session.RefreshWiiControllerAsync();
+                break;
+            }
+            case SettingRow.wiiMotionPlus:
+                // On, off, then following Settings.
+                _prefs.WiiMotionPlus = _prefs.WiiMotionPlus switch { null => !(_app.Settings.WiiMotionPlus), true => false, false => null };
+                _prefs.Save(_session.Game.Id);
+                await _session.RefreshWiiControllerAsync();
+                break;
+            case SettingRow.wiiSwing:
+                _prefs.WiiStickSwing = _prefs.WiiStickSwing switch { null => !(_app.Settings.WiiStickSwing), true => false, false => null };
+                _prefs.Save(_session.Game.Id);
+                await _session.RefreshWiiControllerAsync();
+                break;
             case SettingRow.dsSwap: _prefs.DsSwapScreens = !_prefs.DsSwapScreens; break;
             case SettingRow.runAhead:
             {

@@ -401,6 +401,14 @@ public sealed class SettingsView : IPage
             dsu.Text = $"{host}:{port}";
             _app.ApplyMotionSettings();
         };
+        var motionPlus = new ToggleSwitch { IsChecked = settings.WiiMotionPlus, OnContent = null, OffContent = null };
+        motionPlus.IsCheckedChanged += (_, _) => { settings.WiiMotionPlus = motionPlus.IsChecked == true; settings.Save(); };
+        var stickSwing = new ToggleSwitch { IsChecked = settings.WiiStickSwing, OnContent = null, OffContent = null };
+        stickSwing.IsCheckedChanged += (_, _) => { settings.WiiStickSwing = stickSwing.IsChecked == true; settings.Save(); };
+        if (Shows("Controls")) form.Children.Add(Section("Wii controllers",
+            "Each Wii game starts with the controller it suits (Remote and Nunchuk, a sideways Remote, or a Classic Controller); choose another, or a real Wii Remote, in its pause card: Game settings › Wii controller. These are the defaults for every Wii game; a game can choose its own there.",
+            Row("MotionPlus on the Remote", motionPlus, () => motionPlus.IsChecked = !(motionPlus.IsChecked == true)),
+            Row("Swing the Remote with the right stick", stickSwing, () => stickSwing.IsChecked = !(stickSwing.IsChecked == true))));
         if (Shows("Controls")) form.Children.Add(Section("Wii motion",
             "Tilt, shake, swing and aim in Wii games with a controller's gyro (DualSense, DualShock 4, Switch Pro, Joy-Con) or a DSU server (a phone app, DS4Windows, BetterJoy). Turn it on per game in its pause card: Game settings › Motion controls. To recenter, point at the middle of the screen and press Recenter.",
             Row("Recenter on the controller", combo, () => combo.SelectedIndex = (combo.SelectedIndex + 1) % AppSettings.RecenterCombos.Length),
