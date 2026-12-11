@@ -17,6 +17,10 @@ public sealed class ExternalEmulator
     public static readonly ExternalEmulator Ryujinx = new(GameSystem.nintendoSwitch, "Ryujinx", "ryujinx", "Kestrel.RyujinxHost.dll") { InProcess = true };
     /// Experimental: Switch 2 games through Lichii's command-line build (no Qt window), GPL-3.0.
     public static readonly ExternalEmulator Lichii = new(GameSystem.nintendoSwitch2, "Lichii", "lichii", "lichii-cmd.exe");
+    /// Wii U games through Cemu (MPL-2.0), its data in Kestrel Lab's folder (Kestrel Lab's patch: KESTREL_CEMU_DATA).
+    public static readonly ExternalEmulator Cemu = new(GameSystem.wiiu, "Cemu", "cemu", "Cemu.exe");
+    /// PS Vita games through Vita3K's SDL window (GPL-2.0), its data in Kestrel Lab's folder (KESTREL_VITA3K_DATA).
+    public static readonly ExternalEmulator Vita3K = new(GameSystem.vita, "Vita3K", "vita3k", "Vita3K.exe");
 
     public GameSystem System { get; }
     public string Name { get; }
@@ -39,6 +43,8 @@ public sealed class ExternalEmulator
         GameSystem.ps3 => Rpcs3,
         GameSystem.nintendoSwitch => Ryujinx,
         GameSystem.nintendoSwitch2 => Lichii,
+        GameSystem.wiiu => Cemu,
+        GameSystem.vita => Vita3K,
         _ => null,
     };
 
@@ -70,6 +76,8 @@ public sealed class ExternalEmulator
                 "Needs firmware: add the PS3 system software from your own console's update file (PS3UPDAT.PUP) in Settings › System files › PlayStation 3.",
             GameSystem.nintendoSwitch2 when !File.Exists(SwitchKeysFile) && !Decrypted(game) =>
                 "Needs keys: add prod.keys from your own Switch in Settings › System files › Nintendo Switch.",
+            GameSystem.wiiu when game != null && IsWiiUDisc(game) && !File.Exists(WiiUKeysFile) =>
+                "Needs keys: Wii U disc images (WUD, WUX) need keys.txt with your own discs' keys, in Settings › System files › Wii U. Installed games (WUA, RPX) don't.",
             _ => null,
         };
     }
@@ -109,6 +117,31 @@ public sealed class ExternalEmulator
             info.ArgumentList.Add("-g");
             info.ArgumentList.Add(game.Path);
         }
+        else if (System == GameSystem.wiiu)
+        {
+            // Cemu keeps settings, the emulated storage (mlc01), shader caches and keys.txt in the data folder; player 1
+            // is the first controller unless the player made a profile in Cemu (Kestrel Lab's patches).
+            info.Environment["KESTREL_CEMU_DATA"] = DataFolder;
+            info.Environment["KESTREL_AUTOMAP"] = "1";
+            info.ArgumentList.Add("-g");
+            info.ArgumentList.Add(game.Path);
+        }
+        else if (System == GameSystem.vita)
+        {
+            // Vita3K keeps its config, the emulated drives (fs\ux0...) and caches in the data folder. A VPK is installed
+            // the first time; after that the installed game starts by its title ID. -w: Kestrel Lab's settings, not
+            // whatever the last run saved.
+            info.Environment["KESTREL_VITA3K_DATA"] = DataFolder;
+            info.ArgumentList.Add("--frontend");
+            info.ArgumentList.Add("sdl");
+            info.ArgumentList.Add("-w");
+            if (VitaTitleId(game.Path) is string title && Directory.Exists(Path.Combine(DataFolder, "fs", "ux0", "app", title)))
+            {
+                info.ArgumentList.Add("-r");
+                info.ArgumentList.Add(title);
+            }
+            else info.ArgumentList.Add(game.Path);
+        }
         else
         {
             PrepareRpcs3();
@@ -122,6 +155,50 @@ public sealed class ExternalEmulator
         }
         Log.Write($"start {Name}: {info.FileName} {string.Join(' ', info.ArgumentList)}");
         return Process.Start(info) ?? throw new InvalidOperationException($"{Name} didn't start.");
+    }
+
+    /// Where Cemu reads the disc keys (keys.txt in its portable folder).
+    public static string WiiUKeysFile => Path.Combine(AppPaths.Root, "Emulators", Cemu.Name, "keys.txt");
+
+    private static bool IsWiiUDisc(Game game) =>
+        Path.GetExtension(game.Path).ToLowerInvariant() is ".wud" or ".wux";
+
+    /// A VPK's title ID (PCSE00000...), from sce_sys/param.sfo; null when it can't be read.
+    public static string? VitaTitleId(string vpk)
+    {
+        try
+        {
+            using var zip = global::System.IO.Compression.ZipFile.OpenRead(vpk);
+            var entry = zip.GetEntry("sce_sys/param.sfo");
+            if (entry == null || entry.Length > 1 << 20) return null;
+            using var stream = entry.Open();
+            using var memory = new MemoryStream();
+            stream.CopyTo(memory);
+            return SfoValue(memory.ToArray(), "TITLE_ID");
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// A string value of a PSF (param.sfo): its header, then 16-byte entries pointing into a key table and a data table.
+    private static string? SfoValue(byte[] sfo, string key)
+    {
+        if (sfo.Length < 20 || sfo[0] != 0 || sfo[1] != (byte)'P' || sfo[2] != (byte)'S' || sfo[3] != (byte)'F') return null;
+        var keys = BitConverter.ToInt32(sfo, 8);
+        var data = BitConverter.ToInt32(sfo, 12);
+        var count = BitConverter.ToInt32(sfo, 16);
+        for (var i = 0; i < count && 20 + i * 16 + 16 <= sfo.Length; i++)
+        {
+            var at = 20 + i * 16;
+            var keyStart = keys + BitConverter.ToUInt16(sfo, at);
+            var keyEnd = Array.IndexOf(sfo, (byte)0, keyStart);
+            if (keyStart >= sfo.Length || keyEnd < 0 || global::System.Text.Encoding.ASCII.GetString(sfo, keyStart, keyEnd - keyStart) != key) continue;
+            var length = BitConverter.ToInt32(sfo, at + 4);
+            var offset = data + BitConverter.ToInt32(sfo, at + 12);
+            if (offset < 0 || length <= 0 || offset + length > sfo.Length) return null;
+            var value = global::System.Text.Encoding.UTF8.GetString(sfo, offset, length).TrimEnd('\0');
+            return value.Length is >= 4 and <= 16 && value.All(char.IsLetterOrDigit) ? value : null;
+        }
+        return null;
     }
 
     /// Writes one game's settings file in the emulator's data folder and returns its path.

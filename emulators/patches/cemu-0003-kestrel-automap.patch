@@ -1,0 +1,38 @@
+diff --git a/src/input/InputManager.cpp b/src/input/InputManager.cpp
+index 98b24f7..7749547 100644
+--- a/src/input/InputManager.cpp
++++ b/src/input/InputManager.cpp
+@@ -86,6 +86,33 @@ void InputManager::load() noexcept
+ 			cemuLog_log(LogType::Force, "can't load controller profile: {}", ex.what());
+ 		}
+ 	}
++	// Kestrel Lab: with KESTREL_AUTOMAP set and no profile for player 1, the GamePad is the first game controller (SDL, else
++	// XInput), with Cemu's own default mapping for it. Not saved: a profile the player makes in Cemu wins next time.
++	if (std::getenv("KESTREL_AUTOMAP") != nullptr && !get_controller(0))
++	{
++		for (const auto api : {InputAPI::SDLController, InputAPI::XInput})
++		{
++			try
++			{
++				const auto provider = get_api_provider(api);
++				if (!provider)
++					continue;
++				const auto controllers = provider->get_controllers();
++				if (controllers.empty())
++					continue;
++				const auto emulated = set_controller(0, EmulatedController::Type::VPAD, controllers.front());
++				if (!emulated)
++					continue;
++				emulated->set_default_mapping(controllers.front());
++				cemuLog_log(LogType::Force, "Kestrel: player 1 is {}", controllers.front()->display_name());
++				break;
++			}
++			catch (const std::exception& ex)
++			{
++				cemuLog_log(LogType::Force, "Kestrel: no controller for player 1: {}", ex.what());
++			}
++		}
++	}
+ }
+ 
+ bool InputManager::load(size_t player_index, std::string_view filename)

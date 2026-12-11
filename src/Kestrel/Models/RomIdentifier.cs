@@ -41,6 +41,8 @@ public static class RomIdentifier
         ["nsp"] = GameSystem.nintendoSwitch, ["nro"] = GameSystem.nintendoSwitch, ["xci"] = GameSystem.nintendoSwitch,
         // NUP ("NX Package"): a Switch 2 game with its updates and DLC in one file, which Lichii opens.
         ["nup"] = GameSystem.nintendoSwitch2,
+        // VPK: a PS Vita game (a zip with sce_sys/param.sfo), which Vita3K installs the first time it starts.
+        ["vpk"] = GameSystem.vita,
         ["cbn"] = GameSystem.ps1, ["pbp"] = GameSystem.ps1,
         ["cso"] = GameSystem.psp,
         ["wad"] = GameSystem.wii,
