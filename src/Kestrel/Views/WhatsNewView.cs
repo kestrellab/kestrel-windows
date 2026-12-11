@@ -15,26 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Sliders, "Emulator settings for Switch, Xbox 360, PS3 and Switch 2 games",
-            "Pause one of these games and open Game settings: that emulator's own options for the game, such as resolution, docked or handheld, aspect ratio, VSync, graphics API and texture filtering. Language, volume and controllers keep following Kestrel Lab's settings."),
-        (Icons.Tray, "Switch updates and DLC",
-            "Updates and DLC you add with a Switch game load with it again: Kestrel Lab picks the newest update and every DLC that belongs to the game."),
-        (Icons.Cloud, "Games from Google Drive",
-            "Settings › Cloud Sync › Google Drive: connect your account, tick folders, and Kestrel Lab finds the games in them. Tick the ones you want and they download into your library, no Google Drive app needed."),
-        (Icons.SaveState, "Export and import saves",
-            "A game's page can export its in-game save, or a PlayStation memory card, and import one from another emulator. The save it replaces is kept beside it."),
-        (Icons.Ethernet, "Game language",
-            "Settings › Playing › Game language tells DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn and other games which language to use; Automatic follows Windows. Each game can choose its own."),
-        (Icons.Speed, "Frame rate counter",
-            "Settings › Playing › Show the frame rate while playing puts a small fps counter in the corner of the game."),
-        (Icons.Sparkle, "Screen effects",
-            "An LCD grid, a CRT or scanlines for older consoles, as on the iPhone. Settings › Screen effects sets one for handhelds and one for TV consoles; a game can choose its own in Game settings."),
-        (Icons.Sliders, "Core options",
-            "Pause a game, open Game settings › Core options: every option the emulator offers, grouped as it groups them, with what each does. Changes are kept for that game; Reset puts them back."),
-        (Icons.Grid, "Landscape tiles",
-            "Settings › Layout › Tile shape: choose Landscape to show each game's wide art from SteamGridDB in the controller grid, or keep Portrait box covers."),
-        (Icons.Photo, "Switch covers fit their tiles",
-            "The Switch tab's tiles now have the shape of Switch covers, so a cover fills its tile with nothing around it."),
+        (Icons.Cloud, "Wi-Fi sync with your iPhone works again",
+            "Your iPhone can read this PC's sync list again, so Sync now on the phone carries on past Checking cloud library: your Switch keys and firmware, BIOS and saves reach the PC."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
