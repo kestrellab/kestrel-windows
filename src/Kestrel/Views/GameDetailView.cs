@@ -145,7 +145,14 @@ public sealed class GameDetailView : IPage
                     catch (Exception error) { _app.Window.ShowToast("Couldn't remove it: " + error.Message); }
                     Rebuild();
                 }, 18, 1.03).Pad(5, 5, 5, 5));
-            else cells.Children.Add(Focusable(Cell("Add HD textures", Icons.Photo), () => _ = AddTexturePackAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            else if (_choosingPack)
+            {
+                // One question, then one picker: a pack comes as a folder or as a .zip.
+                cells.Children.Add(Focusable(Cell("Pack folder", Icons.Folder), () => { _choosingPack = false; _ = AddTexturePackAsync(zip: false); }, 18, 1.03).Pad(5, 5, 5, 5));
+                cells.Children.Add(Focusable(Cell("Pack .zip file", Icons.Document), () => { _choosingPack = false; _ = AddTexturePackAsync(zip: true); }, 18, 1.03).Pad(5, 5, 5, 5));
+                cells.Children.Add(Focusable(Cell("Cancel", Icons.Close), () => { _choosingPack = false; Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
+            }
+            else cells.Children.Add(Focusable(Cell("Add HD textures", Icons.Photo), () => { _choosingPack = true; Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
         }
 
         var notice = playable ? null : KTheme.Body(CoreCatalog.Unplayable(game.System), 13, opacity: 0.65);
@@ -261,14 +268,13 @@ public sealed class GameDetailView : IPage
 
     /// A texture pack folder (or .zip) for this game. Named by the game's ID, or not: then it goes under the ID read
     /// from the game file.
-    private async Task AddTexturePackAsync()
+    /// Showing "Pack folder" and "Pack .zip file" in place of "Add HD textures".
+    private bool _choosingPack;
+
+    private async Task AddTexturePackAsync(bool zip)
     {
-        var folders = await _app.Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-        {
-            Title = $"HD texture pack for {_game.DisplayTitle} (a folder; cancel to pick a .zip)",
-        });
-        var path = folders.FirstOrDefault()?.TryGetLocalPath();
-        if (path == null)
+        string? path;
+        if (zip)
         {
             var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
@@ -277,6 +283,15 @@ public sealed class GameDetailView : IPage
             });
             path = files.FirstOrDefault()?.TryGetLocalPath();
         }
+        else
+        {
+            var folders = await _app.Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = $"HD texture pack folder for {_game.DisplayTitle}",
+            });
+            path = folders.FirstOrDefault()?.TryGetLocalPath();
+        }
+        if (path == null) { Rebuild(); return; }
         if (path == null) return;
         _app.Window.ShowToast("Adding the texture pack…");
         try
