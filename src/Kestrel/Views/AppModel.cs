@@ -104,26 +104,44 @@ public sealed class AppModel
     }
 
     /// Downloads a game another device has into the data folder and adds it to the library.
-    public async Task DownloadCloudGame(Sync.SyncedGame game)
+    public Task DownloadCloudGame(Sync.SyncedGame game) => DownloadCloudGames(new[] { game });
+
+    /// Downloads several cloud games one after another ("2 of 5" in the status), adding each as it arrives. A game
+    /// that fails is reported and the rest carry on.
+    public async Task DownloadCloudGames(IReadOnlyList<Sync.SyncedGame> games)
     {
-        if (Syncing || Settings.EffectiveSyncFolder is not string folder) return;
+        if (Syncing || games.Count == 0 || Settings.EffectiveSyncFolder is not string folder) return;
         if (Settings.SyncDeviceId == null) { Settings.SyncDeviceId = Guid.NewGuid(); Settings.Save(); }
         var writer = Settings.SyncDeviceId.Value;
         Syncing = true;
         SyncChanged?.Invoke();
+        var done = 0;
+        var failed = new List<string>();
         try
         {
-            var path = await Task.Run(() => NewEngine(folder, writer)
-                .DownloadGame(game, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); })));
-            var (added, _) = Library.AddFiles(new[] { path });
-            Library.NotifyChanged();
-            _ = Library.HashMissingAsync();
-            Window.ShowToast(added > 0 ? $"Added {game.Title}" : $"{game.Title} is already in your library");
-        }
-        catch (Exception error)
-        {
-            Models.Log.Write("cloud sync download: " + error);
-            Window.ShowToast("Couldn't download " + game.Title + ": " + error.Message);
+            for (var i = 0; i < games.Count; i++)
+            {
+                var game = games[i];
+                var count = games.Count > 1 ? $" ({i + 1} of {games.Count})" : "";
+                try
+                {
+                    var path = await Task.Run(() => NewEngine(folder, writer)
+                        .DownloadGame(game, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text + count; SyncChanged?.Invoke(); })));
+                    var (added, _) = Library.AddFiles(new[] { path });
+                    Library.NotifyChanged();
+                    _ = Library.HashMissingAsync();
+                    done++;
+                    if (games.Count == 1) Window.ShowToast(added > 0 ? $"Added {game.Title}" : $"{game.Title} is already in your library");
+                }
+                catch (Exception error)
+                {
+                    Models.Log.Write("cloud sync download: " + error);
+                    failed.Add(game.Title);
+                    if (games.Count == 1) Window.ShowToast("Couldn't download " + game.Title + ": " + error.Message);
+                }
+            }
+            if (games.Count > 1)
+                Window.ShowToast(failed.Count == 0 ? $"Added {done} games" : $"Added {done} of {games.Count} games. Couldn't download {string.Join(", ", failed)}.");
         }
         finally
         {

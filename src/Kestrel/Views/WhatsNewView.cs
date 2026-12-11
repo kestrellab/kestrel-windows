@@ -21,6 +21,8 @@ public sealed class WhatsNewView : IPage
             "Xenia, RPCS3 and Lichii open inside Kestrel Lab's game window, without their own menus, and Kestrel Lab's pause card opens over them (Guide, Esc, or hold Start and Back)."),
         (Icons.Close, "No more stuck emulator windows",
             "Missing keys or firmware are said before a game starts. If an emulator shows an error, hangs or stops answering, Kestrel Lab closes it, says what went wrong and takes you back to the library."),
+        (Icons.Cloud, "Download several cloud games at once",
+            "Settings › Cloud Sync: tick one game or several in the cloud library (or Select all) and click Download ticked games. They download one after another, with which game of how many."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

@@ -718,6 +718,7 @@ public sealed class SettingsView : IPage
             devices.Length == 0 ? new[] { Labeled("No devices have synced to this folder yet", "") } : devices));
 
         var pieces = SyncLibrary.Pieces(folder);
+        var downloadable = new List<(string Key, SyncedGame Game)>();
         var local = _app.Library.Games.Where(g => g.Sha256 != null).Select(g => SyncLibrary.SingleFileKey(g.System.RawValue(), g.Sha256!)).ToHashSet();
         var rows = library.Games.OrderBy(g => g.Value.Title).Take(200).Select(pair =>
         {
@@ -732,10 +733,53 @@ public sealed class SettingsView : IPage
             if (have < need)
                 return Row(game.Title, Chevron($"{system} · Still uploading · {have} of {need} pieces"), () =>
                     _app.Window.ShowToast($"{game.Title} is still uploading from your other device: {have} of {need} pieces are in the cloud. Keep Kestrel Lab open on it, on Wi-Fi, and check its cloud storage isn't full."), Icons.Cloud);
-            return Row(game.Title, Chevron($"{system} · {size} · Download"), () => _ = _app.DownloadCloudGame(game), Icons.Cloud);
+            // Ticked games download together with the Download button at the top.
+            downloadable.Add((pair.Key, game));
+            var box = new CheckBox { IsChecked = _cloudPicked.Contains(pair.Key), VerticalAlignment = VerticalAlignment.Center };
+            box.IsCheckedChanged += (_, _) =>
+            {
+                if (box.IsChecked == true) _cloudPicked.Add(pair.Key); else _cloudPicked.Remove(pair.Key);
+                UpdateCloudPicked();
+            };
+            var accessory = UI.HStack(10, KTheme.Body($"{system} · {size}", 14, opacity: 0.55).With(t => t.VerticalAlignment = VerticalAlignment.Center), box);
+            return Row(game.Title, accessory, () => box.IsChecked = !(box.IsChecked == true), Icons.Cloud);
         }).ToArray();
-        form.Children.Add(Section("Games in the cloud library", "Matched by the game file's contents, as on iPhone. A game that isn't on this PC is downloaded into your data folder when you click it.",
-            rows.Length == 0 ? new[] { Labeled("No games yet", "") } : rows));
+        _cloudPicked.IntersectWith(downloadable.Select(d => d.Key));
+        var top = new List<Control>();
+        if (downloadable.Count > 0)
+        {
+            _cloudDownloadText = KTheme.Body("", 14, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center);
+            top.Add(Row("Select all", null, () =>
+            {
+                var all = _cloudPicked.Count < downloadable.Count;
+                _cloudPicked.Clear();
+                if (all) _cloudPicked.UnionWith(downloadable.Select(d => d.Key));
+                Build();
+            }, Icons.Check));
+            top.Add(Row("Download ticked games", _cloudDownloadText, () =>
+            {
+                var chosen = downloadable.Where(d => _cloudPicked.Contains(d.Key)).Select(d => d.Game).ToList();
+                if (chosen.Count == 0) { _app.Window.ShowToast("Tick the games to download first."); return; }
+                if (_app.Syncing) { _app.Window.ShowToast("A sync is running. Try again when it finishes."); return; }
+                _cloudPicked.Clear();
+                _ = _app.DownloadCloudGames(chosen);
+                Build();
+            }, Icons.Cloud));
+            UpdateCloudPicked();
+        }
+        form.Children.Add(Section("Games in the cloud library", "Matched by the game file's contents, as on iPhone. Tick the games that aren't on this PC (one or several) and click Download: they download one after another into your data folder.",
+            rows.Length == 0 ? new[] { Labeled("No games yet", "") } : top.Concat(rows).ToArray()));
+    }
+
+    private readonly HashSet<string> _cloudPicked = new(StringComparer.Ordinal);
+    private TextBlock? _cloudDownloadText;
+
+    private void UpdateCloudPicked()
+    {
+        if (_cloudDownloadText == null) return;
+        var n = _cloudPicked.Count;
+        _cloudDownloadText.Text = n == 0 ? "None ticked" : $"{n} game{(n == 1 ? "" : "s")}";
+        _cloudDownloadText.Foreground = new SolidColorBrush(n == 0 ? Colors.Gray : KTheme.V);
     }
 
     // Two-way sync: this PC's battery saves and states go to the sync folder, and the other devices' come here.
