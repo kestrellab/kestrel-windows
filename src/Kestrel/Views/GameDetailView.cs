@@ -135,8 +135,8 @@ public sealed class GameDetailView : IPage
         if (Emulation.Achievements.Available && Emulation.Achievements.ConsoleId(game.System) != null)
         {
             var record = Emulation.Achievements.Record(game.Id);
-            var title = record is { Achievements.Count: > 0 } r ? $"Achievements · {r.Achievements.Count(a => a.Unlocked)} of {r.Achievements.Count}" : "Achievements";
-            cells.Children.Add(Focusable(Cell(title, Icons.StarFill), () =>
+            var achievementsTitle = record is { Achievements.Count: > 0 } r ? $"Achievements · {r.Achievements.Count(a => a.Unlocked)} of {r.Achievements.Count}" : "Achievements";
+            cells.Children.Add(Focusable(Cell(achievementsTitle, Icons.StarFill), () =>
                 _app.Window.ShowSheet(new AchievementsView(game, () => _app.Window.ShowSheet(new GameDetailView(_app, _game)), _app)), 18, 1.03).Pad(5, 5, 5, 5));
         }
         cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
