@@ -61,6 +61,38 @@ public static class CoreOptions
         ["citra_use_disk_shader_cache"] = "enabled",
         ["citra_analog_function"] = "c_stick",
 
+        // The alternative cores (iOS LibretroCore.Kind.alternateOptionDefaults, CoreChoice), built by
+        // cores/build-core-alternates.sh with each one's PC speed-ups.
+        // PlayStation (SwanStation). iPhone: the cached interpreter, no fastmem, the software renderer at 1x. PC: the x64
+        // recompiler with the core's own LUT fastmem, the OpenGL renderer (the host's), 2x.
+        ["swanstation_CPU_ExecutionMode"] = "Recompiler",
+        ["swanstation_CPU_FastmemMode"] = "LUT",
+        ["swanstation_GPU_Renderer"] = "OpenGL",
+        ["swanstation_GPU_ResolutionScale"] = "2",
+        // PlayStation (Beetle PSX HW). iPhone: OpenGL ES 3 without Lightrec, 1x. PC: OpenGL with Lightrec (the core's own
+        // default is its interpreter), 2x.
+        ["beetle_psx_hw_renderer"] = "hardware_gl",
+        ["beetle_psx_hw_cpu_dynarec"] = "execute",
+        ["beetle_psx_hw_internal_resolution"] = "2x",
+        // DS (DeSmuME). iPhone: the interpreter. PC: the JIT. The screens stacked as melonDS draws them (Game settings'
+        // screen order sets the layout), and the mouse on the bottom screen as the stylus (the libretro pointer, as a
+        // finger on iPhone), with no cursor of the core's own. Four threads draw 3D.
+        ["desmume_cpu_mode"] = "jit",
+        ["desmume_screens_gap"] = "0",
+        ["desmume_pointer_mouse"] = "enabled",
+        ["desmume_pointer_type"] = "touch",
+        ["desmume_num_cores"] = "4",
+        // PC Engine (Geargrafx): a TV picture is 4:3 (the core's default is square pixels).
+        ["geargrafx_aspect_ratio"] = "4:3 DAR",
+        // Game Boy Advance (gpSP): the player's gba_bios.bin when it is in System files, otherwise gpSP's own free BIOS.
+        // Its recompiler is on by default in this build.
+        ["gpsp_bios"] = "auto",
+        // Game Boy (SameBoy): Super Game Boy games start on the Super Game Boy, with their border and colours.
+        ["sameboy_model"] = "Auto (SGB)",
+        ["sameboy_border"] = "Super Game Boy only",
+        // Saturn (Yabause): with no Saturn BIOS in System files it starts its built-in stand-in BIOS by itself.
+        ["yabause_force_hle_bios"] = "disabled",
+
         // Home computers (iOS Computers.optionDefaults and secondSetOptionDefaults). Each core's keys are its own, so these
         // reach no other core. What a player would hit by accident is off: the cores' own on-screen keyboards, status
         // bars and hotkeys; tapes and disks start by themselves. Options that follow the game file are

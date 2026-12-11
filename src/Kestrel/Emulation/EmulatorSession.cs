@@ -153,9 +153,10 @@ public static class CoreCatalog
         "pd777_libretro", "numero_libretro", "gme_libretro",
     };
 
-    /// A core that keeps each game's files in a save folder of its own: the cores above, the home computers and the
-    /// engines (Computers.Cores, Engines.Cores).
-    public static bool OwnSaveFolder(string core) => SaveFolderCores.Contains(core) || Computers.Cores.Contains(core) || Engines.Cores.Contains(core);
+    /// A core that keeps each game's files in a save folder of its own: the cores above, the alternative cores
+    /// (CoreChoice.AlternateCores), the home computers and the engines (Computers.Cores, Engines.Cores).
+    public static bool OwnSaveFolder(string core) => SaveFolderCores.Contains(core) || CoreChoice.AlternateCores.Contains(core)
+        || Computers.Cores.Contains(core) || Engines.Cores.Contains(core);
 
     /// PlayStation 2 has two cores, as on iPhone: PCSX2 (the more compatible and faster one) needs a BIOS from the
     /// player's own console in System\pcsx2\bios; Play! needs none, so it runs when there is no BIOS.
@@ -163,9 +164,13 @@ public static class CoreCatalog
         system == GameSystem.ps2 && SystemFile.Ps2Bios.Installed.Count > 0 && File.Exists(Path.Combine(AppPaths.Cores, "pcsx2_libretro.dll"))
             ? "pcsx2_libretro" : Cores.GetValueOrDefault(system);
 
-    /// The core for this game: its console's, for a free game the engine its launcher names, and for Quake II the build
-    /// of the mission pack whose folder the game is in.
-    public static string? CoreName(Game game) => game.System switch
+    /// The core this game starts on: the one the player chose for it or its console, where the console has more than one
+    /// (CoreChoice), otherwise the automatic pick (AutomaticCoreName).
+    public static string? CoreName(Game game) => CoreChoice.For(game);
+
+    /// The core for this game with no choice made: its console's, for a free game the engine its launcher names, and for
+    /// Quake II the build of the mission pack whose folder the game is in.
+    public static string? AutomaticCoreName(Game game) => game.System switch
     {
         GameSystem.freeGames => FreeGameCore(game.Path),
         GameSystem.quake2 => Engines.Quake2Core(game.Path),

@@ -161,6 +161,9 @@ public sealed class AppSettings
     /// Seconds between automatic saves while playing; 0 is off (iOS RewindTimelineView.intervals).
     public int AutoSaveSeconds { get; set; } = 60;
     public static readonly int[] AutoSaveChoices = { 0, 10, 30, 60, 120 };
+    /// Settings' core for each console that has more than one (Emulation.CoreChoice): console (GameSystem's name) to the
+    /// core's DLL name without ".dll". A console missing here is Automatic.
+    public Dictionary<string, string> CoreDefaults { get; set; } = new();
 
     public static string AutoSaveLabel(int seconds) => seconds switch
     {

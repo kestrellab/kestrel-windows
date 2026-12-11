@@ -40,6 +40,9 @@ public sealed class GamePreferences
     public static readonly double[] Sensitivities = { 0.5, 0.75, 1, 1.25, 1.5, 2 };
     /// Wii: pointing up moves the pointer down.
     public bool MotionInvert { get; set; }
+    /// The core this game runs on, on consoles with more than one (Emulation.CoreChoice: the DLL's name without ".dll");
+    /// null follows Settings' default for the console.
+    public string? Core { get; set; }
     /// Core options the player changed for this game in Game settings › Core options (key -> value).
     public Dictionary<string, string> OwnCoreOptions { get; set; } = new();
 
@@ -87,7 +90,7 @@ public sealed class GamePreferences
     /// options list leaves them to those rows.
     public static HashSet<string> ManagedKeys(GameSystem system)
     {
-        var keys = new HashSet<string> { "dolphin_widescreen_hack", "melonds_screen_layout" };
+        var keys = new HashSet<string> { "dolphin_widescreen_hack", "melonds_screen_layout", "desmume_screens_layout" };
         if (GameLanguages.For(system) is { } language) keys.Add(language.Key);
         if (Resolutions(system) is { } resolution) keys.Add(resolution.key);
         if (TexturePacks.Option(system) is string texture) keys.Add(texture);
@@ -102,7 +105,12 @@ public sealed class GamePreferences
         if (system is GameSystem.gamecube or GameSystem.wii && Widescreen) options["dolphin_widescreen_hack"] = "enabled";
         // HD texture packs: the emulators look for them only when asked, and asking costs a folder scan at start.
         if (HdTextures && TexturePacks.Option(system) is string option && TexturePacks.HasPack(game)) options[option] = "enabled";
-        if (system == GameSystem.nds) options["melonds_screen_layout"] = DsSwapScreens ? "Bottom/Top" : "Top/Bottom";
+        // The screen order for whichever DS core plays (melonDS, or DeSmuME where the player chose it).
+        if (system == GameSystem.nds)
+        {
+            options["melonds_screen_layout"] = DsSwapScreens ? "Bottom/Top" : "Top/Bottom";
+            options["desmume_screens_layout"] = DsSwapScreens ? "bottom/top" : "top/bottom";
+        }
         if (GameLanguages.For(system) is { } console
             && GameLanguages.Resolve(Language, system, AppSettings.Shared?.GameLanguage) is { } spoken && console.ValueFor(spoken) is string word)
             options[console.Key] = word;

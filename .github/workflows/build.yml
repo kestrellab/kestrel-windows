@@ -752,6 +752,27 @@ jobs:
           }
           if ($failed) { exit 1 }
 
+      # The alternative cores (CoreChoice) with the same test programs. Only reported: a game never starts on one of them
+      # unless the player chooses it, and the GPU ones run on Mesa's software OpenGL here.
+      - name: Self-test the alternative cores (report only)
+        shell: pwsh
+        run: |
+          $mingw = (Resolve-Path "$env:RUNNER_TEMP/msys64/mingw64/bin").Path
+          $env:PATH = "$mingw;$env:PATH"
+          $env:GALLIUM_DRIVER = 'llvmpipe'
+          $env:KESTREL_SELFTEST_SILENT = ''
+          foreach ($pair in @(@('fceumm_libretro', 'selftest.nes'), @('nestopia_libretro', 'selftest.nes'), @('bsnes_libretro', 'selftest.sfc'),
+              @('gambatte_libretro', 'selftest.gb'), @('sameboy_libretro', 'selftest.gb'), @('gpsp_libretro', 'selftest.gba'),
+              @('geargrafx_libretro', 'selftest.pce'), @('desmume_libretro', 'selftest.nds'), @('swanstation_libretro', 'selftest.exe'))) {
+            if (-not (Test-Path "test-app/cores/$($pair[0]).dll")) { "::warning::$($pair[0]).dll is missing"; continue }
+            $report = "selftest-$($pair[0])-$([IO.Path]::GetExtension($pair[1]).TrimStart('.')).txt"
+            $p = Start-Process -FilePath (Resolve-Path test-app/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "test-app/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report, "frame-alt-$($pair[0]).bmp" -PassThru
+            if (-not $p.WaitForExit(180000)) { $p.Kill(); "::warning::$($pair[0]) didn't finish its self-test in 3 minutes"; continue }
+            "== $($pair[0]) with $($pair[1]): exit code $($p.ExitCode)"
+            if (Test-Path $report) { Get-Content $report }
+            if ($p.ExitCode -ne 0) { "::warning::$($pair[0]) failed its self-test with $($pair[1])" }
+          }
+
       - name: Check which console each test disc is identified as
         shell: pwsh
         run: |
