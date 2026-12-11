@@ -136,6 +136,8 @@ public sealed class AppSettings
     public bool CheckForUpdates { get; set; }
     /// Settings › Manuals: look up a manual on ScreenScraper for each game added (off until turned on).
     public bool AutoDownloadManuals { get; set; }
+    /// Which artwork leads a game's page (the iPhone's detail.coverStyle): its box cover, or the wide art.
+    public bool DetailWideArt { get; set; }
     public DateTime? LastUpdateCheck { get; set; }
     /// Controller rumble (on by default) and its strength, 0.1 to 1 (iOS controllerRumble and its strength).
     public bool Rumble { get; set; } = true;

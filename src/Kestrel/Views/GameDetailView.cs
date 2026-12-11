@@ -51,15 +51,17 @@ public sealed class GameDetailView : IPage
         // MARK: Left: the cover and the secondary row.
         // The frame takes the picture's own shape (a SteamGridDB cover is 2:3, a Switch case taller), so a cover never sits
         // between tinted bands; the console's box shape when there's no picture.
-        var aspect = CoverArt.Load(game) is { PixelSize: { Width: > 0, Height: > 0 } size }
+        // Settings › Display › Game page artwork: the wide art instead, at its own shape.
+        var wideArt = _app.Settings.DetailWideArt;
+        var aspect = wideArt ? ArtKind.wide.AspectRatio() : CoverArt.Load(game) is { PixelSize: { Width: > 0, Height: > 0 } size }
             ? Math.Clamp((double)size.Width / size.Height, 0.5, 1.6)
             : ArtKind.box.AspectRatio(game.System);
-        var coverWidth = Math.Min(400 * aspect, 440);
+        var coverWidth = wideArt ? 520 : Math.Min(400 * aspect, 440);
         var cover = new Border
         {
             Width = coverWidth, Height = coverWidth / aspect,
             CornerRadius = new CornerRadius(14), ClipToBounds = true,
-            Child = new GameArtwork(game, showsTitle: true, showsSystemTag: false),
+            Child = new GameArtwork(game, showsTitle: true, showsSystemTag: false, wide: wideArt),
             BorderBrush = KTheme.Tint(0.18), BorderThickness = new Thickness(1),
             BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 24, 12),
         };

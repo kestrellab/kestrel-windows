@@ -19,6 +19,8 @@ public sealed class WhatsNewView : IPage
             "Settings › About can look for a newer build on GitHub once a day (off until you turn it on), and offers the download when there is one. Releases now come with an installer too."),
         (Icons.Document, "Manuals for new games",
             "Settings › Manuals › Download manuals automatically looks up a manual online for each game you add, as on iPhone."),
+        (Icons.Photo, "Game page artwork",
+            "Settings › Display › Game page artwork shows a game's wide art on its page instead of the box cover, as the iPhone's Cover style does."),
         (Icons.Tray, "PS3 packages",
             "Add a PS3 .pkg (and its .rap licence) and Kestrel Lab installs it with RPCS3, then lists the game. Updates and DLC go in beside their game."),
     };

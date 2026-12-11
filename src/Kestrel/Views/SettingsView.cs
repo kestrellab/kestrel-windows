@@ -169,10 +169,18 @@ public sealed class SettingsView : IPage
             _app.Library.NotifyChanged();
             if (landscape) _app.FetchCovers();
         };
+        var pageArt = new ComboBox { ItemsSource = new[] { "Box art", "Wide art" }, SelectedIndex = settings.DetailWideArt ? 1 : 0, MinWidth = 140 };
+        pageArt.SelectionChanged += (_, _) =>
+        {
+            settings.DetailWideArt = pageArt.SelectedIndex == 1;
+            settings.Save();
+            if (settings.DetailWideArt) _app.FetchCovers();
+        };
         if (Shows("Display")) form.Children.Add(Section(null,
-            "Default is the mouse and keyboard home; Controller is the big grid you move through with a pad. Automatic switches to Controller when a controller connects and back when it disconnects. Tile shape: Portrait shows box covers; Landscape shows wide game art from SteamGridDB (a game without any shows its cover). Hiding names shows covers only.",
+            "Default is the mouse and keyboard home; Controller is the big grid you move through with a pad. Automatic switches to Controller when a controller connects and back when it disconnects. Tile shape: Portrait shows box covers; Landscape shows wide game art from SteamGridDB (a game without any shows its cover). Game page artwork: the cover or the wide art that leads a game's page. Hiding names shows covers only.",
             Row("Home layout", layout, () => _app.CycleLayout()),
             Row("Tile shape", shape, () => shape.SelectedIndex = 1 - shape.SelectedIndex),
+            Row("Game page artwork", pageArt, () => pageArt.SelectedIndex = 1 - pageArt.SelectedIndex),
             Row("Hide game names in the grid", hideNames, () => hideNames.IsChecked = !(hideNames.IsChecked == true))));
 
         // Each picker's sample picture shows its effect as it changes (iOS: the preview above the effect lists).
