@@ -11,6 +11,8 @@ public static class SyncBios
     public const string SwitchPrefix = "Switch/";
     public const string FirmwarePrefix = "Switch/bis/system/Contents/registered/";
     public const string Ps3Prefix = "PS3/dev_flash/";
+    /// The Wii U disc keys, which Cemu reads from its own folder.
+    public const string WiiUKeys = "Cemu/keys.txt";
     private static readonly string[] SwitchKeys = { "Switch/system/prod.keys", "Switch/system/title.keys" };
     private static readonly string[] Nested = { "Azahar/sysdata/aes_keys.txt", "Azahar/sysdata/seeddb.bin", "vita/vita_keys.txt" };
     /// The folders the later consoles' cores open their ROMs from (Settings › System files installs them there), and
@@ -52,6 +54,7 @@ public static class SyncBios
         var native = path.Replace('/', Path.DirectorySeparatorChar);
         if (SwitchKeys.Contains(path) || IsSwitchFirmware(path)) return Path.Combine(RyujinxRoot, native[SwitchPrefix.Length..]);
         if (IsPs3Firmware(path)) return Path.Combine(Rpcs3Root, native["PS3/".Length..]);
+        if (path == WiiUKeys) return Emulation.ExternalEmulator.WiiUKeysFile;
         if (InNestedFolder(path) == NaomiDisks) return Path.Combine(Models.AppPaths.Root, native);
         if (!path.Contains('/') || Nested.Contains(path) || InNestedFolder(path) != null
             || (path.StartsWith("pcsx2/bios/", StringComparison.Ordinal) && !path["pcsx2/bios/".Length..].Contains('/')))
@@ -79,6 +82,7 @@ public static class SyncBios
             var path = relative.Replace(Path.DirectorySeparatorChar, '/');
             if (InNestedFolder(path) != null) Add(path, file);
         }
+        Add(WiiUKeys, Emulation.ExternalEmulator.WiiUKeysFile);
         foreach (var path in SwitchKeys) Add(path, Path.Combine(RyujinxRoot, path[SwitchPrefix.Length..].Replace('/', Path.DirectorySeparatorChar)));
         var registered = Path.Combine(RyujinxRoot, "bis", "system", "Contents", "registered");
         if (Directory.Exists(registered))

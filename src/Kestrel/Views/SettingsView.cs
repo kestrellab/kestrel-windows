@@ -519,6 +519,7 @@ public sealed class SettingsView : IPage
         try
         {
             if (file.Id == "ps3Firmware") _app.Window.ShowToast("Installing the PS3 system software…");
+            if (file.Id == "vitaFirmware") _app.Window.ShowToast("Installing the PS Vita system software…");
             if (file.Id == "switchFirmware") _app.Window.ShowToast("Installing the Switch firmware…");
             foreach (var path in paths) await System.Threading.Tasks.Task.Run(() => file.Install(path));
             _app.Window.ShowToast($"{file.System.Name()} {file.Title.Split(' ')[0]} added");

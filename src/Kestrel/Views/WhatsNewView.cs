@@ -17,6 +17,8 @@ public sealed class WhatsNewView : IPage
     {
         (Icons.Controller, "Many more consoles",
             "Neo Geo, arcade (MAME), Atari 5200 and 7800, ColecoVision, Intellivision, PC-FX, Vectrex, PICO-8, TIC-80 and other fantasy consoles. Computers such as the C64, Amiga and DOS are listed but don't play yet."),
+        (Icons.Controller, "Wii U and PS Vita",
+            "Wii U games play through Cemu and PS Vita games through Vita3K, inside Kestrel Lab's window. Settings › System files takes the Wii U disc keys (for .wud and .wux images) and the PS Vita system software."),
         (Icons.Key, "System files for the new consoles",
             "Settings › System files lists what each new console can use, marks which are needed or recommended, and lets you add several files at once where a console has several."),
         (Icons.Tray, "Their BIOS syncs too",

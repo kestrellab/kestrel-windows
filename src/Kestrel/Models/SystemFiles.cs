@@ -34,6 +34,11 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     public static readonly SystemFile Ps3Firmware = new("ps3Firmware", GameSystem.ps3, "System software (PS3UPDAT.PUP)",
         "Needed for every PS3 game: the update file from your own console (or Sony's PS3 system update you downloaded yourself). Kestrel Lab installs it into RPCS3 once.", Required: true);
 
+    public static readonly SystemFile WiiUKeys = new("wiiuKeys", GameSystem.wiiu, "Keys (keys.txt)",
+        "Only for Wii U disc images (.wud and .wux): the disc keys from your own console, one per line. Installed games and .wua files run without it.");
+    public static readonly SystemFile VitaFirmware = new("vitaFirmware", GameSystem.vita, "System software (PSVUPDAT.PUP)",
+        "Recommended: Vita3K runs some games without it, more with it. The update file from your own PS Vita; the font package PSP2UPDAT.PUP is added the same way. Kestrel Lab installs it into Vita3K once.");
+
     public static readonly SystemFile SwitchKeys = new("switchKeys", GameSystem.nintendoSwitch, "Keys (prod.keys)",
         "Needed for Switch games (NSP and XCI), dumped from your own Switch. Homebrew NRO files run without it.", Required: true);
     public static readonly SystemFile SwitchTitleKeys = new("switchTitleKeys", GameSystem.nintendoSwitch, "Title keys (title.keys)",
@@ -128,11 +133,11 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         FmTownsRoms, BbcMicroRoms, X16Rom, P2000tRoms, BkRoms, EnterpriseRoms, Ti83Rom,
     };
 
-    public static readonly SystemFile[] All = new[] { Ps2Bios, Ps3Firmware, SwitchKeys, SwitchTitleKeys, SwitchFirmware, N3dsKeys, N3dsSeeds, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios }
+    public static readonly SystemFile[] All = new[] { Ps2Bios, Ps3Firmware, VitaFirmware, WiiUKeys, SwitchKeys, SwitchTitleKeys, SwitchFirmware, N3dsKeys, N3dsSeeds, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios }
         .Concat(Later).ToArray();
 
     /// Recommended rather than needed: games run without it, but better with it (SystemFile.need .recommended).
-    public bool Recommended => Id is "ps2BIOS" or "switchFirmware" or "atari5200BIOS" or "pc98BIOS";
+    public bool Recommended => Id is "ps2BIOS" or "vitaFirmware" or "switchFirmware" or "atari5200BIOS" or "pc98BIOS";
 
     /// Kinds the player adds several files of at once (SystemFile.allowsMultiple).
     public bool AllowsMultiple => Id is "dsBIOS" or "dcBIOS" or "ps2BIOS" or "n3dsSeeds" or "ps1BIOS" or "saturnBIOS" or "pceCD"
@@ -205,6 +210,8 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 "n3dsKeys" => File.Exists(Emulation.N3dsDecryption.KeysFile) ? new[] { "aes_keys.txt" } : Enumerable.Empty<string>(),
                 "n3dsSeeds" => File.Exists(Emulation.N3dsDecryption.SeedsFile) ? new[] { SeedCount() } : Enumerable.Empty<string>(),
                 "ps3Firmware" => Emulation.ExternalEmulator.Ps3FirmwareInstalled ? new[] { "Installed" } : Enumerable.Empty<string>(),
+                "vitaFirmware" => Emulation.ExternalEmulator.VitaFirmwareInstalled ? new[] { "Installed" } : Enumerable.Empty<string>(),
+                "wiiuKeys" => File.Exists(Emulation.ExternalEmulator.WiiUKeysFile) ? new[] { "keys.txt" } : Enumerable.Empty<string>(),
                 "switchKeys" => File.Exists(Emulation.ExternalEmulator.SwitchKeysFile) ? new[] { "prod.keys" } : Enumerable.Empty<string>(),
                 "switchTitleKeys" => File.Exists(Emulation.ExternalEmulator.SwitchTitleKeysFile) ? new[] { "title.keys" } : Enumerable.Empty<string>(),
                 "switchFirmware" => Emulation.ExternalEmulator.SwitchFirmwareInstalled ? new[] { "Installed" } : Enumerable.Empty<string>(),
@@ -244,6 +251,14 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 if (!lower.EndsWith(".pup") || size < 100L << 20) throw new InvalidDataException($"{name} isn't the PS3 system software. Add PS3UPDAT.PUP (about 200 MB).");
                 Emulation.ExternalEmulator.InstallPs3Firmware(path);
                 return "Installed";
+            case "vitaFirmware":
+                if (!lower.EndsWith(".pup")) throw new InvalidDataException($"{name} isn't the PS Vita system software. Add PSVUPDAT.PUP (or the font package PSP2UPDAT.PUP).");
+                Emulation.ExternalEmulator.InstallVitaFirmware(path);
+                return "Installed";
+            case "wiiuKeys":
+                if (size > 4 << 20) throw new InvalidDataException($"{name} isn't a Wii U keys.txt.");
+                Emulation.ExternalEmulator.InstallWiiUKeys(path);
+                return "keys.txt";
             case "switchKeys":
             {
                 // A text file of "name = hex" lines with header_key among them (the iPhone's check).
@@ -329,6 +344,13 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             return;
         }
         if (Id == "switchFirmware") { Emulation.ExternalEmulator.RemoveSwitchFirmware(); return; }
+        if (Id == "vitaFirmware")
+        {
+            foreach (var drive in new[] { "vs0", "sa0", "pd0" })
+                try { Directory.Delete(Path.Combine(AppPaths.Root, "Emulators", Emulation.ExternalEmulator.Vita3K.Name, "fs", drive), recursive: true); } catch (IOException) { }
+            return;
+        }
+        if (Id == "wiiuKeys") { try { File.Delete(Emulation.ExternalEmulator.WiiUKeysFile); } catch (IOException) { } return; }
         if (Id == "switchKeys") { try { File.Delete(Emulation.ExternalEmulator.SwitchKeysFile); } catch (IOException) { } return; }
         if (Id == "switchTitleKeys") { try { File.Delete(Emulation.ExternalEmulator.SwitchTitleKeysFile); } catch (IOException) { } return; }
         if (Id == "n3dsKeys") { try { File.Delete(Emulation.N3dsDecryption.KeysFile); } catch (IOException) { } return; }
@@ -730,7 +752,10 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             if (RecogniseLater(Path.GetFileName(path).ToLowerInvariant(), size) is SystemFile later) return later;
             if (ext == ".img" && lower == "lynxboot") return size == 512 ? LynxBios : null;
             if (ext == ".txt" && lower == "aes_keys" && size < 1 << 20) return N3dsKeys;
+            // PS Vita updates (PSVUPDAT, and the font package PSP2UPDAT) by name: they are as large as the PS3's.
+            if (ext == ".pup" && (lower.StartsWith("psvupdat", StringComparison.Ordinal) || lower.StartsWith("psp2updat", StringComparison.Ordinal))) return VitaFirmware;
             if (ext == ".pup" && size > 100L << 20) return Ps3Firmware;
+            if (ext == ".txt" && lower == "keys" && size < 4 << 20) return WiiUKeys;
             if (ext == ".keys" && size < 4 << 20) return lower == "title" ? SwitchTitleKeys : lower is "prod" or "keys" ? SwitchKeys : null;
             if (lower == "seeddb" && ext == ".bin" || Emulation.N3dsDecryption.SingleSeedTitleId(path) != null) return N3dsSeeds;
             if (ext == ".pce" && IsPceCardName(lower)) return size is 256 * 1024 or 256 * 1024 + 512 ? PceSystemCard : null;
