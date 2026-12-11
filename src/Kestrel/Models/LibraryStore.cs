@@ -165,6 +165,10 @@ public sealed class AppSettings
     public bool PhoneControllers { get; set; }
     /// Settings › Online › PSP ad hoc: "off", "public" (a community server), "host" (this PC is the server) or "join".
     public string PspAdHoc { get; set; } = "off";
+    /// Settings › Display › Colour theme (Design.ThemePalette's name) and the app icon.
+    public string ColorTheme { get; set; } = "neon";
+    public bool IconFollowsTheme { get; set; } = true;
+    public string AppIcon { get; set; } = "Classic";
     /// The name friends see in Kestrel netplay.
     public string NetplayName { get; set; } = Environment.UserName;
     public string PspAdHocServer { get; set; } = "socom.cc";

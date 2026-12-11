@@ -10,12 +10,16 @@ public static class KTheme
     public static Color Opacity(this Color color, double opacity) =>
         Color.FromArgb((byte)Math.Round(color.A * Math.Clamp(opacity, 0, 1)), color.R, color.G, color.B);
 
-    public static readonly Color U = Hex(0x3B6BFF);
-    public static readonly Color V = Hex(0x2EE6C5);
-    public static readonly Color Violet = Hex(0x8A5CFF);
-    public static readonly Color Rose = Hex(0xFF5C9A);
-    public static readonly Color Graphite = Hex(0x080A12);
-    public static readonly Color Substrate = Hex(0x141927);
+    /// The colour theme in use (Settings › Display › Colour theme; the iPhone's ThemePalette). Every colour below is
+    /// the active palette's; pages built after a change use the new one.
+    public static ThemePalette Palette { get; set; } = ThemePalette.neon;
+
+    public static Color U => Hex(Palette.Colors().U);
+    public static Color V => Hex(Palette.Colors().V);
+    public static Color Violet => Hex(Palette.Colors().Violet);
+    public static Color Rose => Hex(Palette.Colors().Rose);
+    public static Color Graphite => Hex(Palette.Colors().Graphite);
+    public static Color Substrate => Hex(Palette.Colors().Substrate);
     public static readonly Color Wafer = Hex(0xEEF1F5);
 
     public static IBrush Solid(Color color) => new SolidColorBrush(color);
@@ -180,4 +184,36 @@ public sealed class SpringEasing : Easing
         var omegaD = omega * Math.Sqrt(1 - zeta * zeta);
         return 1 - Math.Exp(-zeta * omega * t) * (Math.Cos(omegaD * t) + zeta * omega / omegaD * Math.Sin(omegaD * t));
     }
+}
+
+/// The iPhone's colour themes (exp/reskin Texel/Design/Theme.swift ThemePalette), value for value. Neon is the
+/// violet-blue-mint look.
+public enum ThemePalette { neon, dusk, crimson, sakura, emerald, arctic, onyx }
+
+public sealed record PaletteColors(uint Violet, uint U, uint V, uint Rose, uint Graphite, uint Substrate,
+    (uint, uint, uint) Middle, (uint, uint, uint) Bottom);
+
+public static class ThemePalettes
+{
+    public static string Label(this ThemePalette palette) => palette switch
+    {
+        ThemePalette.neon => "Neon", ThemePalette.dusk => "Dusk", ThemePalette.crimson => "Crimson", ThemePalette.sakura => "Sakura",
+        ThemePalette.emerald => "Emerald", ThemePalette.arctic => "Arctic", _ => "Onyx",
+    };
+
+    private static readonly Dictionary<ThemePalette, PaletteColors> All = new()
+    {
+        [ThemePalette.neon] = new(0x8A5CFF, 0x3B6BFF, 0x2EE6C5, 0xFF5C9A, 0x080A12, 0x141927, (0x1B1C5C, 0x10245E, 0x0B3A52), (0x1A1550, 0x0C1C4A, 0x073A44)),
+        [ThemePalette.dusk] = new(0xC4552B, 0xE8832E, 0xFFC86B, 0xE8504A, 0x100D0A, 0x1E1A15, (0x3A1A12, 0x48260F, 0x4A3614), (0x2C130D, 0x341E0C, 0x3A2A10)),
+        [ThemePalette.crimson] = new(0x9E1030, 0xE8283C, 0xFF8A5C, 0xFF5C7A, 0x10070A, 0x201014, (0x3E0E18, 0x4E1018, 0x4A1A14), (0x2E0A12, 0x380C14, 0x36140F)),
+        [ThemePalette.sakura] = new(0xB04BFF, 0xFF4FA3, 0xFFB0CF, 0xFF5C7A, 0x110A12, 0x201421, (0x34124A, 0x4A1240, 0x4A1F3A), (0x280C38, 0x340C2E, 0x3A162C)),
+        [ThemePalette.emerald] = new(0x138A6A, 0x2FD38A, 0xC4F56A, 0xFF6B6B, 0x07100C, 0x112019, (0x0C3A2C, 0x0E4A30, 0x284A16), (0x082A20, 0x0A3322, 0x1C3812)),
+        [ThemePalette.arctic] = new(0x3D5BD9, 0x2A8BDB, 0x9FDCFF, 0xFF6FA0, 0x060A12, 0x121B28, (0x14285C, 0x10406E, 0x285670), (0x0C1C44, 0x0A2C50, 0x183E54)),
+        [ThemePalette.onyx] = new(0x3A3F4C, 0x6B7385, 0xB9C0D0, 0xFF6F8A, 0x09090B, 0x17181C, (0x202228, 0x26282F, 0x2C2E35), (0x18191D, 0x1C1D22, 0x202127)),
+    };
+
+    public static PaletteColors Colors(this ThemePalette palette) => All[palette];
+
+    /// The app icon that goes with a theme (Assets/Icons).
+    public static string IconName(this ThemePalette palette) => palette.Label();
 }

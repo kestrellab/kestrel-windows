@@ -15,12 +15,20 @@ public sealed class AuroraBackground : Control
     public double Intensity { get; set; } = 1;
 
     // Each colour already over graphite, as the SwiftUI view's .background(Theme.graphite) composites it.
-    private static readonly Color[] Points =
+    // The active colour theme's mesh (its middle and bottom rows).
+    private static Color[] Points
     {
-        Over(KTheme.Violet, 0.95), Over(KTheme.U, 0.95), Over(KTheme.V, 0.85),
-        Over(KTheme.Hex(0x1B1C5C), 0.9), Over(KTheme.Hex(0x10245E), 0.9), Over(KTheme.Hex(0x0B3A52), 0.9),
-        KTheme.Hex(0x1A1550), KTheme.Hex(0x0C1C4A), KTheme.Hex(0x073A44),
-    };
+        get
+        {
+            var c = KTheme.Palette.Colors();
+            return new[]
+            {
+                Over(KTheme.Violet, 0.95), Over(KTheme.U, 0.95), Over(KTheme.V, 0.85),
+                Over(KTheme.Hex(c.Middle.Item1), 0.9), Over(KTheme.Hex(c.Middle.Item2), 0.9), Over(KTheme.Hex(c.Middle.Item3), 0.9),
+                KTheme.Hex(c.Bottom.Item1), KTheme.Hex(c.Bottom.Item2), KTheme.Hex(c.Bottom.Item3),
+            };
+        }
+    }
 
     public AuroraBackground()
     {
@@ -67,6 +75,7 @@ public sealed class AuroraBackground : Control
     private unsafe void Paint()
     {
         var t = (DateTime.UtcNow - _reference).TotalSeconds;
+        var points = Points;
         var a = Math.Sin(t * 0.21) * 0.08;
         var b = Math.Cos(t * 0.17) * 0.08;
         // The moving points of the SwiftUI mesh: the middle row's heights and the middle column's positions.
@@ -87,8 +96,8 @@ public sealed class AuroraBackground : Control
                 int cx = u < midX ? 0 : 1, cy = v < midY ? 0 : 1;
                 var fx = Smooth(cx == 0 ? u / midX : (u - midX) / (1 - midX));
                 var fy = Smooth(cy == 0 ? v / midY : (v - midY) / (1 - midY));
-                var c00 = Points[cy * 3 + cx]; var c10 = Points[cy * 3 + cx + 1];
-                var c01 = Points[(cy + 1) * 3 + cx]; var c11 = Points[(cy + 1) * 3 + cx + 1];
+                var c00 = points[cy * 3 + cx]; var c10 = points[cy * 3 + cx + 1];
+                var c01 = points[(cy + 1) * 3 + cx]; var c11 = points[(cy + 1) * 3 + cx + 1];
                 double Channel(byte p00, byte p10, byte p01, byte p11) =>
                     Lerp(Lerp(p00, p10, fx), Lerp(p01, p11, fx), fy);
                 var r = Channel(c00.R, c10.R, c01.R, c11.R);

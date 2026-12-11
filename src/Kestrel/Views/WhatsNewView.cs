@@ -43,6 +43,8 @@ public sealed class WhatsNewView : IPage
             "Make your own lists of games (right-click a game › Collections) and pick them beside the consoles, plus Favorites, genre and release year, filled in from the libretro database or by you on the game page."),
         (Icons.Controller, "Phones as controllers",
             "Settings › Controls › Phones as controllers: scan the code and your phone becomes a controller in its browser, up to four phones, with rumble where the phone can."),
+        (Icons.StarFill, "Colour themes and app icons",
+            "Settings › Display has the iPhone's seven colour themes (Neon, Dusk, Crimson, Sakura, Emerald, Arctic, Onyx) and its app icons; the icon follows the theme unless you pick one."),
         (Icons.StarFill, "Glass and glow",
             "Boxes have the iPhone's glass look, a light edge and a soft shine, and the chosen tab, Play and the highlighted tile glow in Kestrel's colours."),
         (Icons.Controller, "See and change controls while playing",

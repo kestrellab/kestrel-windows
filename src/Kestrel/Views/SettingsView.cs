@@ -184,6 +184,7 @@ public sealed class SettingsView : IPage
             Row("Tile shape", shape, () => shape.SelectedIndex = 1 - shape.SelectedIndex),
             Row("Game page artwork", pageArt, () => pageArt.SelectedIndex = 1 - pageArt.SelectedIndex),
             Row("Hide game names in the grid", hideNames, () => hideNames.IsChecked = !(hideNames.IsChecked == true))));
+        if (Shows("Display")) BuildAppearance(form);
 
         // Each picker's sample picture shows its effect as it changes (iOS: the preview above the effect lists).
         var (handheldPreview, handheldOverlay) = EffectPreview("Handhelds", "EffectSampleHandheld.png", 160, 144, GameSystem.gba, settings.HandheldEffect);
@@ -982,6 +983,83 @@ public sealed class SettingsView : IPage
         ? GameSystems.FromRawValue(_detail[ConsolePrefix.Length..]) : null;
 
     private static string _controlsSearch = "";
+
+    // MARK: Appearance (the iPhone's Settings › Appearance: colour themes and app icons)
+
+    private static readonly string[] AppIcons = { "Classic", "Neon", "Dusk", "Crimson", "Sakura", "Emerald", "Arctic", "Onyx", "Daybreak" };
+
+    private void BuildAppearance(StackPanel form)
+    {
+        var settings = _app.Settings;
+        var palettes = Enum.GetValues<ThemePalette>();
+        var grid = new UniformGrid { Columns = 4, Margin = new Thickness(6) };
+        foreach (var palette in palettes)
+        {
+            var colors = palette.Colors();
+            var selected = palette == KTheme.Palette;
+            var swatch = new Border
+            {
+                Height = 54, CornerRadius = new CornerRadius(12),
+                Background = KTheme.Linear(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 1, RelativeUnit.Relative),
+                    (KTheme.Hex(colors.Violet), 0), (KTheme.Hex(colors.U), 0.5), (KTheme.Hex(colors.V), 1)),
+                BorderBrush = selected ? Brushes.White : KTheme.Tint(0.15), BorderThickness = new Thickness(selected ? 2.5 : 1),
+                Child = selected ? KTheme.Icon(Icons.Check, 16, Brushes.White).With(i => { i.HorizontalAlignment = HorizontalAlignment.Right; i.VerticalAlignment = VerticalAlignment.Top; i.Margin = new Thickness(0, 6, 8, 0); }) : null,
+            };
+            if (selected) swatch.BoxShadow = new BoxShadows(new BoxShadow { Blur = 18, Color = KTheme.Hex(colors.U).Opacity(0.6) });
+            var tile = UI.VStack(5, swatch, KTheme.Body(palette.Label(), 12.5, FontWeight.SemiBold, selected ? 1 : 0.7).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+            tile.Margin = new Thickness(6);
+            tile.Cursor = new Cursor(StandardCursorType.Hand);
+            tile.Tap(() => SetPalette(palette));
+            grid.Children.Add(tile);
+        }
+        var next = palettes[(Array.IndexOf(palettes, KTheme.Palette) + 1) % palettes.Length];
+        form.Children.Add(Section("Colour theme", "Colours for the whole app, as on the iPhone. Saved on this PC only.",
+            grid, Row("Theme", Chevron(KTheme.Palette.Label()), () => SetPalette(next), Icons.StarFill)));
+
+        var follows = new ToggleSwitch { IsChecked = settings.IconFollowsTheme, OnContent = null, OffContent = null };
+        follows.IsCheckedChanged += (_, _) =>
+        {
+            settings.IconFollowsTheme = follows.IsChecked == true;
+            settings.Save();
+            _app.Window.ApplyTheme();
+            Build();
+        };
+        var icons = new UniformGrid { Columns = 5, Margin = new Thickness(6) };
+        var current = settings.IconFollowsTheme ? KTheme.Palette.IconName() : settings.AppIcon;
+        foreach (var name in AppIcons)
+        {
+            var selected = name == current;
+            var picture = new Image { Source = MainWindow.IconBitmap(name), Width = 56, Height = 56 };
+            var frame = new Border
+            {
+                Child = picture, CornerRadius = new CornerRadius(14), ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Center,
+                BorderBrush = selected ? Brushes.White : Brushes.Transparent, BorderThickness = new Thickness(2.5),
+            };
+            var tile = UI.VStack(4, frame, KTheme.Body(name, 11.5, FontWeight.SemiBold, selected ? 1 : 0.7).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+            tile.Margin = new Thickness(4);
+            tile.Cursor = new Cursor(StandardCursorType.Hand);
+            tile.Tap(() =>
+            {
+                // Picking an icon by hand stops it following the theme.
+                settings.AppIcon = name;
+                settings.IconFollowsTheme = false;
+                settings.Save();
+                _app.Window.ApplyTheme();
+                Build();
+            });
+            icons.Children.Add(tile);
+        }
+        form.Children.Add(Section("App icon", "The icon on the window and the taskbar. The file's own icon in Explorer stays the classic one.",
+            icons, Row("Icon follows the colour theme", follows, () => follows.IsChecked = !(follows.IsChecked == true))));
+    }
+
+    private void SetPalette(ThemePalette palette)
+    {
+        _app.Settings.ColorTheme = palette.ToString();
+        _app.Settings.Save();
+        _app.Window.ApplyTheme();
+        Build();
+    }
 
     private void BuildControls(StackPanel form)
     {

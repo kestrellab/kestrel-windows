@@ -45,6 +45,9 @@ public sealed class MainWindow : Window
         Background = new SolidColorBrush(KTheme.Graphite);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Model = new AppModel(this);
+        KTheme.Palette = Enum.TryParse<ThemePalette>(Model.Settings.ColorTheme, out var palette) ? palette : ThemePalette.neon;
+        Background = new SolidColorBrush(KTheme.Graphite);
+        Icon = AppIcon();
 
         _toastText = KTheme.Body("", 14, FontWeight.SemiBold);
         _toast = new Border
@@ -138,6 +141,39 @@ public sealed class MainWindow : Window
         // Typing in a text field (search, rename) keeps its keys, except Escape.
         if (FocusManager?.GetFocusedElement() is TextBox && e.Key != Key.Escape) return;
         if (Model.Pad.KeyDown(e.Key)) e.Handled = true;
+    }
+
+    /// The window's icon: the theme's, or the one picked in Settings › Display › App icon.
+    private WindowIcon AppIcon()
+    {
+        var name = Model.Settings.IconFollowsTheme ? KTheme.Palette.IconName() : Model.Settings.AppIcon;
+        return name == "Classic" || !AppIconNames.Contains(name)
+            ? new WindowIcon(AssetLoader.Open(new Uri("avares://KestrelLab/Assets/kestrel.ico")))
+            : new WindowIcon(AssetLoader.Open(new Uri($"avares://KestrelLab/Assets/Icons/{name}.png")));
+    }
+
+    private static readonly string[] AppIconNames = { "Neon", "Dusk", "Crimson", "Sakura", "Emerald", "Arctic", "Onyx", "Daybreak" };
+
+    /// A picture of an app icon for the picker (Classic is the mark on the app's own ground).
+    public static Bitmap IconBitmap(string name) => new(AssetLoader.Open(new Uri(name == "Classic" || !AppIconNames.Contains(name)
+        ? "avares://KestrelLab/Assets/KestrelMark.png" : $"avares://KestrelLab/Assets/Icons/{name}.png")));
+
+    /// A new colour theme or icon: the window, the toast and the home page take it now; a page opened later is built
+    /// in it, and the open settings page rebuilds itself.
+    public void ApplyTheme()
+    {
+        KTheme.Palette = Enum.TryParse<ThemePalette>(Model.Settings.ColorTheme, out var palette) ? palette : ThemePalette.neon;
+        Background = new SolidColorBrush(KTheme.Graphite);
+        _toast.Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.94));
+        Icon = AppIcon();
+        if (_home == null) return;
+        _home.Deactivate();
+        _home = null;
+        _grid = null;
+        _touch = null;
+        var sheetOpen = _sheet != null || _panel != null;
+        ShowHome();
+        if (sheetOpen) _home?.Deactivate();
     }
 
     /// The controller grid or the touch layout, as the layout setting says.
