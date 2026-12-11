@@ -87,6 +87,7 @@ In order of value and effort. Each gets its row in `cores/build-core.sh`, a self
 | Saturn | Beetle Saturn | Built (not on iPhone; SH-2 JIT for x86-64); needs the player's BIOS |
 | Arcade, Neo Geo | MAME 0.289 (the iPhone's drivers), Geolith | Started 2026-12-11: sets and BIOS zips from the player's own collection |
 | The iPhone's later consoles and fantasy consoles | ProSystem, a5200, Gearcoleco, FreeIntv, Beetle PC-FX and SuperGrafx, PokeMini, FreeChaF, O2EM, gw, vecx, EmuSCV, Potator, SameDuck, zcdi, JollyCV, VeMUlator, HyperScanEmu, PlaydiaEmu; fake-08, TIC-80, WASM-4, LowRes NX, Arduous, Uzem, Vircon32, Lutro, JAXE, MicroW8, GameTank, Uxn | Started 2026-12-11 (cores/build-core-more.sh) |
+| Alternative cores (a choice per console and per game, iOS CoreChoice) | FCEUmm, Nestopia UE, bsnes, gpSP, Gambatte, SameBoy, SwanStation, Beetle PSX HW, DeSmuME, Geargrafx, Beetle Lynx, Yabause; JollyCV for the ColecoVision | Built 2026-12-11 (cores/build-core-alternates.sh) with PC speed-ups: gpSP, DeSmuME and SwanStation recompilers, Beetle PSX HW Lightrec and OpenGL; Yabause without its dynarec (System V only). The choice runs through Emulation/CoreChoice.cs; its settings screens are next |
 
 Host work this needs:
 

@@ -21,7 +21,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     public static readonly SystemFile PceSystemCard = new("pceCD", GameSystem.pcEngine, "System Card (syscard3.pce)",
         "Needed for PC Engine CD (TurboGrafx-CD) games: the System Card 3.0 dump (256 KB, syscard3.pce). HuCard games need nothing.", Required: true);
     public static readonly SystemFile SaturnBios = new("saturnBIOS", GameSystem.saturn, "BIOS (sega_101.bin, mpr-17933.bin)",
-        "Needed for Saturn games: a 512 KB BIOS dump. sega_101.bin is the Japanese one, mpr-17933.bin the North American and European one; with only one, it is used for every game.", Required: true);
+        "Recommended: with a 512 KB BIOS dump from your own Saturn, Saturn games run on Beetle Saturn, the most accurate. Without one they run on Yabause's built-in stand-in, which plays fewer games correctly. sega_101.bin is the Japanese one, mpr-17933.bin the North American and European one; with only one, it is used for every game.");
 
     public static readonly SystemFile Ps2Bios = new("ps2BIOS", GameSystem.ps2, "BIOS",
         "Recommended: with a BIOS dumped from your own PS2 (a 4 MB .bin file), PS2 games run on PCSX2, which plays more of them and faster. Without one they run on Play!.");
@@ -138,7 +138,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         .Concat(Later).ToArray();
 
     /// Recommended rather than needed: games run without it, but better with it (SystemFile.need .recommended).
-    public bool Recommended => Id is "ps2BIOS" or "vitaFirmware" or "switchFirmware" or "atari5200BIOS" or "pc98BIOS";
+    public bool Recommended => Id is "ps2BIOS" or "saturnBIOS" or "vitaFirmware" or "switchFirmware" or "atari5200BIOS" or "pc98BIOS";
 
     /// Kinds the player adds several files of at once (SystemFile.allowsMultiple).
     public bool AllowsMultiple => Id is "dsBIOS" or "dcBIOS" or "ps2BIOS" or "n3dsSeeds" or "ps1BIOS" or "saturnBIOS" or "pceCD"
