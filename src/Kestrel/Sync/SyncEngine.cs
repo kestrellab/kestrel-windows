@@ -968,9 +968,16 @@ public static class SyncWire
             if (miis != null) { w.WritePropertyName("wiiMiis"); Revision(w, miis); }
             if (catalog.Extras.Any(e => e.Value.Count > 0))
             {
+                // The iPhone app (up to build 276) can't read extras that leave out a kind, so all three are always
+                // written, empty when this device has none.
                 w.WriteStartObject("extras");
-                foreach (var (kind, files) in catalog.Extras.OrderBy(p => p.Key, StringComparer.Ordinal))
-                    if (files.Count > 0) { w.WritePropertyName(kind); Files(w, files); }
+                var kinds = catalog.Extras.Where(e => e.Value.Count > 0).Select(e => e.Key)
+                    .Union(new[] { "bios", "manuals", "textures" }).OrderBy(k => k, StringComparer.Ordinal);
+                foreach (var kind in kinds)
+                {
+                    w.WritePropertyName(kind);
+                    Files(w, catalog.Extras.TryGetValue(kind, out var files) ? files : new Dictionary<string, SyncBlob>());
+                }
                 w.WriteEndObject();
             }
             w.WriteEndObject();
