@@ -1444,3 +1444,4 @@ public static class DeveloperContact
         return $"mailto:{Email}?subject={Uri.EscapeDataString(subject)}&body={Uri.EscapeDataString(body)}";
     }
 
+}
