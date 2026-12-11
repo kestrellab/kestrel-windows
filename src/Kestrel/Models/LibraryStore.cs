@@ -201,6 +201,8 @@ public sealed class AppSettings
     public bool WiiMotionPlus { get; set; }
     /// Wii games swing the Remote with the right stick (the iPhone's wii.stickSwing); a game can choose otherwise.
     public bool WiiStickSwing { get; set; }
+    /// How fast fast-forward runs (2 to 8 times), for games without their own (GamePreferences.FastForwardSpeed).
+    public int FastForwardSpeed { get; set; } = 4;
 
     public static string AutoSaveLabel(int seconds) => seconds switch
     {

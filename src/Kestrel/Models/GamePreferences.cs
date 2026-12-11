@@ -50,6 +50,9 @@ public sealed class GamePreferences
     public bool? WiiMotionPlus { get; set; }
     /// Wii: the right stick swings the Remote; null follows Settings (AppSettings.WiiStickSwing).
     public bool? WiiStickSwing { get; set; }
+    /// How fast fast-forward runs for this game (2 to 8 times); null follows Settings (AppSettings.FastForwardSpeed).
+    public int? FastForwardSpeed { get; set; }
+    public int FastForwardSpeedFor() => Emulation.EmulatorSession.ClampSpeed(FastForwardSpeed ?? AppSettings.Shared?.FastForwardSpeed ?? 4);
 
     /// The Wii controller this game starts with, and whether it has a MotionPlus and swings with the stick.
     public Emulation.WiiController WiiControllerFor(Game game) => WiiController ?? Emulation.WiiControls.Suggested(game.MediaId);

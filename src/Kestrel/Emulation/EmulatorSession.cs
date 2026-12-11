@@ -329,10 +329,31 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
 
     // MARK: Speed and rewind
 
-    /// 1 is normal speed; 2 and 4 are fast-forward (iOS EmulatorSession.speed).
+    /// 1 is normal speed; more is fast-forward (iOS EmulatorSession.speed), up to the game's FastSpeed.
     public int Speed { get; set; } = 1;
-    /// Tab held: 4x while held, whatever Speed says.
+    /// Tab held: the game's fast-forward speed while held, whatever Speed says.
     public volatile bool FastForwardHeld;
+    /// The game's fast-forward speed (GamePreferences.FastForwardSpeedFor: its own, else Settings', 4x at first).
+    public int FastSpeed => _fastSpeed;
+    private volatile int _fastSpeed = 4;
+    /// The speeds fast-forward offers, for Game settings and Settings.
+    public static readonly int[] FastForwardChoices = { 2, 3, 4, 6, 8 };
+    public static int ClampSpeed(int speed) => Math.Clamp(speed, 2, 8);
+    /// The pause menu's speed steps: normal, then doubling up to the game's speed (4x: 1, 2, 4; 8x: 1, 2, 4, 8; 3x: 1, 2, 3).
+    public int NextSpeed(int speed)
+    {
+        var steps = new List<int> { 1 };
+        for (var s = 2; s < _fastSpeed; s *= 2) steps.Add(s);
+        steps.Add(_fastSpeed);
+        var at = steps.IndexOf(speed);
+        return steps[(at + 1) % steps.Count];
+    }
+    /// The game's speed was changed in Game settings or Settings: used from the next frame.
+    public void RefreshFastSpeed()
+    {
+        _fastSpeed = GamePreferences.For(Game.Id).FastForwardSpeedFor();
+        if (Speed > _fastSpeed) Speed = _fastSpeed;
+    }
     /// Backspace held: the game steps back through its checkpoints.
     public volatile bool RewindHeld;
     /// L2 + R2 together rewind too, on consoles where the triggers are only L and R again (iOS
@@ -341,7 +362,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
     private const int BothTriggers = 1 << ControllerManager.RetroL2 | 1 << ControllerManager.RetroR2;
     private bool PadRewindHeld => TriggerRewind && (_pad.PadButtons(0) & BothTriggers) == BothTriggers;
     public bool IsRewinding { get; private set; }
-    public int EffectiveSpeed => FastForwardHeld ? 4 : Math.Max(1, Speed);
+    public int EffectiveSpeed => FastForwardHeld ? _fastSpeed : Math.Max(1, Speed);
 
     /// The consoles iOS rewinds (GameSystem.supportsRewind), plus Mega CD on a PC.
     /// The iPhone's list now also has the small-state consoles of the later batches (RewindsCheaply).
@@ -453,6 +474,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
                 LibretroCore.Computer.ReleaseAll();
                 core.Start(content);
                 SaveStateStore.Playing(game.Id, coreName, game.System, core.Version);
+                session.RefreshFastSpeed();
                 // Ports that take another device than the joypad, and the keyboards on ports of their own (Fuse, 81),
                 // plugged in after the load.
                 foreach (var (port, device) in Computers.PortDevices(coreName).Concat(Engines.PortDevices(coreName))) core.SetPortDevice(port, device);
