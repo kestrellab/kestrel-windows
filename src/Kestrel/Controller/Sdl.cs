@@ -66,6 +66,9 @@ internal static unsafe class Sdl
     [DllImport(Lib)] public static extern int SDL_GameControllerGetAttached(IntPtr controller);
     [DllImport(Lib)] public static extern IntPtr SDL_GameControllerName(IntPtr controller);
     [DllImport(Lib)] public static extern IntPtr SDL_GameControllerGetJoystick(IntPtr controller);
+    [DllImport(Lib)] public static extern int SDL_GameControllerGetType(IntPtr controller);
+    [DllImport(Lib)] public static extern ushort SDL_GameControllerGetVendor(IntPtr controller);
+    [DllImport(Lib)] public static extern ushort SDL_GameControllerGetProduct(IntPtr controller);
     [DllImport(Lib)] public static extern int SDL_JoystickInstanceID(IntPtr joystick);
     [DllImport(Lib)] public static extern int SDL_JoystickGetDeviceInstanceID(int index);
     [DllImport(Lib)] public static extern int SDL_JoystickCurrentPowerLevel(IntPtr joystick);

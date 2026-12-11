@@ -17,6 +17,15 @@ public sealed class ControllerManager
 
     private readonly List<(string id, bool capturesMenu, Action<PadCommand> run)> _handlers = new();
     private readonly List<IntPtr> _pads = new();
+    /// What kind each open pad is (same order as _pads), so its buttons are read by their labels.
+    private readonly List<PadKind> _kinds = new();
+    /// The console being played, or null in the menus: a Wii Remote is held upright for the Wii and sideways for the rest.
+    private volatile int _activeSystem = -1;
+    public Models.GameSystem? ActiveSystem
+    {
+        get => _activeSystem < 0 ? null : (Models.GameSystem)_activeSystem;
+        set => _activeSystem = value is Models.GameSystem system ? (int)system : -1;
+    }
     /// Rumble a game asked for (libretro: strong and weak motor, 0-65535) per port, sent by the polling thread.
     private readonly int[] _rumbleStrong = new int[MaxPlayers], _rumbleWeak = new int[MaxPlayers];
     private readonly int[] _rumbleSent = new int[MaxPlayers];
@@ -44,6 +53,8 @@ public sealed class ControllerManager
 
     public bool IsConnected { get; private set; }
     public string Name { get; private set; } = "";
+    /// Player 1's controller kind (the Controls page names buttons by it).
+    public PadKind Kind { get; private set; } = PadKind.generic;
     public bool AudioAvailable => _sdlReady;
 
     /// Every command, before the screen in front gets it (menu sounds).
@@ -188,6 +199,10 @@ public sealed class ControllerManager
             Sdl.SDL_SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
             Sdl.SDL_SetHint("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "0");
             Sdl.SDL_SetHint("SDL_JOYSTICK_THREAD", "1");
+            // Wii Remotes (alone, with a Nunchuk or a Classic Controller) and Wii U Pro controllers paired over
+            // Bluetooth. Off in SDL by default because it doesn't suit Mayflash's DolphinBar, which shows up as its own pad.
+            Sdl.SDL_SetHint("SDL_JOYSTICK_HIDAPI_WII", "1");
+            Sdl.SDL_SetHint("SDL_JOYSTICK_HIDAPI_WII_PLAYER_LED", "1");
             if (Sdl.SDL_Init(Sdl.InitJoystick | Sdl.InitGameController | Sdl.InitAudio) != 0)
             {
                 Models.Log.Write("SDL: " + Sdl.Error());
@@ -221,7 +236,7 @@ public sealed class ControllerManager
             for (var port = 0; port < MaxPlayers; port++)
             {
                 var pad = port < _pads.Count ? _pads[port] : IntPtr.Zero;
-                Volatile.Write(ref _gameButtons[port], pad == IntPtr.Zero ? 0 : ReadButtons(pad, port));
+                Volatile.Write(ref _gameButtons[port], pad == IntPtr.Zero ? 0 : ReadButtons(pad, port, _kinds[port]));
                 // Rumble: sent when it changes, and renewed while it lasts (SDL stops it after the duration given).
                 var strong = Volatile.Read(ref _rumbleStrong[port]);
                 var weak = Volatile.Read(ref _rumbleWeak[port]);
@@ -238,8 +253,16 @@ public sealed class ControllerManager
             if (first != IntPtr.Zero)
             {
                 bool Down(Sdl.Button b) => Sdl.SDL_GameControllerGetButton(first, b) != 0;
-                var now = Down(Sdl.Button.A); var bDown = Down(Sdl.Button.B); var x = Down(Sdl.Button.X); var y = Down(Sdl.Button.Y);
-                var l = Down(Sdl.Button.LeftShoulder); var r = Down(Sdl.Button.RightShoulder); var start = Down(Sdl.Button.Start);
+                // The pad read by its labels: confirm is A on Nintendo pads (and the GameCube's big A), the bottom
+                // button on the others; back is the button beside it.
+                var kind = _kinds[0];
+                var bits = Volatile.Read(ref _gameButtons[0]);
+                bool Bit(int id) => (bits & (1 << id)) != 0;
+                var confirmsWithA = kind.ConfirmsWithA();
+                var now = confirmsWithA ? Bit(RetroA) : Bit(RetroB);
+                var bDown = confirmsWithA ? Bit(RetroB) : Bit(RetroA);
+                var x = Bit(RetroY); var y = Bit(RetroX);
+                var l = Bit(RetroL); var r = Bit(RetroR); var start = Bit(RetroStart);
                 var guide = Down(Sdl.Button.Guide);
                 var buttons = new[] { now, bDown, x, y, l, r, start, guide };
                 var commands = new PadCommand?[] { PadCommand.confirm, PadCommand.back, PadCommand.secondary, PadCommand.favorite,
@@ -254,19 +277,12 @@ public sealed class ControllerManager
                     previous[i] = buttons[i];
                 }
 
-                // Direction: the d-pad, or the left stick past 0.6.
+                // Direction: the d-pad or the left stick, as read for the pad (a sideways Wii Remote's d-pad turned).
                 PadCommand? direction = null;
-                if (Down(Sdl.Button.DpadUp)) direction = PadCommand.up;
-                else if (Down(Sdl.Button.DpadDown)) direction = PadCommand.down;
-                else if (Down(Sdl.Button.DpadLeft)) direction = PadCommand.left;
-                else if (Down(Sdl.Button.DpadRight)) direction = PadCommand.right;
-                else
-                {
-                    var sx = Sdl.SDL_GameControllerGetAxis(first, Sdl.Axis.LeftX) / 32767.0;
-                    var sy = -Sdl.SDL_GameControllerGetAxis(first, Sdl.Axis.LeftY) / 32767.0;
-                    if (Math.Max(Math.Abs(sx), Math.Abs(sy)) >= 0.6)
-                        direction = Math.Abs(sx) > Math.Abs(sy) ? (sx > 0 ? PadCommand.right : PadCommand.left) : (sy > 0 ? PadCommand.up : PadCommand.down);
-                }
+                if (Bit(RetroUp)) direction = PadCommand.up;
+                else if (Bit(RetroDown)) direction = PadCommand.down;
+                else if (Bit(RetroLeft)) direction = PadCommand.left;
+                else if (Bit(RetroRight)) direction = PadCommand.right;
                 if (GameHasInput) direction = null;
                 var t = clock.Elapsed.TotalSeconds;
                 if (direction != held)
@@ -291,7 +307,10 @@ public sealed class ControllerManager
 
     private static void Post(Action action) => Dispatcher.UIThread.Post(action);
 
-    private int ReadButtons(IntPtr pad, int port)
+    /// The retro bits a pad holds, read by its labels. The bits are slots (ControlMappings.PadSource.RawBit): the
+    /// bottom face button of an Xbox or PlayStation pad, and the button labelled B on any Nintendo pad, are the
+    /// south slot (RetroB), so a console's standard layout gives A to A and B to B whichever pad is in hand.
+    private int ReadButtons(IntPtr pad, int port, PadKind kind)
     {
         bool Down(Sdl.Button b) => Sdl.SDL_GameControllerGetButton(pad, b) != 0;
         var lx = Sdl.SDL_GameControllerGetAxis(pad, Sdl.Axis.LeftX);
@@ -305,48 +324,110 @@ public sealed class ControllerManager
         const short threshold = 16384;
         var buttons = 0;
         void Set(int id, bool on) { if (on) buttons |= 1 << id; }
-        // Positional, like the iOS app: the bottom face button is the console's bottom button (B on Nintendo pads).
-        Set(RetroB, Down(Sdl.Button.A));
-        Set(RetroA, Down(Sdl.Button.B));
-        Set(RetroY, Down(Sdl.Button.X));
-        Set(RetroX, Down(Sdl.Button.Y));
-        Set(RetroSelect, Down(Sdl.Button.Back));
-        Set(RetroStart, Down(Sdl.Button.Start));
-        Set(RetroUp, Down(Sdl.Button.DpadUp) || ly < -threshold);
-        Set(RetroDown, Down(Sdl.Button.DpadDown) || ly > threshold);
-        Set(RetroLeft, Down(Sdl.Button.DpadLeft) || lx < -threshold);
-        Set(RetroRight, Down(Sdl.Button.DpadRight) || lx > threshold);
-        Set(RetroL, Down(Sdl.Button.LeftShoulder));
-        Set(RetroR, Down(Sdl.Button.RightShoulder));
-        Set(RetroL2, Sdl.SDL_GameControllerGetAxis(pad, Sdl.Axis.TriggerLeft) > threshold);
-        Set(RetroR2, Sdl.SDL_GameControllerGetAxis(pad, Sdl.Axis.TriggerRight) > threshold);
-        Set(RetroL3, Down(Sdl.Button.LeftStick));
-        Set(RetroR3, Down(Sdl.Button.RightStick));
+        bool up = Down(Sdl.Button.DpadUp), down = Down(Sdl.Button.DpadDown), left = Down(Sdl.Button.DpadLeft), right = Down(Sdl.Button.DpadRight);
+        var leftTrigger = Sdl.SDL_GameControllerGetAxis(pad, Sdl.Axis.TriggerLeft) > threshold;
+        var rightTrigger = Sdl.SDL_GameControllerGetAxis(pad, Sdl.Axis.TriggerRight) > threshold;
+        var wii = ActiveSystem == Models.GameSystem.wii;
+        switch (kind)
+        {
+            case PadKind.gameCube:
+                // SDL puts a GameCube-shaped pad's big A at the bottom, B on the left and X on the right.
+                Set(RetroA, Down(Sdl.Button.A));
+                Set(RetroB, Down(Sdl.Button.X));
+                Set(RetroX, Down(Sdl.Button.B));
+                Set(RetroY, Down(Sdl.Button.Y));
+                break;
+            case PadKind.wiiRemote when wii:
+                // Upright, as the Wii holds it. SDL: its A is the remote's B (trigger), B the remote's A, X is 1, Y is 2.
+                Set(RetroA, Down(Sdl.Button.B));
+                Set(RetroB, Down(Sdl.Button.A));
+                Set(RetroStart, Down(Sdl.Button.X));
+                Set(RetroSelect, Down(Sdl.Button.Y));
+                Set(RetroL, Down(Sdl.Button.Back));
+                Set(RetroR, Down(Sdl.Button.Start));
+                break;
+            case PadKind.wiiRemote:
+                // Sideways, d-pad on the left, as for the Wii's own NES and SNES games: 2 is A, 1 is B, the remote's A
+                // and B are X and Y; the d-pad turns with it.
+                Set(RetroA, Down(Sdl.Button.Y));
+                Set(RetroB, Down(Sdl.Button.X));
+                Set(RetroX, Down(Sdl.Button.B));
+                Set(RetroY, Down(Sdl.Button.A));
+                Set(RetroSelect, Down(Sdl.Button.Back));
+                Set(RetroStart, Down(Sdl.Button.Start));
+                (up, down, left, right) = (right, left, up, down);
+                break;
+            case PadKind.wiiRemoteNunchuk:
+                // SDL: C is the left shoulder and Z the left trigger; the Nunchuk's stick is the left stick.
+                Set(RetroA, Down(Sdl.Button.B));
+                Set(RetroB, Down(Sdl.Button.A));
+                Set(RetroX, Down(Sdl.Button.LeftShoulder));
+                Set(RetroY, leftTrigger);
+                Set(wii ? RetroStart : RetroL, Down(Sdl.Button.X));
+                Set(wii ? RetroSelect : RetroR, Down(Sdl.Button.Y));
+                Set(wii ? RetroL : RetroSelect, Down(Sdl.Button.Back));
+                Set(wii ? RetroR : RetroStart, Down(Sdl.Button.Start));
+                Set(RetroUp, up || ly < -threshold);
+                Set(RetroDown, down || ly > threshold);
+                Set(RetroLeft, left || lx < -threshold);
+                Set(RetroRight, right || lx > threshold);
+                return buttons;
+            default:
+                // By position: Nintendo pads already have A on the right, where the retro A is.
+                Set(RetroB, Down(Sdl.Button.A));
+                Set(RetroA, Down(Sdl.Button.B));
+                Set(RetroY, Down(Sdl.Button.X));
+                Set(RetroX, Down(Sdl.Button.Y));
+                break;
+        }
+        if (kind is not PadKind.wiiRemote)
+        {
+            Set(RetroSelect, Down(Sdl.Button.Back));
+            Set(RetroStart, Down(Sdl.Button.Start));
+            Set(RetroL, Down(Sdl.Button.LeftShoulder));
+            Set(RetroR, Down(Sdl.Button.RightShoulder));
+            Set(RetroL2, leftTrigger);
+            Set(RetroR2, rightTrigger);
+            Set(RetroL3, Down(Sdl.Button.LeftStick));
+            Set(RetroR3, Down(Sdl.Button.RightStick));
+        }
+        Set(RetroUp, up || ly < -threshold);
+        Set(RetroDown, down || ly > threshold);
+        Set(RetroLeft, left || lx < -threshold);
+        Set(RetroRight, right || lx > threshold);
         return buttons;
     }
 
     /// Keeps open controllers in the order they connected; the first one drives the menus and is player 1.
     private void RefreshPads()
     {
-        _pads.RemoveAll(pad =>
+        for (var i = _pads.Count - 1; i >= 0; i--)
         {
-            if (Sdl.SDL_GameControllerGetAttached(pad) != 0) return false;
-            Sdl.SDL_GameControllerClose(pad);
-            return true;
-        });
+            if (Sdl.SDL_GameControllerGetAttached(_pads[i]) != 0) continue;
+            Sdl.SDL_GameControllerClose(_pads[i]);
+            _pads.RemoveAt(i);
+            _kinds.RemoveAt(i);
+        }
         var open = new HashSet<int>(_pads.Select(pad => Sdl.SDL_JoystickInstanceID(Sdl.SDL_GameControllerGetJoystick(pad))));
         for (var index = 0; index < Sdl.SDL_NumJoysticks(); index++)
         {
             if (Sdl.SDL_IsGameController(index) == 0 || open.Contains(Sdl.SDL_JoystickGetDeviceInstanceID(index))) continue;
             var pad = Sdl.SDL_GameControllerOpen(index);
-            if (pad != IntPtr.Zero) _pads.Add(pad);
+            if (pad == IntPtr.Zero) continue;
+            var padName = Sdl.String(Sdl.SDL_GameControllerName(pad)) ?? "";
+            var kind = PadKinds.Detect(padName, Sdl.SDL_GameControllerGetType(pad), Sdl.SDL_GameControllerGetVendor(pad), Sdl.SDL_GameControllerGetProduct(pad));
+            Models.Log.Write($"controller: {padName} ({Sdl.SDL_GameControllerGetVendor(pad):X4}:{Sdl.SDL_GameControllerGetProduct(pad):X4}, type {Sdl.SDL_GameControllerGetType(pad)}) read as {kind.Title()}");
+            _pads.Add(pad);
+            _kinds.Add(kind);
         }
         var name = _pads.Count > 0 ? Sdl.String(Sdl.SDL_GameControllerName(_pads[0])) ?? "Controller" : "";
         var connected = _pads.Count > 0;
+        var firstKind = _kinds.Count > 0 ? _kinds[0] : PadKind.generic;
         Post(() =>
         {
             IsConnected = connected;
             Name = name;
+            Kind = firstKind;
             ConnectionChanged?.Invoke();
         });
     }

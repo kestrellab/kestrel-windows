@@ -115,6 +115,7 @@ public sealed class PlayerWindow : Window
         _session.Crashed += _ => Stopped();
         if (_session.Fault != null) Stopped();
         _app.Pad.OnGuide = () => { if (_paused) Resume(); else Pause(); };
+        _app.Pad.ActiveSystem = _session.Game.System;
         _app.Pad.GameHasInput = true;
         _app.Pad.Push("player", HandlePaused, capturesMenu: true);
         if (_app.Settings.KeepAwake) KeepAwake.Set(true);
@@ -964,6 +965,7 @@ public sealed class PlayerWindow : Window
         if (_closing) return;
         _closing = true;
         _app.Pad.GameHasInput = false;
+        _app.Pad.ActiveSystem = null;
         _app.Pad.OnGuide = null;
         _app.Pad.Pop("player");
         _app.Pad.ClearKeyboard();

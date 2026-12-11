@@ -412,7 +412,12 @@ public sealed class SettingsView : IPage
         var options = new List<(int? id, string name)> { (null, "Nothing") };
         options.AddRange(system.PadButtons().Select(button => ((int?)button.id, button.name)));
         var padRows = new List<Control>();
-        foreach (var source in ControlMappings.Sources)
+        // Named for the controller in hand (player 1's): its own labels, with the A button first on Nintendo pads.
+        var kind = _app.Pad.IsConnected ? _app.Pad.Kind : PadKind.xbox;
+        var sources = kind.ConfirmsWithA()
+            ? new[] { PadSource.east, PadSource.south, PadSource.north, PadSource.west }.Concat(ControlMappings.Sources.Skip(4)).ToArray()
+            : ControlMappings.Sources;
+        foreach (var source in sources)
         {
             var current = controls.Target(system, source);
             var picker = new ComboBox { ItemsSource = options.Select(option => option.name).ToList(), MinWidth = 150 };
@@ -424,10 +429,11 @@ public sealed class SettingsView : IPage
                 controls.Save();
             };
             // With a controller, A steps through the choices.
-            padRows.Add(Row(source.Title(), picker, () => picker.SelectedIndex = (picker.SelectedIndex + 1) % options.Count, null));
+            padRows.Add(Row(source.Label(kind), picker, () => picker.SelectedIndex = (picker.SelectedIndex + 1) % options.Count, null));
         }
         form.Children.Add(Section("Controller",
-            $"Controller button → {system.Name()} button. Buttons go by position: the bottom face button is the {system.ButtonName(PadSource.south.StandardTarget(system))} button as standard.",
+            (_app.Pad.IsConnected ? $"{_app.Pad.Name}, read as a {kind.Title()}. " : "No controller connected; shown for an Xbox controller. ")
+            + $"Controller button → {system.Name()} button. Buttons go by what's printed on them: A is A on a Nintendo or GameCube controller; on Xbox and PlayStation pads the bottom button is the {system.ButtonName(PadSource.south.StandardTarget(system))} button as standard. Wii Remotes paired over Bluetooth work too: upright for Wii games, sideways for the rest.",
             padRows.ToArray()));
 
         form.Children.Add(Section(null, null, Row("Back to standard", null, () =>
@@ -630,6 +636,13 @@ public sealed class SettingsView : IPage
     {
         _app.Pad.Push("settings", Handle);
         _app.ScanChanged += OnScanChanged;
+        _app.Pad.ConnectionChanged += OnPadChanged;
+    }
+
+    /// A controller plugged in or out: the Controls page names buttons for the one in hand.
+    private void OnPadChanged()
+    {
+        if (DetailSystem != null && _capturing == null) Build();
     }
 
     public void Deactivate()
@@ -637,6 +650,7 @@ public sealed class SettingsView : IPage
         StopCapture();
         _app.Pad.Pop("settings");
         _app.ScanChanged -= OnScanChanged;
+        _app.Pad.ConnectionChanged -= OnPadChanged;
     }
 
     public void Refresh() => Build();
