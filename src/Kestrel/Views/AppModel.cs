@@ -570,10 +570,12 @@ public sealed class AppModel
             }
             // Landscape tiles: wide art from SteamGridDB for each game that has none yet (Fetch box art now also tries the
             // games missed lately).
-            if (Settings.LandscapeTiles)
+            // The game page's wide or automatic artwork wants it too.
+            bool WantsWide() => Settings.LandscapeTiles || Settings.DetailArtMode != "box";
+            if (WantsWide())
                 foreach (var game in Library.Games.ToList())
                 {
-                    if (!now && !Settings.FetchCovers || !Settings.LandscapeTiles) break;
+                    if (!now && !Settings.FetchCovers || !WantsWide()) break;
                     if (!CoverArt.NeedsWide(game, retryMisses: now)) continue;
                     if (await CoverArt.FetchWideAsync(game) == CoverArt.Outcome.Found && ++found % 8 == 1) Library.NotifyChanged();
                 }

@@ -53,7 +53,13 @@ public sealed class GameDetailView : IPage
         // The frame takes the picture's own shape (a SteamGridDB cover is 2:3, a Switch case taller), so a cover never sits
         // between tinted bands; the console's box shape when there's no picture.
         // Settings › Display › Game page artwork: the wide art instead, at its own shape.
-        var wideArt = _app.Settings.DetailWideArt;
+        // Automatic: the wide art when the game has a full wide picture (a landscape image, not a cover), else the box art.
+        var wideArt = _app.Settings.DetailArtMode switch
+        {
+            "wide" => true,
+            "automatic" => CoverArt.LoadWide(game) is { PixelSize: { Width: > 0, Height: > 0 } wideSize } && (double)wideSize.Width / wideSize.Height >= 1.5,
+            _ => false,
+        };
         var aspect = wideArt ? ArtKind.wide.AspectRatio() : CoverArt.Load(game) is { PixelSize: { Width: > 0, Height: > 0 } size }
             ? Math.Clamp((double)size.Width / size.Height, 0.5, 1.6)
             : ArtKind.box.AspectRatio(game.System);

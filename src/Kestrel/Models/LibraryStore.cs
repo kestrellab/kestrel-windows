@@ -145,6 +145,11 @@ public sealed class AppSettings
     public bool AutoDownloadManuals { get; set; }
     /// Which artwork leads a game's page (the iPhone's detail.coverStyle): its box cover, or the wide art.
     public bool DetailWideArt { get; set; }
+    /// Game page artwork: "box", "wide", or "automatic" (the wide art when the game has a proper wide picture, else its
+    /// box art). Unset in settings from before it: follows DetailWideArt.
+    public string? DetailArt { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DetailArtMode => DetailArt ?? (DetailWideArt ? "wide" : "box");
     public DateTime? LastUpdateCheck { get; set; }
     /// Controller rumble (on by default) and its strength, 0.1 to 1 (iOS controllerRumble and its strength).
     public bool Rumble { get; set; } = true;
