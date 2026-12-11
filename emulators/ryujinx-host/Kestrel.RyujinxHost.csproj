@@ -1,0 +1,40 @@
+<!-- Kestrel Lab's bridge to Ryujinx: built inside the Ryujinx source tree (emulators/build-ryujinx.ps1 copies this folder to
+     src/Kestrel.RyujinxHost) so it uses Ryujinx's own projects and its central package versions. Kestrel Lab loads it, and
+     Ryujinx's libraries beside it, into its own process (Emulation/SwitchHost.cs). -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <AssemblyName>Kestrel.RyujinxHost</AssemblyName>
+    <RootNamespace>Kestrel.RyujinxHost</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <!-- A plug-in: every library it needs is copied beside it, and the .NET runtime comes from Kestrel Lab. -->
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Ryujinx.Common\Ryujinx.Common.csproj" />
+    <ProjectReference Include="..\Ryujinx.HLE\Ryujinx.HLE.csproj" />
+    <ProjectReference Include="..\Ryujinx.Horizon\Ryujinx.Horizon.csproj" />
+    <ProjectReference Include="..\Ryujinx.Graphics.Gpu\Ryujinx.Graphics.Gpu.csproj" />
+    <ProjectReference Include="..\Ryujinx.Graphics.Vulkan\Ryujinx.Graphics.Vulkan.csproj" />
+    <ProjectReference Include="..\Ryujinx.Audio.Backends.OpenAL\Ryujinx.Audio.Backends.OpenAL.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Silk.NET.Vulkan" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
+    <!-- OpenAL Soft (the sound) and FFmpeg (game videos) for win-x64, as Ryujinx's own app ships them. -->
+    <PackageReference Include="Ryujinx.Audio.OpenAL" />
+    <PackageReference Include="Ryujinx.Graphics.Nvdec.Dependencies.AllArch" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\distribution\windows\alsoft.ini" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="alsoft.ini" />
+  </ItemGroup>
+
+</Project>

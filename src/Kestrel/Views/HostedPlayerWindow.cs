@@ -1,0 +1,502 @@
+using System.Threading.Tasks;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Kestrel.Controller;
+using Kestrel.Design;
+using Kestrel.Emulation;
+using Kestrel.Models;
+
+namespace Kestrel.Views;
+
+/// A game played by a whole emulator (Switch through Ryujinx in-process; Xbox 360, PS3 and Switch 2 through their own
+/// window, taken inside this one), full screen like PlayerWindow, with the same loading screen and Kestrel Lab's pause
+/// card: Escape, Guide, holding Plus (Switch) or Start + Back held (the others). The emulator draws into a native child
+/// window, which Avalonia can't draw over, so while the card or a message is up the child is hidden and a picture of
+/// the last frame stands in for it. Errors (missing keys or firmware, the emulator stopping) show here with a way back
+/// to the library; nothing of the emulator's own is ever left on screen.
+public sealed class HostedPlayerWindow : Window
+{
+    private enum Item { resume, restart, exit, confirmRestart, cancelRestart, back, ok }
+
+    private readonly AppModel _app;
+    private readonly Func<IHostedGame> _make;
+    private IHostedGame _game;
+    private readonly NativeGameView _view = new() { IsVisible = false };
+    private readonly Image _backdrop = new() { Stretch = Stretch.Uniform, IsVisible = false };
+    private readonly Grid _root = new();
+    private GameLoadingView? _loading;
+    private readonly Grid _layer = new() { IsVisible = false };
+    private readonly Border _toast;
+    private readonly TextBlock _toastText;
+    private DispatcherTimer? _toastTimer;
+    private readonly Dictionary<Item, Border> _items = new();
+    private List<Item> _order = new();
+    private Item _selected;
+    private bool _started, _paused, _closing, _stopped, _busy, _confirmRestart;
+    /// The message on the card, if any (fatal: the only way on is back to the library).
+    private (string text, bool fatal)? _message;
+    private TaskCompletionSource<string?>? _textEntry;
+    private TextBox? _textBox;
+    private (string header, string sub)? _textPrompt;
+    private Dictionary<Key, int>? _keys;
+
+    public Game Game => _game.Game;
+
+    public HostedPlayerWindow(AppModel app, Func<IHostedGame> make)
+    {
+        _app = app;
+        _make = make;
+        _game = make();
+        Title = $"{Game.DisplayTitle} - Kestrel Lab";
+        Icon = app.Window.Icon;
+        Background = Brushes.Black;
+        WindowState = TestScripts.Script == null ? WindowState.FullScreen : WindowState.Normal;
+        if (TestScripts.Script != null) { Width = 1280; Height = 800; }
+
+        _toastText = KTheme.Body("", 14, FontWeight.SemiBold);
+        _toast = new Border
+        {
+            Child = _toastText, Padding = new Thickness(18, 10), CornerRadius = new CornerRadius(20),
+            Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.92)), HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 24, 0, 0), Opacity = 0, IsHitTestVisible = false,
+            Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.2) } },
+        };
+        _root.Children.Add(_backdrop);
+        _root.Children.Add(_view);
+        _root.Children.Add(_loading = new GameLoadingView(Game, immediate: true));
+        _root.Children.Add(_layer);
+        _root.Children.Add(_toast);
+        Content = _root;
+
+        _view.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == BoundsProperty && _started && !_closing) { var (w, h) = _view.PixelSize; _game.Resize(w, h); }
+        };
+        AddHandler(KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, OnKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        Deactivated += (_, _) => _app.Pad.ClearKeyboard();
+        _app.Pad.OnGuide = () => { if (_paused) Resume(); else _ = PauseAsync(); };
+        _app.Pad.ActiveSystem = Game.System;
+        _app.Pad.Push("player", HandlePad, capturesMenu: true);
+        if (_app.Settings.KeepAwake) KeepAwake.Set(true);
+        Cursor = new Cursor(StandardCursorType.None);
+        PointerMoved += (_, _) => Cursor = _paused ? Cursor.Default : new Cursor(StandardCursorType.None);
+        Opened += async (_, _) => await StartGameAsync();
+        if (TestScripts.Script is string script) Opened += (_, _) => TestScripts.Run(this, script, OnKeyDown, OnKeyUp);
+        Closing += OnClosing;
+    }
+
+    // MARK: Game
+
+    private void Wire(IHostedGame game)
+    {
+        game.Volume = () => (float)_app.Settings.GameLevel;
+        game.FirstFrame += () => Dispatcher.UIThread.Post(() =>
+        {
+            if (_closing || game != _game) return;
+            _loading?.Finish();
+            if (!_paused) _view.IsVisible = true;
+        });
+        game.MenuRequested += () => Dispatcher.UIThread.Post(() => { if (!_paused && game == _game) _ = PauseAsync(); });
+        game.Message += (text, fatal) => Dispatcher.UIThread.Post(() => { if (game == _game) _ = ShowMessageAsync(text, fatal); });
+        game.Ended += why => Dispatcher.UIThread.Post(() =>
+        {
+            if (_closing || game != _game) return;
+            _stopped = true;
+            if (why == null) Close();
+            else _ = ShowMessageAsync(why, true);
+        });
+        game.AskText = AskText;
+    }
+
+    private async Task StartGameAsync()
+    {
+        Wire(_game);
+        // The native window exists once this window is open; wait a moment if Avalonia is still making it.
+        for (var i = 0; i < 50 && _view.Handle == IntPtr.Zero; i++) await Task.Delay(20);
+        if (_view.Handle == IntPtr.Zero) { await ShowMessageAsync("Kestrel Lab couldn't make the game's window.", true); return; }
+        var (width, height) = _view.PixelSize;
+        try
+        {
+            await _game.StartAsync(_view.Handle, width, height);
+            _started = true;
+            _app.Pad.GameHasInput = true;
+        }
+        catch (Exception error)
+        {
+            _stopped = true;
+            await ShowMessageAsync(error.Message, true);
+        }
+    }
+
+    // MARK: Pause card
+
+    private async Task PauseAsync()
+    {
+        if (_paused || _closing || !_started) return;
+        _paused = true;
+        _app.Pad.GameHasInput = false;
+        _app.Pad.ClearKeyboard();
+        _confirmRestart = false;
+        await ShowPictureAsync();
+        _game.Pause();
+        _selected = Item.resume;
+        Cursor = Cursor.Default;
+        BuildCard();
+    }
+
+    /// Hides the emulator's window behind a picture of its last frame (or the game's blurred artwork).
+    private async Task ShowPictureAsync()
+    {
+        if (_view.IsVisible && !_stopped)
+        {
+            try
+            {
+                var (width, height, rgba) = await _game.CaptureAsync();
+                _backdrop.Source = rgba != null ? ToBitmap(width, height, rgba) : null;
+            }
+            catch (Exception error) { Log.Write("game picture: " + error.Message); }
+        }
+        _view.IsVisible = false;
+        _backdrop.IsVisible = _backdrop.Source != null;
+        if (_backdrop.Source == null && _loading == null) _root.Children.Insert(0, new GameLoadingView(Game, "Paused", immediate: true) { Tag = "backdrop" });
+    }
+
+    private static unsafe WriteableBitmap ToBitmap(int width, int height, byte[] rgba)
+    {
+        var bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Opaque);
+        using var buffer = bitmap.Lock();
+        fixed (byte* source = rgba)
+            for (var y = 0; y < height; y++)
+                Buffer.MemoryCopy(source + y * width * 4, (byte*)buffer.Address + y * buffer.RowBytes, buffer.RowBytes, width * 4);
+        return bitmap;
+    }
+
+    private void Resume()
+    {
+        if (_closing || _stopped || _message is { fatal: true } || _textEntry != null) return;
+        _paused = false;
+        _message = null;
+        _layer.IsVisible = false;
+        _backdrop.IsVisible = false;
+        _root.Children.RemoveAll(_root.Children.Where(c => c.Tag as string == "backdrop").ToList());
+        if (_loading == null || _started) _view.IsVisible = _started;
+        _app.Pad.ResetKeys();
+        _app.Pad.GameHasInput = true;
+        Cursor = new Cursor(StandardCursorType.None);
+        _game.Resume();
+    }
+
+    private async Task ShowMessageAsync(string text, bool fatal)
+    {
+        Log.Write($"{_game.EmulatorName} message{(fatal ? " (fatal)" : "")}: {text}");
+        if (!_paused)
+        {
+            _paused = true;
+            _app.Pad.GameHasInput = false;
+            if (_started && !_stopped) { await ShowPictureAsync(); _game.Pause(); }
+            else _view.IsVisible = false;
+        }
+        _loading?.Finish();
+        _message = (text, fatal);
+        _selected = fatal ? Item.back : Item.ok;
+        Cursor = Cursor.Default;
+        BuildCard();
+        if (TestScripts.Script != null) Log.Write("card: " + text);
+    }
+
+    /// The software keyboard (a game asks for a name): a text box on the card. Blocks the asking thread.
+    private string? AskText(string header, string sub, string initial)
+    {
+        var done = Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            if (_closing) return (string?)null;
+            if (!_paused)
+            {
+                _paused = true;
+                _app.Pad.GameHasInput = false;
+                await ShowPictureAsync();
+            }
+            _textEntry = new TaskCompletionSource<string?>();
+            _textPrompt = (string.IsNullOrWhiteSpace(header) ? "Type here" : header, sub);
+            _textBox = new TextBox { Text = initial, Watermark = sub };
+            Cursor = Cursor.Default;
+            BuildCard();
+            Dispatcher.UIThread.Post(() => _textBox?.Focus(), DispatcherPriority.Loaded);
+            var text = await _textEntry.Task;
+            _textEntry = null;
+            _textBox = null;
+            _textPrompt = null;
+            _paused = true;
+            Resume();
+            return text;
+        });
+        return done.GetAwaiter().GetResult().GetAwaiter().GetResult();
+    }
+
+    private void FinishText(bool ok) => _textEntry?.TrySetResult(ok ? _textBox?.Text ?? "" : null);
+
+    private void BuildCard()
+    {
+        _items.Clear();
+        _order = new List<Item>();
+        var game = Game;
+        var header = new DockPanel();
+        var status = new StatusCluster();
+        DockPanel.SetDock(status, Dock.Right);
+        header.Children.Add(status);
+        var heading = _message is { fatal: true } ? "Can't play" : _message != null ? "Message" : _textPrompt != null ? "Keyboard" : "Paused";
+        header.Children.Add(UI.HStack(6, MainWindow.MarkImage(22), KTheme.Display(heading, 16, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center)));
+
+        var system = KTheme.Mono(game.System.Name(), 12, FontWeight.Bold);
+        system.Foreground = new SolidColorBrush(KTheme.V);
+        var title = KTheme.Display(game.DisplayTitle, 20);
+        title.TextWrapping = TextWrapping.Wrap;
+        var cover = new Border { Width = 50, Height = 64, CornerRadius = new CornerRadius(8), ClipToBounds = true, Child = new GameArtwork(game, showsTitle: false) };
+        var identity = UI.HStack(12, cover, UI.VStack(3, system, title).With(s => s.VerticalAlignment = VerticalAlignment.Center));
+
+        Control actions;
+        if (_textPrompt is { } prompt && _textBox != null)
+        {
+            var ask = KTheme.Display(prompt.header, 17, FontWeight.SemiBold);
+            ask.TextWrapping = TextWrapping.Wrap;
+            var ok = new Button { Content = "OK", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
+            ok.Click += (_, _) => FinishText(true);
+            var cancel = new Button { Content = "Cancel", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
+            cancel.Click += (_, _) => FinishText(false);
+            var buttons = new UniformGrid { Columns = 2 };
+            buttons.Children.Add(ok.Pad(0, 0, 3, 0));
+            buttons.Children.Add(cancel.Pad(3, 0, 0, 0));
+            actions = UI.VStack(8, ask, _textBox, buttons, KTheme.Body("Enter types it in · Esc cancels", 11.5, opacity: 0.5));
+        }
+        else if (_message is { } message)
+        {
+            var text = KTheme.Body(message.text, 14, FontWeight.SemiBold);
+            text.TextWrapping = TextWrapping.Wrap;
+            var row = new UniformGrid { Columns = message.fatal ? 1 : 2 };
+            if (!message.fatal) row.Children.Add(Tile(Item.ok, "Continue", Icons.Play).Pad(0, 0, 3, 0));
+            row.Children.Add(Tile(Item.back, message.fatal ? "Back to library" : "Exit game", Icons.Close, destructive: !message.fatal).Pad(message.fatal ? 0 : 3, 0, 0, 0));
+            _order = message.fatal ? new List<Item> { Item.back } : new List<Item> { Item.ok, Item.back };
+            actions = UI.VStack(12, text, row);
+        }
+        else if (_confirmRestart)
+        {
+            var row = new UniformGrid { Columns = 2 };
+            row.Children.Add(Tile(Item.confirmRestart, "Restart", Icons.Restart, destructive: true).Pad(0, 0, 3, 0));
+            row.Children.Add(Tile(Item.cancelRestart, "Cancel", Icons.Close).Pad(3, 0, 0, 0));
+            _order = new List<Item> { Item.confirmRestart, Item.cancelRestart };
+            actions = UI.VStack(10, KTheme.Display("Restart this game?", 17, FontWeight.SemiBold), row);
+        }
+        else
+        {
+            var resume = Row(Item.resume, "Resume", Icons.Play);
+            var top = new UniformGrid { Columns = 2 };
+            top.Children.Add(Tile(Item.restart, "Restart", Icons.Restart).Pad(0, 0, 3, 0));
+            top.Children.Add(Tile(Item.exit, "Exit game", Icons.Close, destructive: true).Pad(3, 0, 0, 0));
+            _order = new List<Item> { Item.resume, Item.restart, Item.exit };
+            var note = Game.System == GameSystem.nintendoSwitch
+                ? "Switch games save as they do on a Switch; Ryujinx has no save states. Hold Plus or press Guide or Esc for this card. F12 saves a screenshot."
+                : $"{_game.EmulatorName} is paused. The game saves as on its console; {_game.EmulatorName} has no save states. Hold Start + Back or press Guide or Esc for this card.";
+            var hint = KTheme.Body(note, 11.5, opacity: 0.5);
+            hint.TextWrapping = TextWrapping.Wrap;
+            actions = UI.VStack(6, resume, KTheme.Body("Game controls", 13, FontWeight.SemiBold, 0.6), top, hint);
+        }
+        if (!_order.Contains(_selected) && _order.Count > 0) _selected = _order[0];
+
+        var card = new Border
+        {
+            Child = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions),
+            Padding = new Thickness(16), Width = 480, CornerRadius = new CornerRadius(24),
+            Background = KTheme.Linear(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 1, RelativeUnit.Relative),
+                (Blend(KTheme.Violet, 0.18), 0), (KTheme.Substrate, 0.5), (Blend(KTheme.U, 0.09), 1)),
+            BorderBrush = KTheme.Tint(0.16), BorderThickness = new Thickness(1),
+            BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.45), 15, 5),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        _layer.Children.Clear();
+        _layer.Children.Add(new Border { Background = KTheme.Black(0.45) });
+        _layer.Children.Add(card);
+        _layer.IsVisible = true;
+        UpdateSelection();
+    }
+
+    private static Color Blend(Color color, double opacity)
+    {
+        var g = KTheme.Graphite;
+        byte Mix(byte c, byte b) => (byte)Math.Round(c * opacity + b * (1 - opacity));
+        return Color.FromRgb(Mix(color.R, g.R), Mix(color.G, g.G), Mix(color.B, g.B));
+    }
+
+    private Border Row(Item item, string title, string glyph)
+    {
+        var label = UI.HStack(9, KTheme.Icon(glyph, 14), KTheme.Display(title, 15, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        label.VerticalAlignment = VerticalAlignment.Center;
+        var border = new Border { Child = label, MinHeight = 44, CornerRadius = new CornerRadius(11), Background = KTheme.PrimaryAction, Tag = "primary" };
+        border.Tap(() => Run(item));
+        _items[item] = border;
+        return border;
+    }
+
+    private Border Tile(Item item, string title, string glyph, bool destructive = false)
+    {
+        var icon = KTheme.Icon(glyph, 16, new SolidColorBrush(destructive ? KTheme.Rose : KTheme.V));
+        var text = KTheme.Body(title, 11.5, FontWeight.SemiBold).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; });
+        var stack = UI.VStack(4, icon, text);
+        stack.VerticalAlignment = VerticalAlignment.Center;
+        var border = new Border { Child = stack, MinHeight = 54, CornerRadius = new CornerRadius(11), Padding = new Thickness(4, 6), Tag = destructive ? "destructive" : "plain" };
+        border.Tap(() => Run(item));
+        _items[item] = border;
+        return border;
+    }
+
+    private void UpdateSelection()
+    {
+        foreach (var (item, view) in _items)
+        {
+            var focused = item == _selected;
+            var kind = view.Tag as string;
+            if (kind != "primary")
+                view.Background = kind == "destructive" ? new SolidColorBrush(KTheme.Rose.Opacity(focused ? 0.22 : 0.12)) : KTheme.Tint(focused ? 0.12 : 0.045);
+            view.BorderBrush = focused ? new SolidColorBrush(KTheme.V) : KTheme.Tint(kind == "primary" ? 0.22 : 0.075);
+            view.BorderThickness = new Thickness(focused ? 2 : 1);
+        }
+    }
+
+    private void HandlePad(PadCommand command)
+    {
+        if (!_paused || _textEntry != null) { if (_textEntry != null && command is PadCommand.back) FinishText(false); return; }
+        var at = Math.Max(0, _order.IndexOf(_selected));
+        switch (command)
+        {
+            case PadCommand.up or PadCommand.left: if (at > 0) _selected = _order[at - 1]; break;
+            case PadCommand.down or PadCommand.right: if (at < _order.Count - 1) _selected = _order[at + 1]; break;
+            case PadCommand.confirm: Run(_selected); return;
+            case PadCommand.back or PadCommand.menu:
+                if (_confirmRestart) { _confirmRestart = false; BuildCard(); }
+                else if (_message is { fatal: true }) Close();
+                else Resume();
+                return;
+        }
+        UpdateSelection();
+    }
+
+    private async void Run(Item item)
+    {
+        if (_busy) return;
+        switch (item)
+        {
+            case Item.resume or Item.ok: Resume(); break;
+            case Item.restart: _confirmRestart = true; _selected = Item.cancelRestart; BuildCard(); break;
+            case Item.cancelRestart: _confirmRestart = false; _selected = Item.restart; BuildCard(); break;
+            case Item.confirmRestart: await RestartAsync(); break;
+            case Item.exit or Item.back: Close(); break;
+        }
+    }
+
+    /// Ends the emulator and starts the game again in the same window.
+    private async Task RestartAsync()
+    {
+        _busy = true;
+        _layer.IsVisible = false;
+        _confirmRestart = false;
+        _root.Children.Remove(_loading!);
+        _loading = new GameLoadingView(Game, "Restarting", immediate: true);
+        _root.Children.Insert(_root.Children.IndexOf(_layer), _loading);
+        var old = _game;
+        _started = false;
+        await Task.Run(old.Dispose);
+        _game = _make();
+        _stopped = false;
+        _paused = false;
+        _message = null;
+        _backdrop.IsVisible = false;
+        _busy = false;
+        Cursor = new Cursor(StandardCursorType.None);
+        await StartGameAsync();
+    }
+
+    // MARK: Keyboard
+
+    private void OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_textEntry != null)
+        {
+            if (e.Key == Key.Enter) { FinishText(true); e.Handled = true; }
+            else if (e.Key == Key.Escape) { FinishText(false); e.Handled = true; }
+            return;
+        }
+        e.Handled = true;
+        if (_paused) { if (e.Key == Key.Escape && _message == null && !_confirmRestart) Resume(); else _app.Pad.KeyDown(e.Key); return; }
+        if (e.Key == Key.Escape) { _ = PauseAsync(); return; }
+        if (e.Key == Key.F12) { _ = ScreenshotAsync(); return; }
+        if (Game.System != GameSystem.nintendoSwitch) return;
+        _keys ??= _app.Controls.Keys(Game.System);
+        if (_keys.TryGetValue(e.Key, out var id)) _app.Pad.SetKeyboardButton(id, true);
+    }
+
+    private void OnKeyUp(object? sender, KeyEventArgs e)
+    {
+        _app.Pad.KeyUp(e.Key);
+        if (_keys != null && _keys.TryGetValue(e.Key, out var id)) _app.Pad.SetKeyboardButton(id, false);
+    }
+
+    /// F12: the game's picture as PNG in Pictures\Kestrel Lab, as for every other game.
+    private async Task ScreenshotAsync()
+    {
+        try
+        {
+            var (width, height, rgba) = await _game.CaptureAsync();
+            if (rgba == null) { ShowToast("A game picture isn't available yet"); return; }
+            var folder = AppPaths.Ensure(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Kestrel Lab"));
+            var name = string.Concat(Game.DisplayTitle.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+            using var bitmap = ToBitmap(width, height, rgba);
+            bitmap.Save(Path.Combine(folder, $"{name} {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png"));
+            ShowToast("Screenshot saved to Pictures\\Kestrel Lab");
+        }
+        catch (Exception error) { ShowToast("Couldn't save the screenshot"); Log.Write("screenshot: " + error.Message); }
+    }
+
+    /// Toasts show only while the card is up or before the game draws (the game's window covers this one otherwise).
+    private void ShowToast(string message)
+    {
+        if (TestScripts.Script != null) Log.Write("toast: " + message);
+        _toastText.Text = message;
+        _toast.Opacity = 1;
+        _toastTimer?.Stop();
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.6) };
+        _toastTimer.Tick += (_, _) => { _toast.Opacity = 0; _toastTimer?.Stop(); };
+        _toastTimer.Start();
+    }
+
+    // MARK: Closing
+
+    /// The emulator ends first (its window must outlive it), behind the loading screen; then the window closes.
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_closing) { if (!_stopped) e.Cancel = true; return; }
+        _closing = true;
+        e.Cancel = true;
+        _textEntry?.TrySetResult(null);
+        _app.Pad.GameHasInput = false;
+        _app.Pad.ActiveSystem = null;
+        _app.Pad.OnGuide = null;
+        _app.Pad.Pop("player");
+        _app.Pad.ClearKeyboard();
+        _app.Pad.ResetKeys();
+        KeepAwake.Set(false);
+        _layer.IsVisible = false;
+        _view.IsVisible = false;
+        if (_loading != null) _root.Children.Remove(_loading);
+        _loading = new GameLoadingView(Game, "Closing", immediate: true);
+        _root.Children.Insert(_root.Children.IndexOf(_layer), _loading);
+        var game = _game;
+        await Task.Run(() =>
+        {
+            try { game.Dispose(); }
+            catch (Exception error) { Log.Write("closing a game: " + error); }
+        });
+        _stopped = true;
+        Close();
+    }
+}

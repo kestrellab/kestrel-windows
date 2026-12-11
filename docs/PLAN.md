@@ -115,6 +115,12 @@ Host work this needs:
   cores. Its own menus, saves and controller settings are used instead of the pause card (no save states,
   rewind or cheats from Kestrel Lab). PS3 needs the player's own firmware (PS3UPDAT.PUP, installed through
   RPCS3); Xbox 360 needs none. Both need a strong GPU (Vulkan or Direct3D 12).
+  - Since 2026-12-10 Xenia, RPCS3 and Lichii (Switch 2) feel built in until they can run in-process
+    (Emulation/HostedGame.cs): started hidden, their game window taken inside Kestrel Lab's game window as a
+    disabled child (no menus, title bar or updater shown), Kestrel Lab's loading screen and pause card (Guide, Esc
+    or Start + Back held; the emulator's processes are suspended while it is up). An error window, 90 s without a
+    picture or 15 s without answering ends the whole process tree (a job object also ends it with Kestrel Lab) and
+    says what went wrong, back to the library. Keys and firmware are checked before starting.
 
 - **Wii motion and aiming** (2026-12-10, done; the iPhone's phone motion, from PC sources). Per Wii game (pause card,
   Game settings): Motion controls off / controller gyro / DSU, Aim with motion, sensitivity, invert, Recenter.
@@ -141,16 +147,28 @@ Host work this needs:
 
 ## Milestone 4: the Switch core
 
-- Started 2026-12-10 as a separate program, like Xbox 360 and PS3: Ryujinx (MIT, the Ryubing project at
-  git.ryujinx.app, the family the iPhone's MeloNX comes from), built from source in CI (emulators/build-ryujinx.ps1)
-  with the updater compiled out and emulators/patches/ryujinx-*.patch (a windowless firmware install, Discord and
-  the log console off by default, no controller-database download). Kestrel Lab starts it full screen with its data
-  under Emulators\Ryujinx; update files beside a game ([0100…800] in the name) are handed to it in updates.json.
+- Started 2026-12-10 as a separate program; **in-process since 2026-12-10** (the way the iPhone runs MeloNX): Ryujinx
+  (MIT, the Ryubing project at git.ryujinx.app, the family MeloNX comes from) is built from source in CI at its pin
+  (emulators/build-ryujinx.ps1) with emulators/patches/ryujinx-*.patch (no updater, no controller-database download,
+  Discord off). Kestrel Lab's bridge (emulators/ryujinx-host, Kestrel.RyujinxHost.dll) is built inside Ryujinx's
+  source tree and published framework-dependent; no Ryujinx.exe. KestrelLab.exe (.NET 10, as Ryujinx needs) loads it
+  and Ryujinx's libraries into their own AssemblyLoadContext (Emulation/SwitchHost.cs; native libraries by full
+  path, so Ryujinx's SkiaSharp stays apart from Avalonia's) and calls it through BCL types only.
+  - Picture: Ryujinx's Vulkan renderer presents to a child window of the game window (Views/NativeGameView.cs).
+  - Sound: Ryujinx's OpenAL backend (OpenAL Soft from its NuGet package); not SDL3, which would open controllers too.
+  - Input: Kestrel Lab's controllers, seats and controller settings (Switch layout), fed to Ryujinx's HID every
+    millisecond as Pro Controllers; rumble back to the pad. Hold Plus, Guide or Esc for the pause card.
+  - Pause card (Views/HostedPlayerWindow.cs): Resume, Restart, Exit game; the native window is hidden behind a
+    picture of the last frame while it is up. No save states (Ryujinx has none). Play time, the loading screen,
+    F12 screenshots and the software keyboard as for other games.
+  - Missing keys or firmware are said before anything starts; errors while starting or playing (Ryujinx's error
+    applet, a crash) show on Kestrel Lab's card with Back to library. Firmware is installed in-process too.
+  - CI: `KestrelLab.exe --switch-check` loads the bridge on an empty data folder in the package job.
 - The player's own `prod.keys`, `title.keys` and firmware only, added through Settings > System files, never
-  downloaded or bundled. No online services: Ryujinx's guest internet access is off by default and it blocks
-  Nintendo's hosts itself; Kestrel Lab turns nothing on.
-- Later: in-process as a second host kind beside libretro (pause card, Kestrel Lab's controller settings), since
-  Ryujinx's desktop app is Avalonia too. DLC hand-off (dlc.json needs the NCAs inside each file).
+  downloaded or bundled. No online services: guest internet access is off and Ryujinx blocks Nintendo's hosts
+  itself; Kestrel Lab turns nothing on.
+- Later: game updates and DLC (the bridge can add them through Ryujinx's TitleUpdate/DLC managers; the old
+  updates.json hand-off went with Ryujinx.exe), docked/handheld choice, Joy-Con pairs and motion.
 - Shared pieces with the iPhone app (the Kestrel interpreter lab, patches) stay per-core so they don't slow others.
 
 ## Milestone 5: RetroAchievements

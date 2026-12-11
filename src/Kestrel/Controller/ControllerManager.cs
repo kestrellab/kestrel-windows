@@ -52,6 +52,9 @@ public sealed class ControllerManager
         RetroA = 8, RetroX = 9, RetroL = 10, RetroR = 11, RetroL2 = 12, RetroR2 = 13, RetroL3 = 14, RetroR3 = 15;
 
     public bool IsConnected { get; private set; }
+    /// How many controllers are open (players with a pad), for emulators that seat one player per controller.
+    public int PadCount => Volatile.Read(ref _padCount);
+    private int _padCount;
     public string Name { get; private set; } = "";
     /// Player 1's controller kind (the Controls page names buttons by it).
     public PadKind Kind { get; private set; } = PadKind.generic;
@@ -479,6 +482,7 @@ public sealed class ControllerManager
         }
         var name = _pads.Count > 0 ? Sdl.String(Sdl.SDL_GameControllerName(_pads[0])) ?? "Controller" : "";
         var connected = _pads.Count > 0;
+        Volatile.Write(ref _padCount, _pads.Count);
         var firstKind = _kinds.Count > 0 ? _kinds[0] : PadKind.generic;
         Post(() =>
         {

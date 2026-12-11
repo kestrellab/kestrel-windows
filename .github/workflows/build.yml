@@ -129,7 +129,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/emulators/ryujinx
-          key: emu-ryujinx-${{ hashFiles('emulators/build-ryujinx.ps1', 'emulators/patches/ryujinx-*.patch') }}
+          key: emu-ryujinx-${{ hashFiles('emulators/build-ryujinx.ps1', 'emulators/patches/ryujinx-*.patch', 'emulators/ryujinx-host/**') }}
       - uses: actions/setup-dotnet@v4
         if: steps.cache.outputs.cache-hit != 'true'
         with:
@@ -289,7 +289,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 10.0.x
 
       - name: Publish (self-contained, win-x64)
         # Cover art: Switch covers, and games the box art database lacks, come from SteamGridDB, which needs an API key
@@ -439,6 +439,19 @@ jobs:
             if ($line -and -not $line.Contains($expected[$dll])) { "missing patch export in $dll ($($expected[$dll]))"; $failed = $true }
           }
           if ($failed) { exit 1 }
+
+      # Switch runs in Kestrel Lab's own process: Ryujinx's libraries load beside the app, set up on an empty data folder,
+      # find no firmware, and turn down a file that isn't firmware with a message (no window of Ryujinx's own).
+      - name: Ryujinx loads in-process
+        shell: pwsh
+        run: |
+          if (-not (Test-Path out/KestrelLab/emulators/ryujinx/Kestrel.RyujinxHost.dll)) { "::error::emulators/ryujinx has no Kestrel.RyujinxHost.dll"; exit 1 }
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/switch-check-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--switch-check', "$PWD/switch-check.txt" -Wait -PassThru
+          if (Test-Path switch-check.txt) { Get-Content switch-check.txt }
+          $logs = Get-ChildItem "$env:RUNNER_TEMP/switch-check-data" -Recurse -Filter *.log -ErrorAction SilentlyContinue
+          foreach ($log in $logs) { "== $($log.FullName)"; Get-Content $log.FullName -Tail 20 }
+          if ($p.ExitCode -ne 0) { exit 1 }
 
       - name: Launch the app and check it stays up
         shell: pwsh

@@ -525,7 +525,7 @@ public sealed class AppModel
     {
         if (ExternalEmulator.For(game.System) is { } emulator)
         {
-            PlayExternal(game, emulator);
+            PlayHosted(game, emulator);
             return;
         }
         if (!CoreCatalog.CanPlay(game.System))
@@ -602,68 +602,53 @@ public sealed class AppModel
         Content = new GameLoadingView(game, immediate: true),
     };
 
-    /// Xbox 360, PS3 and Switch: the emulator runs full screen in its own window while the library steps aside. Holding
-    /// Start and Back (Select) for 1.5 s, or closing the emulator's window, comes back.
-    private void PlayExternal(Game game, ExternalEmulator emulator)
+    /// Switch (Ryujinx in this process), Xbox 360, PS3 and Switch 2 (their emulator's window inside this one): the
+    /// same loading screen and pause card as every other game. What's missing (keys, firmware) is said before anything
+    /// starts; an emulator that fails comes back to the library with a message, never a window left open.
+    private void PlayHosted(Game game, ExternalEmulator emulator)
     {
+        if (!emulator.Available)
+        {
+            Window.ShowToast(CoreCatalog.Unplayable(game.System));
+            return;
+        }
         if (emulator.NotReady(game) is string reason)
         {
             Window.ShowToast(reason);
             return;
         }
-        if (!File.Exists(game.Path))
+        if (!File.Exists(game.Path) && !Directory.Exists(game.Path))
         {
             Window.ShowToast("The game's file isn't where it was added from.");
             return;
         }
         Window.CloseSheet();
-        System.Diagnostics.Process process;
-        try { process = emulator.Start(game); }
-        catch (Exception error)
-        {
-            Log.Write($"start {emulator.Name} {game.Path}: {error}");
-            Window.ShowToast($"{emulator.Name} couldn't start: {error.Message}");
-            return;
-        }
+        Func<IHostedGame> make = emulator.InProcess
+            ? () => new SwitchGame(game, Pad, Controls.PadTable(game.System))
+            : () => new HostedWindowGame(game, emulator, Pad);
         game.LastPlayedAt = DateTime.UtcNow;
         Library.NotifyChanged();
         var started = DateTime.UtcNow;
-        Pad.GameHasInput = true;
-        Audio.GamePlaying = true;
-        Window.Aurora.Animating = false;
-        Window.Hide();
-        // Start + Back held: close the emulator.
-        const int combo = 1 << ControllerManager.RetroStart | 1 << ControllerManager.RetroSelect;
-        var heldSince = DateTime.MaxValue;
-        var closing = false;
-        var watch = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-        watch.Tick += (_, _) =>
+        _playing = game.Id;
+        var player = new HostedPlayerWindow(this, make);
+        player.Closed += (_, _) =>
         {
-            if ((Pad.PadButtons(0) & combo) != combo) { heldSince = DateTime.MaxValue; return; }
-            if (heldSince == DateTime.MaxValue) heldSince = DateTime.UtcNow;
-            if (closing || DateTime.UtcNow - heldSince < TimeSpan.FromSeconds(1.5)) return;
-            closing = true;
-            Task.Run(() => ExternalEmulator.Close(process));
-        };
-        watch.Start();
-        process.EnableRaisingEvents = true;
-        process.Exited += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            watch.Stop();
             var seconds = (DateTime.UtcNow - started).TotalSeconds;
-            var code = process.ExitCode;
-            process.Dispose();
             game.PlaySeconds += seconds;
             Library.NotifyChanged();
-            Pad.GameHasInput = false;
+            _playing = null;
             Audio.GamePlaying = false;
+            Log.Write($"{emulator.Name} game ended after {seconds:0} s");
+            Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromSeconds(2));
             Window.Aurora.Animating = true;
             Window.Show();
             Window.Activate();
             Window.ShowHome();
-            Log.Write($"{emulator.Name} ended after {seconds:0} s, exit code {code}");
-            if (seconds < 5 && code != 0 && !closing)
-                Window.ShowToast($"{emulator.Name} closed straight away. Its log is in the data folder, under Emulators\\{emulator.Name}.");
-        });
+        };
+        Window.Aurora.Animating = false;
+        Audio.GamePlaying = true;
+        player.Show();
+        player.Activate();
+        Window.Hide();
     }
 }

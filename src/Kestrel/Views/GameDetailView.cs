@@ -125,7 +125,7 @@ public sealed class GameDetailView : IPage
             : Focusable(Cell("Find box art", Icons.Search), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
         // The console's buttons and keys (iOS: the game page's Controls row). Xbox 360 and PS3 games use their
         // emulator's own controller settings.
-        if (external == null) cells.Children.Add(Focusable(Cell("Controls", Icons.Controller), () =>
+        if (external == null || external.InProcess) cells.Children.Add(Focusable(Cell("Controls", Icons.Controller), () =>
         {
             var settings = new SettingsView(_app, null);
             _app.Window.ShowSheet(settings);

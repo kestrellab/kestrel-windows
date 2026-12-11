@@ -2,11 +2,11 @@
 
   <PropertyGroup>
     <!-- Dolphin's fastmem (and other cores' JITs) catch memory faults and resume elsewhere by changing the thread's
-         context; with CET shadow stacks on (.NET 9's default) Windows ends the process (fail-fast 0x30). Dolphin's
+         context; with CET shadow stacks on (.NET 9 and later by default) Windows ends the process (fail-fast 0x30). Dolphin's
          own program opts out the same way. -->
     <CETCompat>false</CETCompat>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

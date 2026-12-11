@@ -15,6 +15,8 @@ public static class Program
         var runtime = Path.Combine(AppContext.BaseDirectory, "runtime");
         if (Directory.Exists(runtime)) SetDllDirectory(runtime);
         if (args.Length > 0 && args[0] == "--selftest") return SelfTest.Run(args.Skip(1).ToArray());
+        // `KestrelLab.exe --switch-check <report.txt>`: loads Ryujinx in-process and checks it refuses a non-firmware file (the package check).
+        if (args.Length > 1 && args[0] == "--switch-check") return Kestrel.Emulation.SwitchHost.Check(args[1]);
         if (args.Length > 1 && args[0] == "--identify")
         {
             // `KestrelLab.exe --identify <report.txt> <files...>`: which console each file is for, as the library sees it.
