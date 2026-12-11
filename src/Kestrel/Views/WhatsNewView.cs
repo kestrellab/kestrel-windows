@@ -37,6 +37,8 @@ public sealed class WhatsNewView : IPage
             "NES, SNES, Game Boy and Game Boy Advance games light the bars beside the picture with their own colours, softly, as on iPhone. Settings › Playing turns it off."),
         (Icons.Sparkle, "A soft glow around popups",
             "Settings, a game's page, the pause card and other popups have a faint glow of Kestrel Lab's colours around them."),
+        (Icons.Photo, "Landscape pictures in Choose box art",
+            "With landscape tiles on, a game's Choose box art shows landscape pictures first; picking one sets the game's tile. Games named with a copy number, like Mario Kart 8 Deluxe 2, find their landscape picture again."),
         (Icons.Sliders, "Sort your library",
             "The library sorts by title, recently played, most played or recently added."),
     };

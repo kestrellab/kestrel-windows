@@ -86,7 +86,7 @@ public sealed class CoverPickerView : IPage
         _state.Text = $"Searching the box art database and SteamGridDB for “{name}”…";
         try
         {
-            var (options, failed) = await CoverArt.SearchAsync(_game, name, cancel);
+            var (options, failed) = await CoverArt.SearchAsync(_game, name, cancel, wide: _app.Settings.LandscapeTiles);
             if (cancel.IsCancellationRequested) return;
             _busy.IsVisible = false;
             _state.Text = options.Count > 0
@@ -103,14 +103,16 @@ public sealed class CoverPickerView : IPage
     {
         var picture = new Image { Stretch = Stretch.Uniform };
         var label = KTheme.Body(option.Source, 11, opacity: 0.55).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextTrimming = TextTrimming.CharacterEllipsis; });
+        // A landscape picture gets a tile twice as wide, the shape it has on the library.
+        var landscape = option.Source == "Landscape";
         var frame = new Border
         {
-            Width = 150, Height = 210, CornerRadius = new CornerRadius(10), ClipToBounds = true, Background = KTheme.Tint(0.06),
+            Width = landscape ? 314 : 150, Height = landscape ? 147 : 210, CornerRadius = new CornerRadius(10), ClipToBounds = true, Background = KTheme.Tint(0.06),
             Child = new Grid { Children = { new ProgressBar { IsIndeterminate = true, Width = 60, Height = 4, MinHeight = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, picture } },
         };
         var tile = UI.VStack(4, frame, label);
         tile.Margin = new Thickness(0, 0, 14, 14);
-        tile.Width = 150;
+        tile.Width = landscape ? 314 : 150;
         ToolTip.SetTip(tile, option.Name);
         _ = LoadAsync();
         async Task LoadAsync()
@@ -135,7 +137,7 @@ public sealed class CoverPickerView : IPage
         _busy.IsVisible = false;
         if (!ok) { _state.Text = "That picture couldn't be downloaded. Try another one."; return; }
         _app.Library.NotifyChanged();
-        _app.Window.ShowToast("Box art changed");
+        _app.Window.ShowToast(option.Source == "Landscape" ? "Landscape picture changed" : "Box art changed");
         Back();
     }
 

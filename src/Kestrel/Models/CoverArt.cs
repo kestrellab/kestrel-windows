@@ -25,10 +25,11 @@ public static class CoverArt
     /// Wide (920×430) art for landscape tiles, from SteamGridDB; ".none" beside it when it had none (tried again after
     /// two weeks).
     public static string WidePath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-wide.jpg");
-    private static string WideMissPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-wide.none");
+    // "-wide2": build 146 missed games named with a copy number ("Mario Kart 8 Deluxe 2"); those are looked up again.
+    private static string WideMissPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-wide2.none");
 
-    public static bool NeedsWide(Game game) => !File.Exists(WidePath(game)) && !Declined(game)
-        && !(File.Exists(WideMissPath(game)) && DateTime.UtcNow - File.GetLastWriteTimeUtc(WideMissPath(game)) < TimeSpan.FromDays(14));
+    public static bool NeedsWide(Game game, bool retryMisses = false) => !File.Exists(WidePath(game)) && !Declined(game)
+        && !(!retryMisses && File.Exists(WideMissPath(game)) && DateTime.UtcNow - File.GetLastWriteTimeUtc(WideMissPath(game)) < TimeSpan.FromDays(14));
 
     /// Looks up wide art for a game. A miss is remembered only when SteamGridDB answered.
     public static async Task<Outcome> FetchWideAsync(Game game, CancellationToken cancel = default)
@@ -232,12 +233,15 @@ public static class CoverArt
         return Outcome.Found;
     }
 
-    /// The title without region and version tags. Only that: box art is taken by itself only for the very same game,
-    /// and a shortened title ("Super Mario Bros. 3" without its 3) would name another one.
+    /// The title without region and version tags; then, for SteamGridDB, without a copy number a file name picked up
+    /// ("Mario Kart 8 Deluxe 2"). That second try only runs when SteamGridDB knows no game by the whole title, so a
+    /// real sequel ("Super Mario Bros. 3") is always found by its own name first; and it still has to be an exact name.
     private static IEnumerable<string> TitleTries(string title)
     {
         var clean = Regex.Replace(title, @"\s*[\(\[][^\)\]]*[\)\]]", "").Trim();
         if (clean.Length > 0) yield return clean;
+        var shorter = Regex.Replace(clean, @"\s+\d$", "");
+        if (shorter != clean && shorter.Length > 0) yield return shorter;
     }
 
     /// A picture a player can pick in the cover picker.
@@ -245,9 +249,18 @@ public static class CoverArt
 
     /// Every cover the box art database and SteamGridDB have for a name, box scans first. `failed`: a service didn't
     /// answer, so an empty list may not mean there's nothing.
-    public static async Task<(List<CoverOption> options, bool failed)> SearchAsync(Game game, string title, CancellationToken cancel = default)
+    /// `wide`: landscape tiles are on, so SteamGridDB's landscape pictures come first (Source "Landscape"; choosing one
+    /// sets the game's landscape tile, not its box art).
+    public static async Task<(List<CoverOption> options, bool failed)> SearchAsync(Game game, string title, CancellationToken cancel = default, bool wide = false)
     {
         var options = new List<CoverOption>();
+        var wideFailed = false;
+        if (wide)
+        {
+            var (landscape, wideOk) = await SteamGridDBAsync(title, exactOnly: false, limit: 12, cancel, "920x430,460x215");
+            options.AddRange(landscape.Select(o => o with { Source = "Landscape" }));
+            wideFailed = !wideOk;
+        }
         if (Repository(game.System) is string repository)
         {
             var wanted = Key(title);
@@ -260,13 +273,19 @@ public static class CoverArt
         }
         var (grids, ok) = await SteamGridDBAsync(title, exactOnly: false, limit: 16, cancel);
         options.AddRange(grids);
-        return (options, !ok);
+        return (options, !ok || wideFailed);
     }
 
     /// Downloads a picked cover and makes it the game's box art (it wins over a found one, as a chosen file does).
     public static async Task<bool> ChooseAsync(Game game, CoverOption option, CancellationToken cancel = default)
     {
         if (await DownloadOptionAsync(option, cancel) is not byte[] data || Normalized(data) is not byte[] jpeg) return false;
+        if (option.Source == "Landscape")
+        {
+            await File.WriteAllBytesAsync(WidePath(game), jpeg, cancel);
+            File.Delete(WideMissPath(game));
+            return true;
+        }
         await File.WriteAllBytesAsync(ChosenPath(game), jpeg, cancel);
         File.Delete(DeclinedPath(game));
         return true;
