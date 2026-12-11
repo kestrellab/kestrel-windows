@@ -209,6 +209,9 @@ public static class RomIdentifier
             // PICO-8 carts are pictures named .p8.png; other pictures aren't games.
             case "png": return path.EndsWith(".p8.png", StringComparison.OrdinalIgnoreCase) ? GameSystem.pico8 : null;
             case "ccd": return SniffCloneCd(path);
+            // A Wii channel's title.tmd (the Mii Channel in Kestrel Lab's Wii storage, WiiNand) is a Wii title: its title
+            // id at 0x18C is 0001xxxx (Wii U titles are 0005xxxx and stay Wii U).
+            case "tmd" when Head(path, 0x18C, 2) is [0x00, 0x01]: return GameSystem.wii;
             case "rom" or "img" or "tap" or "cas" or "dsk" or "nib" or "fdi" or "crt" or "prg" or "sna" or "d88" or "88d": return SniffSharedFile(path, ext, strict);
         }
         if (!ByExtension.TryGetValue(ext, out var system)) return null;

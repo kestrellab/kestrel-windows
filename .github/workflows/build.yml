@@ -902,6 +902,17 @@ jobs:
           if (Test-Path ra-check.txt) { Get-Content ra-check.txt }
           if ($p.ExitCode -ne 0) { exit 1 }
 
+      # The Wii system backup import (WiiNand): a made-up NAND built in memory with made-up keys is decrypted and merged,
+      # and the Dolphin core is checked for its NAND-title boot export. Report only.
+      - name: Wii NAND import check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/nand-check-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--nand-check', "$PWD/nand-check.txt" -Wait -PassThru
+          if (Test-Path nand-check.txt) { Get-Content nand-check.txt } else { "no report" }
+          if ($p.ExitCode -ne 0) { "::warning::Wii NAND import check failed"; exit 1 }
+
       # Switch runs in Kestrel Lab's own process: Ryujinx's libraries load beside the app, set up on an empty data folder,
       # find no firmware, and turn down a file that isn't firmware with a message (no window of Ryujinx's own).
       - name: Ryujinx loads in-process

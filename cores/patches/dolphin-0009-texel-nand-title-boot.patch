@@ -1,0 +1,58 @@
+diff --git a/Source/Core/DolphinLibretro/Boot.cpp b/Source/Core/DolphinLibretro/Boot.cpp
+index 7c00d85..82acb18 100644
+--- a/Source/Core/DolphinLibretro/Boot.cpp
++++ b/Source/Core/DolphinLibretro/Boot.cpp
+@@ -23,6 +23,7 @@
+ #include "Core/HW/HSP/HSP_Device.h"
+ #include "Core/HW/VideoInterface.h"
+ #include "Core/HW/WiimoteReal/WiimoteReal.h"
++#include "Core/IOS/ES/Formats.h"
+ #include "Core/PowerPC/PowerPC.h"
+ #include "Core/System.h"
+ #include "DolphinLibretro/Audio.h"
+@@ -781,7 +782,31 @@ bool retro_load_game(const struct retro_game_info* game)
+   }
+ 
+   const bool disc_based_games_boot_to_wii_menu = Libretro::GetOption<bool>(Libretro::Options::core::DISC_BASED_GAMES_BOOT_TO_WII_MENU, false);
+-  std::unique_ptr<BootParameters> boot_params = BootParameters::GenerateFromFile(normalized_game_paths);
++  std::unique_ptr<BootParameters> boot_params;
++  // Kestrel Lab: the title.tmd of a channel installed in the Wii NAND (for example the Mii Channel, from the player's
++  // own console backup) boots that installed title, as Dolphin's "Load Wii System Menu" boots the menu.
++  if (extension == ".tmd")
++  {
++    std::string tmd_text;
++    if (!File::ReadFileToString(normalized_game_paths.front(), tmd_text))
++    {
++      ERROR_LOG_FMT(BOOT, "Could not read the title metadata {}", game->path);
++      return false;
++    }
++    const u8* tmd_data = reinterpret_cast<const u8*>(tmd_text.data());
++    const IOS::ES::TMDReader tmd{std::vector<u8>(tmd_data, tmd_data + tmd_text.size())};
++    if (!tmd.IsValid() || !IOS::ES::IsChannel(tmd.GetTitleId()))
++    {
++      ERROR_LOG_FMT(BOOT, "{} is not the title metadata of an installed channel", game->path);
++      return false;
++    }
++    NOTICE_LOG_FMT(BOOT, "Booting the installed NAND title {:016x}", tmd.GetTitleId());
++    boot_params = std::make_unique<BootParameters>(BootParameters::NANDTitle{tmd.GetTitleId()});
++  }
++  else
++  {
++    boot_params = BootParameters::GenerateFromFile(normalized_game_paths);
++  }
+ 
+   if (disc_based_games_boot_to_wii_menu)
+   {
+@@ -838,6 +863,12 @@ bool retro_load_game(const struct retro_game_info* game)
+   return true;
+ }
+ 
++// Kestrel Lab: present when retro_load_game boots installed NAND titles from their title.tmd (above).
++extern "C" RETRO_API bool texel_dolphin_boots_nand_titles(void)
++{
++  return true;
++}
++
+ bool retro_load_game_special(unsigned game_type, const struct retro_game_info* info, size_t num_info)
+ {
+   if (game_type != Libretro::g_gbplayer_subsystem_id)

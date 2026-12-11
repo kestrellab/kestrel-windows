@@ -83,6 +83,12 @@ public static class Program
             File.WriteAllLines(args[1], lines);
             return ok ? 0 : 1;
         }
+        if (args.Length > 1 && args[0] == "--nand-check")
+        {
+            // `KestrelLab.exe --nand-check <report.txt>`: decrypts and merges a made-up Wii NAND built in memory (WiiNand's
+            // BootMii and folder import), and says whether cores\dolphin_libretro.dll boots NAND titles (the package check).
+            return Kestrel.Emulation.WiiNand.SelfCheck(args[1]);
+        }
         if (args.Length > 1 && args[0] == "--play") PlayOnStart = Path.GetFullPath(args[1]);
         if (args.Length > 1 && args[0] == "--open") OpenOnStart = args[1];
         try { Models.Log.Write("Kestrel Lab " + Models.AppVersion.Full); } catch (Exception) { }

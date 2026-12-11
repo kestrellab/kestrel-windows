@@ -47,7 +47,7 @@ switch ($Core) {
     # [[clang::musttail]] is unknown to MSVC (warning C5030), and Dolphin builds with warnings as errors.
     $cxxflags = '/wd5030'
     $target = 'dolphin_libretro'
-    $patches = @('dolphin-0003-*', 'dolphin-0004-*', 'dolphin-0005-*', 'dolphin-0006-*', 'dolphin-0007-*', 'dolphin-0008-*')
+    $patches = @('dolphin-0003-*', 'dolphin-0004-*', 'dolphin-0005-*', 'dolphin-0006-*', 'dolphin-0007-*', 'dolphin-0008-*', 'dolphin-0009-*')
     $license = 'COPYING'
   }
   'play' {
