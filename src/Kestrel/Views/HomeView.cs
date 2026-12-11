@@ -384,6 +384,13 @@ public sealed class HomeView : IPage
     {
         if (!_active) return;
         _padFocus = true;
+        // B clears the search, then goes back to All (as on the iPhone).
+        if (command == PadCommand.back)
+        {
+            if (_query.Length > 0) { _search.Text = ""; return; }
+            if (_system != null || _newly || _favorites || _collection != null || _genre != null) { Clear(); _genre = null; Refresh(); }
+            return;
+        }
         if (_zone == Zone.deck && _deck.Games.Count == 0) _zone = _chips.Count > 0 ? Zone.chips : Zone.grid;
         switch (_zone)
         {
