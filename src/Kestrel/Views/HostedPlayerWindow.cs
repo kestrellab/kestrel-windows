@@ -231,7 +231,7 @@ public sealed class HostedPlayerWindow : Window
             Resume();
             return text;
         });
-        return done.GetAwaiter().GetResult().GetAwaiter().GetResult();
+        return done.GetAwaiter().GetResult();
     }
 
     private void FinishText(bool ok) => _textEntry?.TrySetResult(ok ? _textBox?.Text ?? "" : null);
