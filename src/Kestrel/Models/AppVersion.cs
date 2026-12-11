@@ -12,7 +12,9 @@ public static class AppVersion
     public static string Number => App.GetName().Version?.ToString(3) ?? "0.0.0";
 
     /// The CI run number, or null for a local build.
-    public static string? Build => Metadata("KestrelBuild");
+    /// A test script can pretend to be an older build (KESTREL_TEST_BUILD) to try updating; only with a test script.
+    public static string? Build => Environment.GetEnvironmentVariable("KESTREL_TEST_SCRIPT") != null && Environment.GetEnvironmentVariable("KESTREL_TEST_BUILD") is { Length: > 0 } test
+        ? test : Metadata("KestrelBuild");
 
     /// The commit it was built from (short), or null.
     public static string? Commit => Metadata("KestrelCommit") is string c ? c[..Math.Min(7, c.Length)] : null;

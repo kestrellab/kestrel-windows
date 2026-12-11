@@ -128,6 +128,8 @@ public sealed class MainWindow : Window
                 {
                     if (step == "join") await Model.JoinOnlineAsync(argument);
                     else if (step == "add") await Model.ImportAsync(argument.Split('|'));
+                    // Update now, as the button does, without the question.
+                    else if (step == "update" && await Models.UpdateCheck.CheckAsync() is { } release) await Model.InstallUpdateAsync(release);
                 });
         };
         Closing += (_, _) => Model.Library.Save();
