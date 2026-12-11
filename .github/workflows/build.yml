@@ -912,6 +912,16 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--nand-check', "$PWD/nand-check.txt" -Wait -PassThru
           if (Test-Path nand-check.txt) { Get-Content nand-check.txt } else { "no report" }
           if ($p.ExitCode -ne 0) { "::warning::Wii NAND import check failed"; exit 1 }
+      # PS Vita packages (VitaPackages): made-up package headers told apart from PS3 ones (content types: game, update,
+      # DLC, theme), zRIFs and licence files read, packages paired with licences. Vita3K isn't run. Report only.
+      - name: PS Vita package check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/vita-pkg-check-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--vita-pkg-check', "$PWD/vita-pkg-check.txt" -Wait -PassThru
+          if (Test-Path vita-pkg-check.txt) { Get-Content vita-pkg-check.txt } else { "no report" }
+          if ($p.ExitCode -ne 0) { "::warning::PS Vita package check failed"; exit 1 }
       # Vulkan for the cores that can use it (a game's choice): the loader, a device, a picture read back and a texture
       # shared with the window. Report only: GitHub's runners usually have no Vulkan graphics card, and the cores then
       # stay on OpenGL.

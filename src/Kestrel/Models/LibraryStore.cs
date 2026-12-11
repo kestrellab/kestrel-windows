@@ -371,6 +371,9 @@ public sealed class LibraryStore
     /// Why PS3 packages in the last AddFiles couldn't be installed (RPCS3 missing, a package it refused), for the toast.
     public List<string> Ps3InstallProblems { get; private set; } = new();
 
+    /// Why PS Vita packages in the last AddFiles couldn't be installed (Vita3K missing, no licence, a package it refused), for the toast.
+    public List<string> VitaInstallProblems { get; private set; } = new();
+
     /// Adds files the player picked one by one. Returns how many were added and the names Kestrel Lab couldn't place.
     public (int added, List<string> unknown) AddFiles(IEnumerable<string> files)
     {
@@ -380,6 +383,7 @@ public sealed class LibraryStore
         var addOns = new List<string>();
         var ps3Packages = new List<string>();
         var xboxContent = new List<string>();
+        var vitaPackages = new List<string>();
         foreach (var file in files)
         {
             if (!File.Exists(file)) continue;
@@ -396,6 +400,8 @@ public sealed class LibraryStore
             if (SwitchContent.IsAddOn(file)) { addOns.Add(file); continue; }
             // A PS3 package or licence is installed into RPCS3 below; the game it installs is what the library lists.
             if (Emulation.Ps3Packages.Handles(file)) { ps3Packages.Add(file); continue; }
+            // A PS Vita package or licence (work.bin, .rif, zRIF text) is installed into Vita3K below, likewise.
+            if (Emulation.VitaPackages.Handles(file)) { vitaPackages.Add(file); continue; }
             if (RomIdentifier.Classify(file) is not GameSystem system)
             {
                 unknown.Add(Path.GetFileName(file));
@@ -431,6 +437,21 @@ public sealed class LibraryStore
             var installed = Emulation.XboxContent.Install(xboxContent);
             AddOnsAdded += installed.Installed;
             Ps3InstallProblems.AddRange(installed.Problems);
+        }
+        VitaInstallProblems = new List<string>();
+        if (vitaPackages.Count > 0)
+        {
+            var installed = Emulation.VitaPackages.Install(vitaPackages);
+            foreach (var eboot in installed.Games.Where(eboot => !known.Contains(eboot)))
+            {
+                Games.Add(new Game { Title = ConsoleFolders.TitleFor(eboot, GameSystem.vita), System = GameSystem.vita, Path = eboot,
+                                     SizeBytes = FolderSize(Path.GetDirectoryName(eboot)!) });
+                known.Add(eboot);
+                added++;
+            }
+            // An update, a DLC, a theme or a licence goes with its game, like a PS3 add-on.
+            AddOnsAdded += installed.AddOns + installed.Licences;
+            VitaInstallProblems = installed.Problems;
         }
         return (added, unknown);
     }

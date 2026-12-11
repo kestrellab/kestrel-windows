@@ -89,6 +89,12 @@ public static class Program
             // BootMii and folder import), and says whether cores\dolphin_libretro.dll boots NAND titles (the package check).
             return Kestrel.Emulation.WiiNand.SelfCheck(args[1]);
         }
+        if (args.Length > 1 && args[0] == "--vita-pkg-check")
+        {
+            // `KestrelLab.exe --vita-pkg-check <report.txt>`: tells made-up PS Vita and PS3 package headers apart, reads
+            // zRIFs and licence files, and pairs packages with licences, without running Vita3K (the package check).
+            return Kestrel.Emulation.VitaPackages.SelfCheck(args[1]);
+        }
         if (args.Length > 1 && args[0] == "--vulkan-check")
         {
             // `KestrelLab.exe --vulkan-check <report.txt>`: whether this PC can run a Vulkan core (report only).

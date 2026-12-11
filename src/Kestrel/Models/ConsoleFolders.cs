@@ -44,6 +44,10 @@ public static class ConsoleFolders
     {
         if (system == GameSystem.ps3 && Ps3Root(path) is string root)
             return Ps3Title(root) ?? Game.CleanTitle(Path.GetFileName(root) == "PS3_GAME" ? Path.GetDirectoryName(root)! : root);
+        // A PS Vita game installed from a package: ux0\app\<title ID>\eboot.bin, named by its sce_sys\param.sfo.
+        if (system == GameSystem.vita && Path.GetFileName(path).Equals("eboot.bin", StringComparison.OrdinalIgnoreCase)
+            && Path.GetDirectoryName(path) is string vitaApp)
+            return Ps3Title(Path.Combine(vitaApp, "sce_sys")) is string vitaTitle ? vitaTitle : Path.GetFileName(vitaApp);
         if (system == GameSystem.xbox360)
         {
             if (Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase))

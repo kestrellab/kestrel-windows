@@ -168,9 +168,14 @@ public sealed class ExternalEmulator
     private static bool IsWiiUDisc(Game game) =>
         Path.GetExtension(game.Path).ToLowerInvariant() is ".wud" or ".wux";
 
-    /// A VPK's title ID (PCSE00000...), from sce_sys/param.sfo; null when it can't be read.
+    /// A VPK's title ID (PCSE00000...), from sce_sys/param.sfo; for a game installed from a package (VitaPackages), the
+    /// folder of its ux0\app\<title ID>\eboot.bin; null when it can't be read.
     public static string? VitaTitleId(string vpk)
     {
+        if (Path.GetFileName(vpk).Equals("eboot.bin", StringComparison.OrdinalIgnoreCase)
+            && Path.GetDirectoryName(vpk) is string installed
+            && Path.GetFileName(Path.GetDirectoryName(installed) ?? "").Equals("app", StringComparison.OrdinalIgnoreCase))
+            return Path.GetFileName(installed);
         try
         {
             using var zip = global::System.IO.Compression.ZipFile.OpenRead(vpk);
