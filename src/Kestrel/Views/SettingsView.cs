@@ -441,6 +441,12 @@ public sealed class SettingsView : IPage
             action, status));
         UpdateManualSearch();
 
+        var auto = new ToggleSwitch { IsChecked = _app.Settings.AutoDownloadManuals, OnContent = null, OffContent = null };
+        auto.IsCheckedChanged += (_, _) => { _app.Settings.AutoDownloadManuals = auto.IsChecked == true; _app.Settings.Save(); };
+        form.Children.Add(Section(null,
+            "When a game is added, look up its manual online by itself, one game at a time, never while you're playing.",
+            Row("Download manuals automatically", auto, () => auto.IsChecked = !(auto.IsChecked == true), Icons.Tray)));
+
         TextBox Field(string watermark, string text, bool secret) => new TextBox { Watermark = watermark, Text = text, MinWidth = 220, PasswordChar = secret ? '•' : '\0' };
         var account = ScreenScraper.Account;
         var user = Field("Username", account?.User ?? "", false);

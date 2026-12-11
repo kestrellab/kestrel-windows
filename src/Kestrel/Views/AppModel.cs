@@ -350,6 +350,7 @@ public sealed class AppModel
         Window.ShowToast(text.Length > 0 ? char.ToUpperInvariant(text[0]) + text[1..] : "Nothing to add");
         _ = Library.HashMissingAsync();
         FetchCovers();
+        FindNewManuals();
     }
 
     /// What ImportExtras did: the files it took, and a sentence ("; 2 BIOS files; a manual for Jeopardy!") to add
@@ -491,6 +492,7 @@ public sealed class AppModel
         Window.ShowToast(added.Count == 0 ? $"No new games on {drive}" : $"Added {added.Count} game{(added.Count == 1 ? "" : "s")} from {drive}{(stopped ? " (stopped early)" : "")}");
         _ = Library.HashMissingAsync();
         FetchCovers();
+        FindNewManuals();
     }
 
     public void StopDriveScan() => _driveScan?.Cancel();
@@ -591,9 +593,24 @@ public sealed class AppModel
         if (report) Window.ShowToast(added == 0 ? "No new games in your folders" : added == 1 ? "Added 1 new game" : $"Added {added} new games");
         _ = Library.HashMissingAsync();
         FetchCovers();
+        FindNewManuals();
     }
 
     public void OpenGame(Game game) => Window.ShowDetail(game);
+
+    /// Settings › Manuals › Download manuals automatically (the iPhone's ManualLibrary.gamesAdded): games added since the
+    /// last look, without a manual, are looked up on ScreenScraper one at a time. Not while a game is being played; the
+    /// library already there when Kestrel Lab opened isn't swept (Find all manuals does that).
+    private DateTime _manualsSince = DateTime.UtcNow;
+
+    public void FindNewManuals()
+    {
+        if (!Settings.AutoDownloadManuals || !ScreenScraper.IsReady || Playing != null || ManualSearch.Shared.IsRunning) return;
+        var since = _manualsSince;
+        _manualsSince = DateTime.UtcNow;
+        var games = ManualSearch.Candidates(Library.Games.Where(game => game.AddedAt >= since));
+        if (games.Count > 0) _ = ManualSearch.Shared.RunAsync(games);
+    }
 
     /// The update check (Settings › About). Quiet: the daily check at start, only when the player turned it on, and
     /// only a toast when there is a newer build. Otherwise (Check now) every outcome is told.

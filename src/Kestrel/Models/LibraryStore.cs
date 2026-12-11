@@ -134,6 +134,8 @@ public sealed class AppSettings
     public bool ShowClock { get; set; }
     /// Settings › About: look for a newer release on GitHub once a day (off until the player turns it on).
     public bool CheckForUpdates { get; set; }
+    /// Settings › Manuals: look up a manual on ScreenScraper for each game added (off until turned on).
+    public bool AutoDownloadManuals { get; set; }
     public DateTime? LastUpdateCheck { get; set; }
     /// Controller rumble (on by default) and its strength, 0.1 to 1 (iOS controllerRumble and its strength).
     public bool Rumble { get; set; } = true;
