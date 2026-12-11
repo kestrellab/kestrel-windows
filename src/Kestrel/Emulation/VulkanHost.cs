@@ -692,7 +692,10 @@ public sealed unsafe class VulkanHost : IDisposable
     private static IntPtr GetInstanceProcAddrHook(IntPtr instance, byte* name)
     {
         var found = _getInstanceProcAddr(instance, name);
-        if (found != IntPtr.Zero && Read(name) == "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")
+        var text = Read(name);
+        // A core that looks up vkGetInstanceProcAddr itself keeps going through this one.
+        if (found != IntPtr.Zero && text == "vkGetInstanceProcAddr") return (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, byte*, IntPtr>)&GetInstanceProcAddrHook;
+        if (found != IntPtr.Zero && text == "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")
         {
             _realSurfaceCapabilities = (delegate* unmanaged<IntPtr, ulong, byte*, int>)found;
             return (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, ulong, byte*, int>)&SurfaceCapabilities;
@@ -864,9 +867,19 @@ public sealed unsafe class VulkanHost : IDisposable
                 SType = StructSubmitInfo, Next = keyed, WaitCount = (uint)waits.Length, WaitSemaphores = waitList, WaitStages = stageList,
                 CommandCount = (uint)commands.Length, Commands = commandList, SignalCount = signalled != 0 ? 1u : 0u, SignalSemaphores = &signalled,
             };
+            int result;
             AcquireSRWLockExclusive(_queueLock);
-            try { return _queueSubmit(_queue, 1, &info, fence); }
+            try { result = _queueSubmit(_queue, 1, &info, fence); }
             finally { ReleaseSRWLockExclusive(_queueLock); }
+            if (result != Success)
+                lock (_pendingLock)
+                {
+                    // Not submitted (the window still had the texture): the core's part goes with the next submission.
+                    _waitSemaphores.InsertRange(0, waits);
+                    _coreCommands.InsertRange(0, command != IntPtr.Zero ? commands[..^1] : commands);
+                    if (signal && _signalSemaphore == 0) _signalSemaphore = signalled;
+                }
+            return result;
         }
     }
 
