@@ -157,9 +157,13 @@ public sealed class SettingsView : IPage
             Row("Data folder", Chevron(ShortPath(AppPaths.Root)), () => _ = ChooseDataFolder(), Icons.Drive),
             Row("Show data folder", Chevron(""), () => OpenFolder(AppPaths.Root), Icons.Folder)));
 
-        form.Children.Add(Section("Controller", null,
-            Labeled("Move", "D-pad or left stick"), Labeled("Open", "A"), Labeled("Back", "B"), Labeled("Favorite", "Y"),
-            Labeled("Switch tab", "L1 / R1"), Labeled("Quick menu", "Menu"), Labeled("Pause a game", "Hold Menu, or Guide")));
+        var padKind = _app.Pad.IsConnected ? _app.Pad.Kind : PadKind.xbox;
+        form.Children.Add(Section("Controller",
+            _app.Pad.IsConnected ? $"{_app.Pad.Name}, read as a {padKind.Title()}." : "No controller connected; shown for an Xbox controller.",
+            Labeled("Move", "D-padKind or left stick"), Labeled("Open", padKind.Name(PadAction.confirm)), Labeled("Back", padKind.Name(PadAction.back)),
+            Labeled("Favorite", padKind.Name(PadAction.favorite)),
+            Labeled("Switch tab", padKind.Has(PadAction.tabs) ? padKind.Name(PadAction.tabs) : "Not on this controller"),
+            Labeled("Quick menu", padKind.Name(PadAction.menu)), Labeled("Pause a game", $"Hold {padKind.Name(PadAction.menu)}, or Home")));
 
         form.Children.Add(Section("Keyboard", "Player 1 can also play on the keyboard.",
             Labeled("Move", "Arrow keys"), Labeled("Open", "Return or Space"), Labeled("Back", "Escape"),
@@ -642,7 +646,7 @@ public sealed class SettingsView : IPage
     /// A controller plugged in or out: the Controls page names buttons for the one in hand.
     private void OnPadChanged()
     {
-        if (DetailSystem != null && _capturing == null) Build();
+        if (_capturing == null) Build();
     }
 
     public void Deactivate()

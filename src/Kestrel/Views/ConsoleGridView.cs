@@ -104,7 +104,8 @@ public sealed class ConsoleGridView : IPage
         // MARK: Hint bar, floating over the grid
         _focusSubtitle.Foreground = KTheme.Tint(0.65);
         _focusTitle.MaxLines = 1;
-        _hints = UI.HStack(16, Hint("A", "Open"), Hint("Y", "Favorite"), Hint("L1 R1", "Tabs"), Hint("☰", "Menu"));
+        _hints = UI.HStack(16);
+        BuildHints();
         _hints.VerticalAlignment = VerticalAlignment.Center;
         var bar = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(_hints, Dock.Right);
@@ -126,10 +127,21 @@ public sealed class ConsoleGridView : IPage
         _app.Pad.ConnectionChanged += UpdateChrome;
     }
 
-    private static Control Hint(string glyph, string label)
+    /// The hints, drawn as the buttons look on the controller in hand.
+    private PadKind? _hintKind;
+
+    private void BuildHints()
     {
-        var key = KTheme.Capsule(KTheme.Mono(glyph, 11, FontWeight.Bold).With(t => t.HorizontalAlignment = HorizontalAlignment.Center), KTheme.Tint(0.18), 24, 7);
-        key.MinWidth = 24;
+        var kind = _app.Pad.Kind;
+        if (_hintKind == kind) return;
+        _hintKind = kind;
+        _hints.Children.Clear();
+        foreach (var (action, label) in new[] { (PadAction.confirm, "Open"), (PadAction.favorite, "Favorite"), (PadAction.tabs, "Tabs"), (PadAction.menu, "Menu") })
+            if (kind.Has(action)) _hints.Children.Add(Hint(PadGlyphs.Badge(kind, action), label));
+    }
+
+    private static Control Hint(Control key, string label)
+    {
         var text = KTheme.Body(label, 12, FontWeight.SemiBold);
         text.VerticalAlignment = VerticalAlignment.Center;
         return UI.HStack(6, key, text);
@@ -200,6 +212,7 @@ public sealed class ConsoleGridView : IPage
         _controllerChip.IsVisible = _app.Pad.IsConnected;
         _controllerName.Text = narrow ? "" : string.IsNullOrEmpty(_app.Pad.Name) ? "Controller" : _app.Pad.Name;
         _hints.IsVisible = _app.Pad.IsConnected;
+        BuildHints();
         _hintBar.IsVisible = !(_app.Settings.HideGameNames && !_app.Pad.IsConnected);
         _focusTitle.IsVisible = _focusSubtitle.IsVisible = !_app.Settings.HideGameNames;
         UpdateFocusText();

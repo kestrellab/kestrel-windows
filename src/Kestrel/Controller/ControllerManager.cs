@@ -262,7 +262,10 @@ public sealed class ControllerManager
                 var now = confirmsWithA ? Bit(RetroA) : Bit(RetroB);
                 var bDown = confirmsWithA ? Bit(RetroB) : Bit(RetroA);
                 var x = Bit(RetroY); var y = Bit(RetroX);
-                var l = Bit(RetroL); var r = Bit(RetroR); var start = Bit(RetroStart);
+                // A GameCube pad has no bumpers: its L and R change tabs.
+                var gameCube = kind == PadKind.gameCube;
+                var l = Bit(RetroL) || (gameCube && Bit(RetroL2)); var r = Bit(RetroR) || (gameCube && Bit(RetroR2));
+                var start = Bit(RetroStart);
                 var guide = Down(Sdl.Button.Guide);
                 var buttons = new[] { now, bDown, x, y, l, r, start, guide };
                 var commands = new PadCommand?[] { PadCommand.confirm, PadCommand.back, PadCommand.secondary, PadCommand.favorite,
