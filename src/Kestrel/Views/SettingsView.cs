@@ -396,6 +396,11 @@ public sealed class SettingsView : IPage
         }
         folderRows.Add(Row("Add files", Chevron(""), () => { _detail = AddGamesPage; _focus = 0; Build(); }, Icons.Tray));
         folderRows.Add(Row("Look for new games", null, () => _ = _app.RescanAsync(report: true), Icons.Sync));
+        folderRows.Add(Row(_verifyAll != null ? $"Verifying games… {_verifyDone} of {_verifyTotal} · Cancel" : "Verify games", Chevron(""), () =>
+        {
+            if (_verifyAll != null) { _verifyAll.Cancel(); return; }
+            _ = VerifyAllAsync();
+        }, Icons.Check));
         form.Children.Add(Section("Library",
             "Kestrel Lab plays games where they are and never copies them. It looks for new games in these folders each time it opens.",
             folderRows.ToArray()));
@@ -548,6 +553,38 @@ public sealed class SettingsView : IPage
             Row("Welcome tour", Chevron(""), () => _app.Window.ShowSheet(new OnboardingView(_app)), Icons.Sparkle),
             Row("Open-source licenses", Chevron(""), () => { _detail = "Open-source licenses"; _focus = 0; Build(); }, Icons.Document),
             Row("Source code", Chevron("GitHub"), () => Open("https://github.com/kestrellab/kestrel-windows"), Icons.Code)));
+    }
+
+    private static System.Threading.CancellationTokenSource? _verifyAll;
+    private static int _verifyDone, _verifyTotal;
+
+    /// Checks every game file against No-Intro and Redump in the background, then says how many matched.
+    private async System.Threading.Tasks.Task VerifyAllAsync()
+    {
+        var games = _app.Library.Games.Where(g => GameVerification.Covers(g.System)).ToList();
+        if (games.Count == 0) { _app.Window.ShowToast("None of your games can be checked yet"); return; }
+        _verifyAll = new System.Threading.CancellationTokenSource();
+        _verifyDone = 0;
+        _verifyTotal = games.Count;
+        var shown = DateTime.MinValue;
+        Build();
+        var progress = new Progress<(int done, int total)>(p =>
+        {
+            _verifyDone = p.done;
+            _verifyTotal = p.total;
+            if (DateTime.UtcNow - shown < TimeSpan.FromSeconds(1)) return;
+            shown = DateTime.UtcNow;
+            Build();
+        });
+        var cancelled = false;
+        try { await GameVerification.VerifyAllAsync(games, progress, _verifyAll.Token); }
+        catch (OperationCanceledException) { cancelled = true; }
+        catch (Exception error) { Log.Write("verify all: " + error.Message); }
+        _verifyAll = null;
+        var results = games.Select(GameVerification.For).ToList();
+        int matched = results.Count(r => r?.Status == VerifyStatus.verified), unlisted = results.Count(r => r?.Status == VerifyStatus.notInDatabase);
+        _app.Window.ShowToast((cancelled ? "Stopped. " : "") + $"{matched} verified, {unlisted} not in the databases, {games.Count - matched - unlisted} couldn't be checked", 6);
+        Build();
     }
 
     private async System.Threading.Tasks.Task ChooseDataFolder()

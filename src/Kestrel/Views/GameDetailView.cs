@@ -106,6 +106,13 @@ public sealed class GameDetailView : IPage
         Chip(Icons.Drive, game.SizeText);
         if (game.FactsText is string facts) Chip(Icons.Info, facts);
         Chip(Icons.Calendar, $"Added {game.AddedAt.ToLocalTime():MMM d, yyyy}");
+        // Checked against No-Intro or Redump (GameVerification): a check when it matches, "Unverified" when it isn't listed.
+        var verified = GameVerification.For(game);
+        if (verified is { Status: VerifyStatus.verified or VerifyStatus.notInDatabase })
+        {
+            Chip(verified.Status == VerifyStatus.verified ? Icons.Check : Icons.Info, verified.Status == VerifyStatus.verified ? "Verified" : "Unverified");
+            ToolTip.SetTip(chips.Children[^1], GameVerification.Describe(verified));
+        }
 
         var playable = CoreCatalog.CanPlay(game.System);
         var playLabel = UI.HStack(8, KTheme.Icon(Icons.Play, 16), KTheme.Display("Play", 18).With(t => t.VerticalAlignment = VerticalAlignment.Center));
@@ -183,6 +190,9 @@ public sealed class GameDetailView : IPage
                     : Focusable(Cell("Find manual online", Icons.Search), () => _ = FindManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(Focusable(Cell("Add manual", Icons.Document), () => _ = AddManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
         }
+        if (GameVerification.Covers(game.System))
+            cells.Children.Add(Focusable(Cell(_verifying ? "Checking the file…" : verified == null ? "Verify game file" : "Check the file again", Icons.Check),
+                () => _ = VerifyAsync(), 18, 1.03).Pad(5, 5, 5, 5));
         // Consoles whose updates, DLC and saves are files of their own: they go where the emulator looks.
         if (game.System is GameSystem.xbox360 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.ps3)
             cells.Children.Add(Focusable(Cell(game.System == GameSystem.xbox360 ? "Add updates, DLC or saves" : "Add updates or DLC", Icons.Plus),
@@ -293,6 +303,24 @@ public sealed class GameDetailView : IPage
     private bool _findingManual;
 
     /// Looks the game up on ScreenScraper (iOS "Find manual online"); the cell says so while it runs.
+    private bool _verifying;
+
+    /// Checks the game file against No-Intro or Redump and says what it found.
+    private async Task VerifyAsync()
+    {
+        if (_verifying) return;
+        _verifying = true;
+        Rebuild();
+        try
+        {
+            var result = await GameVerification.VerifyAsync(_game);
+            _app.Window.ShowToast(GameVerification.Describe(result), 5);
+        }
+        catch (Exception error) { _app.Window.ShowToast("Couldn't check it: " + error.Message); }
+        _verifying = false;
+        Rebuild();
+    }
+
     private async Task FindManualAsync()
     {
         if (_findingManual) return;
