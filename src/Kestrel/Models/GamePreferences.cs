@@ -79,6 +79,12 @@ public sealed class GamePreferences
         _ => null,
     };
 
+    /// The resolution row for a game, only when it plays on the console's usual core (whose option it is): a PS2 game
+    /// moved to Play! or an N64 game to ParaLLEl has no such row.
+    public static (string key, string[] values, string standard)? Resolutions(Game game, GamePreferences? preferences) =>
+        Resolutions(game.System) is { } resolution && Emulation.CoreChoice.For(game, preferences) is var core
+            && (core == null || core == Emulation.CoreCatalog.CoreName(game.System)) ? resolution : null;
+
     /// How a resolution reads in the menu: "2x" for scale factors, the size for the rest.
     public static string ResolutionTitle(GameSystem system, string value) =>
         System.Text.RegularExpressions.Regex.IsMatch(value, @"^\d+x( |$)") ? value.Replace("x", "×") : value.Contains('x') ? value.Replace("x", " × ") : value + "×";

@@ -1026,7 +1026,7 @@ public sealed class PlayerWindow : Window
         _settingRows = new List<SettingRow> { SettingRow.aspect, SettingRow.smooth };
         if (ScreenEffects.Supports(system)) _settingRows.Add(SettingRow.effect);
         if (GameLanguages.Supports(system)) _settingRows.Add(SettingRow.language);
-        if (GamePreferences.Resolutions(system) != null) _settingRows.Add(SettingRow.resolution);
+        if (GamePreferences.Resolutions(_session.Game, _prefs) != null) _settingRows.Add(SettingRow.resolution);
         if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
         if (TexturePacks.Option(system) != null) _settingRows.Add(SettingRow.hdTextures);
