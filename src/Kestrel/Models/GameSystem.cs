@@ -112,7 +112,9 @@ public static class GameSystems
         GameSystem.gb or GameSystem.gbc or GameSystem.gba or GameSystem.ps1 or GameSystem.dreamcast or GameSystem.segaCD or GameSystem.pcEngine => 1.0,
         GameSystem.nds or GameSystem.n3ds => 1.1,
         GameSystem.lynx or GameSystem.ngp or GameSystem.wonderSwan => 0.78,
-        GameSystem.psp or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 => 0.58,
+        GameSystem.psp => 0.58,
+        // Switch covers come from SteamGridDB at 600×900, so the tile takes that shape and the cover fills it.
+        GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 => 600.0 / 900.0,
         GameSystem.neoGeoCD => 1.0,
         GameSystem.ps3 => 0.79,
         _ => 0.71,

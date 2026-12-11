@@ -147,9 +147,21 @@ public sealed class SettingsView : IPage
             settings.Save();
             _app.Window.ShowHome();
         };
+        var shape = new ComboBox { ItemsSource = new[] { "Portrait", "Landscape" }, SelectedIndex = settings.LandscapeTiles ? 1 : 0, MinWidth = 140 };
+        shape.SelectionChanged += (_, _) =>
+        {
+            var landscape = shape.SelectedIndex == 1;
+            if (landscape == settings.LandscapeTiles) return;
+            settings.LandscapeTiles = landscape;
+            settings.Save();
+            _app.Window.ShowHome();
+            _app.Library.NotifyChanged();
+            if (landscape) _app.FetchCovers();
+        };
         form.Children.Add(Section(null,
-            "Default is the mouse and keyboard home; Controller is the big grid you move through with a pad. Automatic switches to Controller when a controller connects and back when it disconnects. Hiding names shows covers only.",
+            "Default is the mouse and keyboard home; Controller is the big grid you move through with a pad. Automatic switches to Controller when a controller connects and back when it disconnects. Tile shape: Portrait shows box covers; Landscape shows wide game art from SteamGridDB (a game without any shows its cover). Hiding names shows covers only.",
             Row("Home layout", layout, () => _app.CycleLayout()),
+            Row("Tile shape", shape, () => shape.SelectedIndex = 1 - shape.SelectedIndex),
             Row("Hide game names in the grid", hideNames, () => hideNames.IsChecked = !(hideNames.IsChecked == true))));
 
         var covers = new ToggleSwitch { IsChecked = settings.FetchCovers, OnContent = null, OffContent = null };

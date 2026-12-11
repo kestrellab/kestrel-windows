@@ -474,6 +474,14 @@ public sealed class AppModel
                     case CoverArt.Outcome.NotFound: CoverArt.RememberMiss(game.Id); break;
                 }
             }
+            // Landscape tiles: wide art from SteamGridDB for each game that has none yet.
+            if (Settings.LandscapeTiles)
+                foreach (var game in Library.Games.ToList())
+                {
+                    if (!Settings.FetchCovers || !Settings.LandscapeTiles) break;
+                    if (!CoverArt.NeedsWide(game)) continue;
+                    if (await CoverArt.FetchWideAsync(game) == CoverArt.Outcome.Found && ++found % 8 == 1) Library.NotifyChanged();
+                }
             if (found > 0) Library.NotifyChanged();
         }
         catch (Exception error) { Log.Write("covers: " + error.Message); }

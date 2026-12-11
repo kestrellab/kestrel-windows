@@ -50,6 +50,7 @@ public sealed class ConsoleGridView : IPage
     private bool _startedOnHomeTab;
     private int _columns = 4;
     private bool _shelf;
+    private bool _landscape;
     private bool _active;
 
     public Control View => _root;
@@ -171,7 +172,8 @@ public sealed class ConsoleGridView : IPage
     };
 
     /// A system tab shows that console's box shape; mixed tabs show portrait art.
-    private double TileAspect => CurrentTab is Tab.System s ? ArtKind.box.AspectRatio(s.Value) : ArtKind.portrait.AspectRatio();
+    private double TileAspect => _app.Settings.LandscapeTiles ? ArtKind.wide.AspectRatio()
+        : CurrentTab is Tab.System s ? ArtKind.box.AspectRatio(s.Value) : ArtKind.portrait.AspectRatio();
 
     // MARK: Page
 
@@ -190,6 +192,7 @@ public sealed class ConsoleGridView : IPage
 
     public void Refresh()
     {
+        if (_landscape != _app.Settings.LandscapeTiles) Dispatcher.UIThread.Post(Layout);
         _tabs = BuildTabs();
         if (!_startedOnHomeTab)
         {
@@ -246,9 +249,11 @@ public sealed class ConsoleGridView : IPage
         // A short, wide window gets the single shelf; taller ones keep the multi-row grid.
         var shelf = size.Height < 480 && size.Width > size.Height;
         // A column per 240 pixels: about 8 across on a 1080p-wide window, so the covers read from the couch.
-        var columns = shelf ? 1 : Math.Max(2, (int)((size.Width - 40) / 240));
-        if (shelf != _shelf || columns != _columns)
+        // Landscape tiles: a column per 420 pixels, so each is about as tall as a third of a portrait one's width.
+        var columns = shelf ? 1 : Math.Max(2, (int)((size.Width - 40) / (_app.Settings.LandscapeTiles ? 420 : 240)));
+        if (shelf != _shelf || columns != _columns || _landscape != _app.Settings.LandscapeTiles)
         {
+            _landscape = _app.Settings.LandscapeTiles;
             _shelf = shelf;
             _columns = columns;
             RebuildItems();
@@ -294,7 +299,7 @@ public sealed class ConsoleGridView : IPage
         var index = _tiles.Count;
         Control content = item switch
         {
-            Item.GameItem g => new GameArtwork(g.Game),
+            Item.GameItem g => new GameArtwork(g.Game, wide: _app.Settings.LandscapeTiles),
             _ => AddTile(),
         };
         var ring = new FocusRing(content, 12);

@@ -8,10 +8,11 @@ namespace Kestrel.Views;
 /// gradient, a texel pattern seeded by the title, and the title itself.
 public sealed class GameArtwork : Grid
 {
-    public GameArtwork(Game game, bool showsTitle = true, bool showsSystemTag = true)
+    /// `wide`: a landscape tile, which uses the game's wide art when it has some (else its cover, over a blurred copy).
+    public GameArtwork(Game game, bool showsTitle = true, bool showsSystemTag = true, bool wide = false)
     {
         ClipToBounds = true;
-        var picture = CoverArt.Load(game);
+        var picture = (wide ? CoverArt.LoadWide(game) : null) ?? CoverArt.Load(game);
         // Behind a picture: dark, so any margin isn't tinted by the console's colour (Switch's red showed as bands).
         Children.Add(new Border { Background = picture != null ? new SolidColorBrush(KTheme.Graphite) : game.System.Gradient() });
         if (picture != null)

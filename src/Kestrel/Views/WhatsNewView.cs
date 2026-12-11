@@ -15,20 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Up to four controllers, each with its own badge",
-            "The home bar and the pause menu show every connected controller in player order. One shows its name and charge; with more, each badge shrinks to its player number and charge so four fit. Pads with player lights light up their number."),
-        (Icons.Controller, "Choose Player 1 without unplugging",
-            "Click the controller badges and make any controller Player 1; it swaps places with the old one and drives the menus. In a game, the pause menu's Player 1 row passes Player 1 to the next controller."),
-        (Icons.Photo, "Covers without coloured bands",
-            "A cover close to its tile's shape now fills the tile, so Switch covers no longer show red bands above and below. Others sit over a dark blurred copy instead of the console's colour."),
-        (Icons.Controller, "Switch games play inside Kestrel Lab",
-            "Ryujinx now runs inside Kestrel Lab, as MeloNX does on iPhone: the same loading screen, your controller settings and player order, and the pause card (hold Plus, or press Guide or Esc)."),
-        (Icons.Play, "Xbox 360, PS3 and Switch 2 in the game window",
-            "Xenia, RPCS3 and Lichii open inside Kestrel Lab's game window, without their own menus, and Kestrel Lab's pause card opens over them (Guide, Esc, or hold Start and Back)."),
-        (Icons.Close, "No more stuck emulator windows",
-            "Missing keys or firmware are said before a game starts. If an emulator shows an error, hangs or stops answering, Kestrel Lab closes it, says what went wrong and takes you back to the library."),
-        (Icons.Cloud, "Download several cloud games at once",
-            "Settings › Cloud Sync: tick one game or several in the cloud library (or Select all) and click Download ticked games. They download one after another, with which game of how many."),
+        (Icons.Grid, "Landscape tiles",
+            "Settings › Layout › Tile shape: choose Landscape to show each game's wide art from SteamGridDB in the controller grid, or keep Portrait box covers."),
+        (Icons.Photo, "Switch covers fit their tiles",
+            "The Switch tab's tiles now have the shape of Switch covers, so a cover fills its tile with nothing around it."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

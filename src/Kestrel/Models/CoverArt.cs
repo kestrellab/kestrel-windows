@@ -22,6 +22,37 @@ public static class CoverArt
 
     public static string FetchedPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-box.jpg");
 
+    /// Wide (920×430) art for landscape tiles, from SteamGridDB; ".none" beside it when it had none (tried again after
+    /// two weeks).
+    public static string WidePath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-wide.jpg");
+    private static string WideMissPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-wide.none");
+
+    public static bool NeedsWide(Game game) => !File.Exists(WidePath(game)) && !Declined(game)
+        && !(File.Exists(WideMissPath(game)) && DateTime.UtcNow - File.GetLastWriteTimeUtc(WideMissPath(game)) < TimeSpan.FromDays(14));
+
+    /// Looks up wide art for a game. A miss is remembered only when SteamGridDB answered.
+    public static async Task<Outcome> FetchWideAsync(Game game, CancellationToken cancel = default)
+    {
+        var failed = false;
+        foreach (var title in TitleTries(game.Title))
+        {
+            var (grids, ok) = await SteamGridDBAsync(title, exactOnly: true, limit: 1, cancel, "920x430,460x215");
+            failed |= !ok;
+            if (grids.FirstOrDefault() is CoverOption first && await DownloadOptionAsync(first, cancel) is byte[] data && Normalized(data) is byte[] jpeg)
+            {
+                await File.WriteAllBytesAsync(WidePath(game), jpeg, cancel);
+                File.Delete(WideMissPath(game));
+                return Outcome.Found;
+            }
+        }
+        if (failed) return Outcome.Failed;
+        await File.WriteAllTextAsync(WideMissPath(game), "", cancel);
+        return Outcome.NotFound;
+    }
+
+    /// The wide picture, decoded and cached like Load.
+    public static Bitmap? LoadWide(Game game, int width = 640) => File.Exists(WidePath(game)) ? LoadFile(WidePath(game), width) : null;
+
     /// The picture to show for a game, or null for the generated cover.
     public static string? PathFor(Game game)
     {
@@ -86,10 +117,10 @@ public static class CoverArt
     private static readonly Queue<string> CacheOrder = new();
 
     /// The decoded picture, scaled to at most `width` pixels across; cached.
-    public static Bitmap? Load(Game game, int width = 480)
+    public static Bitmap? Load(Game game, int width = 480) => PathFor(game) is string path ? LoadFile(path, width) : null;
+
+    private static Bitmap? LoadFile(string path, int width)
     {
-        var path = PathFor(game);
-        if (path == null) return null;
         var key = $"{path}|{File.GetLastWriteTimeUtc(path).Ticks}|{width}";
         lock (Cache)
             if (Cache.TryGetValue(key, out var cached)) return cached;
@@ -270,7 +301,7 @@ public static class CoverArt
 
     /// Portrait covers (600×900) from SteamGridDB for a title: the game it knows by that name, else (`exactOnly` off, or
     /// when its nearest guess starts the same way) its nearest guess. `ok`: the service answered.
-    private static async Task<(List<CoverOption> grids, bool ok)> SteamGridDBAsync(string title, bool exactOnly, int limit, CancellationToken cancel)
+    private static async Task<(List<CoverOption> grids, bool ok)> SteamGridDBAsync(string title, bool exactOnly, int limit, CancellationToken cancel, string dimensions = "600x900")
     {
         var none = new List<CoverOption>();
         if (AppVersion.SteamGridDBKey is not string key) return (none, true);
@@ -296,7 +327,7 @@ public static class CoverArt
                 match = games.FirstOrDefault(g => Key(g.Name) is var k && k.Length > 0 && (k.StartsWith(wanted, StringComparison.Ordinal) || wanted.StartsWith(k, StringComparison.Ordinal)));
             if ((match.Name == null || match.Name.Length == 0) && !exactOnly && games.Count > 0) match = games[0];
             if (match.Name == null || match.Name.Length == 0) return (none, true);
-            if (await Get($"grids/game/{match.Id}?dimensions=600x900&types=static&nsfw=false&humor=false") is not { ValueKind: JsonValueKind.Array } grids) return (none, true);
+            if (await Get($"grids/game/{match.Id}?dimensions={dimensions}&types=static&nsfw=false&humor=false") is not { ValueKind: JsonValueKind.Array } grids) return (none, true);
             return (grids.EnumerateArray().Take(limit)
                 .Select(g => new CoverOption("SteamGridDB", match.Name, g.GetProperty("url").GetString() ?? "", g.TryGetProperty("thumb", out var t) ? t.GetString() : null))
                 .Where(o => o.Url.Length > 0).ToList(), true);
