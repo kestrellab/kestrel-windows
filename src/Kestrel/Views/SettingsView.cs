@@ -428,6 +428,15 @@ public sealed class SettingsView : IPage
             settings.Save();
             if (settings.CheckForUpdates) _ = _app.CheckForUpdatesAsync(quiet: true);
         };
+        // Help and feedback (the iPhone's ContactDeveloperSection): an email with the details a reply needs, which the
+        // player reviews and sends themselves; their logs can go with it by hand.
+        if (Shows("About")) form.Children.Add(Section("Help and feedback",
+            "Opens an email to the developer in your mail app with your Kestrel Lab version, Windows version, language, controllers and how many games each console has: no game titles, file names or account details. Nothing is sent until you send it. For a problem, attach the newest file from the Logs folder.",
+            Row("Send feedback", Chevron(""), () => Open(DeveloperContact.MailTo(false, _app)), Icons.Sparkle),
+            Row("Report a problem", Chevron(""), () => Open(DeveloperContact.MailTo(true, _app)), Icons.Info),
+            Row("Copy the details", Chevron(""), () => { _ = _app.Window.Clipboard?.SetTextAsync(DeveloperContact.Details(_app)); ShowCopied(); }, Icons.Document),
+            Row("Open the Logs folder", KTheme.Icon(Icons.Folder, 14), () => OpenFolder(AppPaths.Logs))));
+
         if (Shows("About")) form.Children.Add(Section("About",
             "The update check asks this project's GitHub releases for the newest build; it sends nothing else, and the download is yours to start. Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges.",
             Labeled("Version", AppVersion.Full),
@@ -1400,4 +1409,38 @@ public sealed class SettingsView : IPage
                 break;
         }
     }
+
+    private void ShowCopied() => _app.Window.ShowToast("Copied: paste it into your message");
 }
+
+/// The developer's address and a report's details (the iPhone's DeveloperContact and DiagnosticReport). Counts only.
+public static class DeveloperContact
+{
+    public const string Email = "breaklinedev@gmail.com";
+
+    public static string Details(AppModel app)
+    {
+        var counts = app.Library.Games.GroupBy(g => g.System).OrderByDescending(g => g.Count()).Select(g => $"{g.Key.Tag()} {g.Count()}");
+        var pads = app.Pad.Seats.Select(s => s.Name).Where(n => n.Length > 0).ToList();
+        string free;
+        try { free = Game.FormatBytes(new DriveInfo(Path.GetPathRoot(AppPaths.Root)!).AvailableFreeSpace); } catch (Exception) { free = "?"; }
+        var memory = Game.FormatBytes(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+        return string.Join("\n", new[]
+        {
+            "Kestrel Lab " + AppVersion.Full,
+            $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription} · {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture} · {Environment.ProcessorCount} threads · {memory} memory",
+            $"Language {System.Globalization.CultureInfo.CurrentUICulture.Name} · region {System.Globalization.RegionInfo.CurrentRegion.TwoLetterISORegionName}",
+            "Games: " + (app.Library.Games.Count == 0 ? "none" : string.Join(", ", counts)),
+            "Controllers: " + (pads.Count == 0 ? "none" : string.Join(", ", pads)),
+            $"Free space {free}",
+        });
+    }
+
+    public static string MailTo(bool problem, AppModel app)
+    {
+        var subject = problem ? $"Kestrel Lab for Windows problem report ({AppVersion.Full})" : $"Kestrel Lab for Windows feedback ({AppVersion.Full})";
+        var opening = problem ? "What happened, and what were you doing just before? Which game and console?" : "Your idea or suggestion:";
+        var body = opening + "\n\n\n\n— Details, to help with the reply —\n" + Details(app);
+        return $"mailto:{Email}?subject={Uri.EscapeDataString(subject)}&body={Uri.EscapeDataString(body)}";
+    }
+
