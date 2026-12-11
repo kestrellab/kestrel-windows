@@ -62,9 +62,10 @@ case "${1:-}" in
               args=("CXX=g++ -static" "LIBS=-lpthread") ;;
   # Game engines: each runs the player's own game data.
   # ScummVM 2026.4.0: stable engines only, the classic adventure set (LITE=1), drawn in software, as on iPhone.
-  # Its archive and link lines are longer than Windows allows: response files (patch scummvm-0002).
+  # Its archive and link lines are longer than Windows allows: response files (patch scummvm-0002). Its makefile sets
+  # its own link flags, so winpthreads comes in statically through the linker driver.
   scummvm)    url=https://github.com/scummvm/scummvm;               rev=7d2709da5136866589f7602f5f5a7b17de03420e; dir=backends/platform/libretro
-              args=(FORCE_OPENGLNONE=1 NO_WIP=1 USE_CLOUD=0 LITE=1) ;;
+              args=(FORCE_OPENGLNONE=1 NO_WIP=1 USE_CLOUD=0 LITE=1 "LD=g++ -static") ;;
   prboom)     url=https://github.com/libretro/libretro-prboom;      rev=ab781e69a8bdb1e8b086df960b09a786f69850f1; dir=. ;;
   tyrquake)   url=https://github.com/libretro/tyrquake;             rev=956701d7ddddeb57f3ace660482c053c78c07418; dir=.; license=LICENSE.txt ;;
   ecwolf)     url=https://github.com/libretro/ecwolf;               rev=0cccd9a85d7ffa33fb695691a8a5db246606518c; dir=src/libretro; license=docs/license-gpl.txt ;;
