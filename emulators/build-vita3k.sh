@@ -34,7 +34,7 @@ cmake -S . -B build -G Ninja \
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
   -DCMAKE_PREFIX_PATH=/clang64 \
   -DUSE_DISCORD_RICH_PRESENCE=OFF -DVITA3K_USE_SYSTEM_FFMPEG=ON -DBUILD_TESTING=OFF
-ninja -C build vita3k
+ninja -C build -k 0 vita3k
 exe=$(find build -name Vita3K.exe -path '*/bin/*' | head -1)
 [[ -n "$exe" ]] || { echo "Vita3K.exe is missing"; exit 1; }
 bindir=$(dirname "$exe")

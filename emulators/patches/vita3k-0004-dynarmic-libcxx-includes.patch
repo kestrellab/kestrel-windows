@@ -1,0 +1,13 @@
+diff --git a/external/dynarmic/src/dynarmic/ir/ir_emitter.h b/external/dynarmic/src/dynarmic/ir/ir_emitter.h
+index d37df24..227b2e9 100644
+--- a/external/dynarmic/src/dynarmic/ir/ir_emitter.h
++++ b/external/dynarmic/src/dynarmic/ir/ir_emitter.h
+@@ -5,6 +5,8 @@
+ 
+ #pragma once
+ 
++#include <vector>
++
+ #include <mcl/stdint.hpp>
+ 
+ #include "dynarmic/ir/acc_type.h"
