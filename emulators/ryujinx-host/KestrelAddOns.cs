@@ -121,7 +121,7 @@ namespace Kestrel.RyujinxHost
                 ApplicationControlProperty nacp = new();
                 using UniqueRef<IFile> nacpFile = new();
                 control.OpenFileSystem(NcaSectionType.Data, IntegrityCheckLevel.None).OpenFile(ref nacpFile.Ref, "/control.nacp".ToU8Span(), OpenMode.Read).ThrowIfFailure();
-                nacpFile.Get.Read(out _, 0, SpanHelpers.AsByteSpan(ref nacp), ReadOption.None).ThrowIfFailure();
+                nacpFile.Get.Read(out _, 0, LibHac.Common.SpanHelpers.AsByteSpan(ref nacp), ReadOption.None).ThrowIfFailure();
                 return nacp.DisplayVersionString.ToString();
             }
             catch (Exception) { return ""; }
