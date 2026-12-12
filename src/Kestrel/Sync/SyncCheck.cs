@@ -85,6 +85,23 @@ public static class SyncCheck
             var again = SyncLibrary.ParseCatalog(JsonDocument.Parse(SyncWire.Catalog(new SyncCatalog(2, 1, pc, new(), new()) { Forgotten = new() { ["X"] = 7 } })).RootElement);
             Expect(again.Forgotten.GetValueOrDefault("X") == 7, "forgotten devices in this PC's own list are kept");
             Expect(!Encoding.UTF8.GetString(SyncWire.Catalog(new SyncCatalog(2, 1, pc, new(), new()))).Contains("forgotten"), "nothing is written when none were");
+            // A save written here while a sync is already bringing another device's is kept, and recorded by the next pass.
+            var mineNow = Mine()!.Saves[key]["battery"];
+            var busyPhone = Guid.NewGuid();
+            SaveRevision Next(string text, ulong tick) => new(Guid.NewGuid(), busyPhone, "Phone", new(mineNow.Clock) { [busyPhone] = tick }, DateTime.UtcNow.AddHours(-2), new() { ["sav"] = Save(text) });
+            Write(busyPhone, 1, Next("phone's next save", 1));
+            SyncEngine.Result SyncWhile(Action during, Guid? playing = null) => new SyncEngine(work, pc, "PC", CancellationToken.None) { PlayingNow = () => playing }
+                .Run(new[] { game }, new HashSet<Guid>(), null, text => { if (text.StartsWith("Restoring Battery", StringComparison.Ordinal)) during(); });
+            result = SyncWhile(() => { }, game.Id);
+            Expect(Here() == "newer save" && result.Restored == 0 && !result.Again, "a game started during a sync keeps its save while it is played");
+            result = SyncWhile(() => File.WriteAllText(battery, "saved here during the sync"));
+            Expect(Here() == "saved here during the sync" && result.Restored == 0 && result.Again, "a save written during a sync isn't replaced, and another pass is asked for");
+            result = Sync();
+            Expect(Here() == "saved here during the sync" && result.Conflicts.Count == 1 && !result.Again, "the next pass records it and offers both versions");
+            result = new SyncEngine(work, pc, "PC", CancellationToken.None).Run(new[] { game }, new HashSet<Guid>(),
+                new SyncChoice(result.Conflicts[0], result.Conflicts[0].Versions.First(v => v.Device != pc).Id), _ => { });
+            Expect(Here() == "phone's next save" && result.Conflicts.Count == 0, "choosing the phone's version puts it in place");
+
             var name = SyncLayout.Save("nes", new string('漢', 200), "battery", "sav", string.Concat(Enumerable.Repeat("👩‍👩‍👧‍👦", 60)), DateTime.UtcNow, romBlob.Hash);
             Expect(name.Split('/').All(part => Encoding.UTF8.GetByteCount(part) <= 255) && !name.Contains('�'), "long titles and device names fit in 255 bytes");
 

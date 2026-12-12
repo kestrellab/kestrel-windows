@@ -76,10 +76,15 @@ public sealed class AppModel
         SyncNow();
     }
 
+    private bool _syncAgain;
+
     /// One pass in the background. Quiet passes (on launch, after playing) only speak up about a problem or a conflict.
     public async void SyncNow(Sync.SyncChoice? choice = null, bool quiet = false)
     {
-        if (Syncing || !Settings.SyncBothWays || Settings.EffectiveSyncFolder is not string folder) return;
+        // Asked for while one runs (a game was just closed, say): another follows it.
+        if (Syncing) { _syncAgain = true; return; }
+        if (!Settings.SyncBothWays || Settings.EffectiveSyncFolder is not string folder) return;
+        _syncAgain = false;
         if (Settings.SyncDeviceId == null) { Settings.SyncDeviceId = Guid.NewGuid(); Settings.Save(); }
         var writer = Settings.SyncDeviceId.Value;
         var games = Library.Games.ToList();
@@ -98,9 +103,12 @@ public sealed class AppModel
         SyncChanged?.Invoke();
         try
         {
-            var result = await Task.Run(() => NewEngine(folder, writer)
+            var engine = NewEngine(folder, writer);
+            engine.PlayingNow = () => _playing;
+            var result = await Task.Run(() => engine
                 .Run(games, busy, choice, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); }), send, ask));
             ready = result.Ready;
+            _syncAgain |= result.Again;
             // What is here by now isn't asked for any more. Something asked for while this sync ran stays.
             Settings.SyncWantGames.RemoveAll(key => ask.WantGames.Contains(key) && !ready.WantGames.Contains(key));
             foreach (var path in ask.WantFiles.Keys.Where(p => !ready.WantFiles.ContainsKey(p))) Settings.SyncWantFiles.Remove(path);
@@ -128,7 +136,8 @@ public sealed class AppModel
             SyncFraction = null;
             SyncChanged?.Invoke();
         }
-        if (ready != null) BringReady(ready);
+        if (_syncAgain && _playing == null) SyncNow(quiet: true);
+        else if (ready != null) BringReady(ready);
     }
 
     private Avalonia.Threading.DispatcherTimer? _steamTimer;

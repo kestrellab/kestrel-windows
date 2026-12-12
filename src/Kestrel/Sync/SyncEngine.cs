@@ -591,7 +591,22 @@ public sealed partial class SyncEngine
 
     // MARK: One pass
 
-    public sealed record Result(List<SyncConflict> Conflicts, int Uploaded, int Restored, SyncReady Ready);
+    /// `Again`: a save changed here while the sync ran, so it was left alone; another pass records it.
+    public sealed record Result(List<SyncConflict> Conflicts, int Uploaded, int Restored, SyncReady Ready, bool Again = false);
+
+    /// The game being played at this moment: one can start after the sync did.
+    public Func<Guid?> PlayingNow = () => null;
+    private bool _again;
+
+    /// Whether a save is still what this pass recorded: one written since would be lost if another device's replaced it.
+    private bool Unchanged(string title, IReadOnlyDictionary<string, SyncBlob> recorded, Func<Dictionary<string, SyncBlob>?> now)
+    {
+        try { if (Same(now() ?? new(), recorded.ToDictionary(p => p.Key, p => p.Value))) return true; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log.Write("sync: " + error.Message); }
+        Log.Write("sync: left alone, as it changed during the sync: " + title);
+        _again = true;
+        return false;
+    }
 
     /// `busy`: games being played, whose saves are left alone this time.
     /// Games and bytes sent or fetched, for the bar and the line shown while syncing.
@@ -816,7 +831,13 @@ public sealed partial class SyncEngine
                 {
                     status("Restoring " + SlotTitle(name) + " of " + library[key].Title);
                     var staged = Download(winner.Files);
-                    try { Install(name, id, winner, staged); }
+                    try
+                    {
+                        // Being played since the sync began: the sync after it records what it saves.
+                        if (PlayingNow() == id) continue;
+                        if (!Unchanged(SlotTitle(name) + " of " + library[key].Title, current, () => Slots(id).GetValueOrDefault(name)?.Blobs)) continue;
+                        Install(name, id, winner, staged);
+                    }
                     finally { try { Directory.Delete(staged, recursive: true); } catch (IOException) { } }
                     restored++;
                 }
@@ -854,7 +875,7 @@ public sealed partial class SyncEngine
         if (_onSystemDrive && CloudFiles.HasPlaceholders(_root)) CloudFiles.FreeFolder(_root);
         if (!_objects.Contains(SyncLayout.ReadMe))
             try { File.WriteAllText(Full(SyncLayout.ReadMe), SyncLayout.ReadMeText); } catch (IOException) { }
-        return new Result(conflicts.OrderBy(c => c.Title).ThenBy(c => c.Slot, StringComparer.Ordinal).ToList(), uploaded, restored, ready);
+        return new Result(conflicts.OrderBy(c => c.Title).ThenBy(c => c.Slot, StringComparer.Ordinal).ToList(), uploaded, restored, ready, _again);
     }
 
     // MARK: Console storage
@@ -930,7 +951,19 @@ public sealed partial class SyncEngine
             {
                 status("Restoring " + ConsoleStorage.Title(name));
                 var staged = Download(winner.Files);
-                try { ConsoleStorage.Install(name, winner, staged); }
+                try
+                {
+                    // An emulator may have these open by now.
+                    if (PlayingNow() != null) return restored;
+                    if (!Unchanged(ConsoleStorage.Title(name), current, () =>
+                    {
+                        if (!ConsoleStorage.Slots().TryGetValue(name, out var there)) return null;
+                        var entry = new LocalFiles();
+                        foreach (var (file, path) in there) Include(path, file, entry);
+                        return entry.Blobs;
+                    })) continue;
+                    ConsoleStorage.Install(name, winner, staged);
+                }
                 finally { try { if (Directory.Exists(staged)) Directory.Delete(staged, recursive: true); } catch (IOException) { } }
                 restored++;
             }
