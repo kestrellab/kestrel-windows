@@ -1246,10 +1246,11 @@ public sealed unsafe class LibretroCore : IDisposable
                 return Computer.Key(id);
             case DeviceMouse when core.UsesComputerInput && port == 0:
                 return Computer.Mouse(id);
-            case DevicePointer when port == 0 && index == 0:
-                // Wii motion aims while the mouse rests.
-                if (id < 2 && WiiMotion.AimActive && System.Environment.TickCount64 > MouseAimUntil)
+            case DevicePointer when (port == 0 || port == WiiMotion.Player) && index == 0:
+                // Wii motion aims the chosen player's Remote while the mouse rests; the mouse is Player 1's.
+                if (port == WiiMotion.Player && id < 2 && WiiMotion.AimActive && System.Environment.TickCount64 > MouseAimUntil)
                     return id == 0 ? WiiMotion.AimX : WiiMotion.AimY;
+                if (port != 0) return 0;
                 return id switch
                 {
                     0 => PointerX,

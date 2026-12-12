@@ -44,6 +44,8 @@ public sealed class GamePreferences
     /// Wii: pointing the controller moves the Wii pointer (the mouse still wins while it moves).
     public bool AimWithMotion { get; set; } = true;
     public double MotionSensitivity { get; set; } = 1;
+    /// Wii: the player (1 to 4) whose Wii Remote gets the motion and aiming, and whose controller or phone gives it.
+    public int MotionPlayer { get; set; } = 1;
     public static readonly double[] Sensitivities = { 0.5, 0.75, 1, 1.25, 1.5, 2 };
     /// Wii: pointing up moves the pointer down.
     public bool MotionInvert { get; set; }

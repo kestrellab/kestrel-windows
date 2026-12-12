@@ -465,10 +465,10 @@ internal sealed class PhonePad
     /// The app's gyro (deg/s) and accelerometer (g, gravity included, as Core Motion reports it: flat face up is
     /// (0,0,-1)), in the phone's own axes (x across the screen, y up it, z out of it), held sideways with the home bar
     /// on the right. Turned into the SDL controller frame (+X right, +Y up out of the face, +Z toward the player; the
-    /// accelerometer as the reaction to gravity) and fed like a gyro controller's, while this phone is Player 1.
+    /// accelerometer as the reaction to gravity) and fed like a gyro controller's, while this phone is the motion player (WiiMotion.Player).
     private void Motion(JsonElement m)
     {
-        if (!Emulation.WiiMotion.WantsControllerGyro || _server.PlayerOf(_padName) != 1) return;
+        if (!Emulation.WiiMotion.WantsControllerGyro || _server.PlayerOf(_padName) != Emulation.WiiMotion.Player + 1) return;
         if (!m.TryGetProperty("g", out var g) || !m.TryGetProperty("a", out var a) || g.GetArrayLength() < 3 || a.GetArrayLength() < 3) return;
         var now = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
         var dt = _lastMotion > 0 ? now - _lastMotion : 0;

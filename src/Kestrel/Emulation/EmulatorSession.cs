@@ -1107,7 +1107,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     private int ButtonsFor(int port)
     {
         var raw = _pad.PadButtons(port);
-        if (port == 0 && WiiMotion.Enabled) raw = RecenterCombo(raw);
+        if (port == WiiMotion.Player && WiiMotion.Enabled) raw = RecenterCombo(raw);
         if (port == 0 && TriggerRewind && (raw & BothTriggers) == BothTriggers) raw &= ~BothTriggers;
         var pad = Remap(raw);
         if (port != 0) return pad;

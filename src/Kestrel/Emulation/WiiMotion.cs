@@ -17,6 +17,9 @@ public static class WiiMotion
     /// Which source feeds the running game; none when motion is off or the game isn't a Wii game.
     public static GamePreferences.MotionSource Source { get; private set; } = GamePreferences.MotionSource.off;
     public static bool Enabled => Source != GamePreferences.MotionSource.off;
+    /// The Wii Remote (libretro port, 0 to 3) that gets the motion and aiming: GamePreferences.MotionPlayer - 1. That
+    /// player's controller (or phone) gives the gyro.
+    public static int Player { get; private set; }
     /// A Wii game is running: Dolphin is given the sensor interface (it answers "no sensors" while motion is off),
     /// so motion can be turned on from the pause card. No other core is offered it.
     public static bool Offered { get; private set; }
@@ -61,6 +64,7 @@ public static class WiiMotion
         {
             Offered = game?.System == GameSystem.wii;
             Source = source;
+            Player = Math.Clamp((prefs?.MotionPlayer ?? 1) - 1, 0, 3);
             _aim = source != GamePreferences.MotionSource.off && prefs!.AimWithMotion;
             var sensitivity = Math.Clamp(prefs?.MotionSensitivity ?? 1, 0.25, 4);
             _yawRange = 25 * Math.PI / 180 / sensitivity;
@@ -140,7 +144,7 @@ public static class WiiMotion
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static byte SetSensorState(uint port, uint action, uint rate)
     {
-        if (port != 0 || action > 3) return 0;
+        if (port != Player || action > 3) return 0;
         lock (Lock)
         {
             if (!Enabled) return 0;
@@ -154,7 +158,7 @@ public static class WiiMotion
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
     private static float GetSensorInput(uint port, uint id)
     {
-        if (port != 0 || id > 5) return 0;
+        if (port != Player || id > 5) return 0;
         lock (Lock)
         {
             if (!Enabled) return id == 2 ? 1 : 0;
