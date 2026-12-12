@@ -641,6 +641,12 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
             }
             if (Core.PendingAudio > input.Length) input = new short[Core.PendingAudio];
             count = Core.TakeAudio(input);
+            if (_recorder is { } recorder)
+            {
+                // Recording: a GPU core shown straight in the window reads its picture back each frame (only now).
+                if (Core.Presenter is { Active: true }) Core.CaptureGpuFrame();
+                lock (Core.FrameLock) recorder.Add(Core.Frame, Core.FrameWidth, Core.FrameHeight, input.AsSpan(0, count), rate);
+            }
             if (_audioDevice != 0 && count > 0)
             {
                 output.Clear();
@@ -698,6 +704,12 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
             }
         }
         display?.Dispose();
+        // The game closed while recording: the video is finished and closed before the core goes.
+        if (_recorder is { } open)
+        {
+            _recorder = null;
+            if (!open.StopAsync().Wait(TimeSpan.FromSeconds(15))) Log.Write("record: still writing as the game closed");
+        }
     }
 
     /// Settings › Playing › Smooth frame pacing (or KESTREL_PACING=display).
@@ -970,6 +982,36 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
     }
 
     public Task<byte[]?> SaveStateAsync() => Invoke(() => { Core.CaptureGpuFrame(); return Core.Serialize(); });
+
+    // MARK: Recording
+
+    private volatile GameRecorder? _recorder;
+
+    /// A recording is running (since RecordingStarted).
+    public bool Recording => _recorder != null;
+    public DateTime? RecordingStarted => _recorder?.Started;
+
+    /// Starts recording the game to an MP4 in Videos\Kestrel Lab: its path, or an exception with the reason.
+    public Task<string> StartRecordingAsync() => Invoke(() =>
+    {
+        if (_recorder is { } running) return running.Path;
+        Core.CaptureGpuFrame();
+        int width, height;
+        lock (Core.FrameLock) { width = Core.FrameWidth; height = Core.FrameHeight; }
+        var folder = AppPaths.Ensure(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Kestrel Lab"));
+        var name = string.Concat(Game.DisplayTitle.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        var path = Path.Combine(folder, $"{name} {DateTime.Now:yyyy-MM-dd HH.mm.ss}.mp4");
+        var fps = Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
+        _recorder = GameRecorder.Start(path, width, height, Core.AspectRatio, fps);
+        return path;
+    });
+
+    /// Ends the recording: the video's path once it is written, or null if there was none or it failed.
+    public async Task<string?> StopRecordingAsync()
+    {
+        var recorder = await Invoke(() => { var r = _recorder; _recorder = null; return r; });
+        return recorder == null ? null : await recorder.StopAsync();
+    }
 
     /// Brings the core's picture up to date for a screenshot (GPU cores shown straight in the window don't keep it).
     public Task<bool> CaptureAsync() => Invoke(() => { Core.CaptureGpuFrame(); return true; });

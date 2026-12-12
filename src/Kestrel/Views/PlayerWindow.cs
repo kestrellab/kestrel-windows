@@ -336,6 +336,24 @@ public sealed class PlayerWindow : Window
         catch (Exception error) { ShowToast("Couldn't save the screenshot"); Log.Write("screenshot: " + error.Message); }
     }
 
+    /// F9: starts or ends a recording of the game (picture and sound) as an MP4 in Videos\Kestrel Lab.
+    private async void ToggleRecording()
+    {
+        if (_session.Recording)
+        {
+            ShowToast("Saving the video…");
+            var path = await _session.StopRecordingAsync();
+            ShowToast(path != null ? "Video saved to Videos\\Kestrel Lab" : "Couldn't save the video");
+            return;
+        }
+        try
+        {
+            await _session.StartRecordingAsync();
+            ShowToast("Recording · F9 to stop");
+        }
+        catch (Exception error) { ShowToast("Couldn't start recording"); Log.Write("record: " + error.Message); }
+    }
+
     private int _playedSeconds;
     private bool _autoSaving;
     // The frame counter: whole frames a second, read once a second.
@@ -460,6 +478,7 @@ public sealed class PlayerWindow : Window
         if (_computerKeys && ComputerKeyDown(e.Key)) return;
         if (e.Key == Key.Escape) { Pause(); return; }
         if (e.Key == Key.F12 && KeyboardButton(e.Key) == null) { SaveScreenshot(); return; }
+        if (e.Key == Key.F9 && KeyboardButton(e.Key) == null) { ToggleRecording(); return; }
         if (WiiMotion.Enabled && e.Key.ToString() == _app.Settings.RecenterKey && KeyboardButton(e.Key) == null)
         {
             WiiMotion.Recenter();
@@ -737,8 +756,8 @@ public sealed class PlayerWindow : Window
                 settingsRow.Children.Add(cheats.Pad(3, 0, 0, 0));
             }
             var hint = KTheme.Body(_session.CanRewind
-                ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind. F12 saves a screenshot."
-                : "Hold Tab to fast-forward. F12 saves a screenshot.", 11.5, opacity: 0.5);
+                ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind. F12 saves a screenshot, F9 records."
+                : "Hold Tab to fast-forward. F12 saves a screenshot, F9 records.", 11.5, opacity: 0.5);
             hint.TextWrapping = TextWrapping.Wrap;
             // More than one controller: pass Player 1 to the next one, round all of them (iOS's pause menu row).
             var seats = _app.Pad.Seats;
