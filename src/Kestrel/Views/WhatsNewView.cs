@@ -19,6 +19,8 @@ public sealed class WhatsNewView : IPage
             "Rewind in the pause menu shows the last minute or so as a strip of pictures. Pick a moment and play from there; Undo load takes you back."),
         (Icons.Plus, "3DS updates and DLC",
             "Add a 3DS game's update or DLC (.cia) like any file, or use Add updates or DLC on its page, and it's installed for that game."),
+        (Icons.Wifi, "Online play on community servers",
+            "DS, Wii, Dreamcast and GameCube games can go online again through servers run by volunteers. It's off until you turn it on, in Settings › Playing › Online or on a game's page."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

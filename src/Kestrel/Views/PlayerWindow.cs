@@ -737,7 +737,7 @@ public sealed class PlayerWindow : Window
         header.Children.Add(status);
         header.Children.Add(UI.HStack(6, MainWindow.MarkImage(22), KTheme.Display("Paused", 16, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center)));
 
-        var system = KTheme.Mono(game.System.Name(), 12, FontWeight.Bold);
+        var system = KTheme.Mono(game.System.Name() + (_session.IsOnline ? " · Online" : ""), 12, FontWeight.Bold);
         system.Foreground = new SolidColorBrush(KTheme.V);
         var title = KTheme.Display(game.DisplayTitle, 20);
         title.TextWrapping = TextWrapping.Wrap;
@@ -877,12 +877,14 @@ public sealed class PlayerWindow : Window
             top.Children.Add(ActionTile(PauseItem.exit, "Exit game", Icons.Close, destructive: true).Pad(3, 0, 0, 0));
             var saves = new UniformGrid { Columns = 2 };
             saves.Children.Add(ActionTile(PauseItem.save, "Save state", Icons.SaveState).Pad(0, 0, 3, 0));
-            var load = ActionTile(PauseItem.load, Achievements.BlocksAssists ? "Load state · not in hardcore" : "Load state", Icons.LoadState);
-            if (_latestSlot == null || Achievements.BlocksAssists) load.Opacity = 0.45;
+            var load = ActionTile(PauseItem.load, _session.IsOnline ? "Load state · off online" : Achievements.BlocksAssists ? "Load state · not in hardcore" : "Load state", Icons.LoadState);
+            if (_latestSlot == null || Achievements.BlocksAssists || _session.IsOnline) load.Opacity = 0.45;
             saves.Children.Add(load.Pad(3, 0, 0, 0));
             var time = new UniformGrid { Columns = 2 };
             var speed = _session.Speed;
-            time.Children.Add(ActionTile(PauseItem.speed, speed == 1 ? "Fast forward" : $"Fast forward · {speed}×", Icons.FastForward).Pad(0, 0, 3, 0));
+            var fast = ActionTile(PauseItem.speed, _session.IsOnline ? "Fast forward · off online" : speed == 1 ? "Fast forward" : $"Fast forward · {speed}×", Icons.FastForward);
+            if (_session.IsOnline) fast.Opacity = 0.45;
+            time.Children.Add(fast.Pad(0, 0, 3, 0));
             var rewind = ActionTile(PauseItem.rewind, "Rewind", Icons.Rewind);
             if (!_session.CanRewind) rewind.Opacity = 0.45;
             time.Children.Add(rewind.Pad(3, 0, 0, 0));
@@ -905,8 +907,8 @@ public sealed class PlayerWindow : Window
             if (GameCheats.Supports(game.System))
             {
                 var on = GameCheats.For(game.Id).Count(cheat => cheat.Enabled);
-                var cheats = ActionTile(PauseItem.cheats, Achievements.BlocksAssists ? "Cheats · off in hardcore" : on > 0 ? $"Cheats · {on} on" : "Cheats", Icons.Code);
-                if (Achievements.BlocksAssists) cheats.Opacity = 0.45;
+                var cheats = ActionTile(PauseItem.cheats, _session.IsOnline ? "Cheats · off online" : Achievements.BlocksAssists ? "Cheats · off in hardcore" : on > 0 ? $"Cheats · {on} on" : "Cheats", Icons.Code);
+                if (Achievements.BlocksAssists || _session.IsOnline) cheats.Opacity = 0.45;
                 settingsRow.Children.Add(cheats.Pad(3, 0, 0, 0));
             }
             var hint = KTheme.Body(_session.CanRewind
@@ -929,7 +931,7 @@ public sealed class PlayerWindow : Window
             }) : null;
             // Kestrel netplay: host this game for friends with a code, or leave.
             var net = _session.Netplay;
-            Control? onlineRow = net != null || (_session.SupportsNetplay && Netplay.LobbyClient.Available && !_session.PlayedAsGuest)
+            Control? onlineRow = net != null || (!_session.IsOnline && _session.SupportsNetplay && Netplay.LobbyClient.Available && !_session.PlayedAsGuest)
                 ? ActionRow(PauseItem.online, net == null ? "Play online · friends join with a code"
                     : net.IsHost ? $"Online · room {net.Code} · {net.Players} playing · stop" : "Online · leave the game", Icons.Wifi).With(b =>
                 {
@@ -2086,6 +2088,7 @@ public sealed class PlayerWindow : Window
                 break;
             case PauseItem.cheats:
                 if (_app.Locked) { ShowToast("Kid mode is on"); return; }
+                if (_session.IsOnline) { ShowToast("Cheats are off while a game plays online"); return; }
                 if (Achievements.BlocksAssists) { ShowToast("Cheats are off in RetroAchievements hardcore"); return; }
                 _cheats = GameCheats.For(_session.Game.Id);
                 _cheatScroll = default;
@@ -2125,6 +2128,7 @@ public sealed class PlayerWindow : Window
                 BuildPauseCard();
                 break;
             case PauseItem.speed:
+                if (_session.IsOnline) { ShowToast("Fast-forward is off while a game plays online"); return; }
                 // 1x, then up to the game's fast-forward speed (Game settings); the card stays open to pick.
                 _session.Speed = _session.NextSpeed(_session.Speed);
                 BuildPauseCard();
@@ -2133,6 +2137,7 @@ public sealed class PlayerWindow : Window
                 await OpenTimeline();
                 break;
             case PauseItem.load:
+                if (_session.IsOnline) { ShowToast("Save states can't be loaded while a game plays online"); return; }
                 if (Achievements.BlocksAssists) { ShowToast("Save states can't be loaded in RetroAchievements hardcore"); return; }
                 if (_latestSlot == null) return;
                 OpenPicker();
@@ -2146,6 +2151,7 @@ public sealed class PlayerWindow : Window
 
     private async Task OpenTimeline()
     {
+        if (_session.IsOnline) { ShowToast("Rewind is off while a game plays online"); return; }
         if (!_session.CanRewind || _timelineOpening) return;
         if (_session.Netplay != null) { ShowToast("Rewind is off while you play online"); return; }
         _timelineOpening = true;

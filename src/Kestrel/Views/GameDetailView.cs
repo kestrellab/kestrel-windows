@@ -231,6 +231,9 @@ public sealed class GameDetailView : IPage
             // Not for a game kept as a folder (PS3, PS Vita): those are always what they are.
             if (File.Exists(game.Path) && game.System is not (GameSystem.ps3 or GameSystem.vita))
                 cells.Children.Add(Focusable(Cell("Change console", Icons.Controller), () => _ = ChangeConsoleAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            // Online through community servers (Settings › Playing › Online): this game's own choice.
+            if (Emulation.OnlinePlay.ConsoleOf(game.System) != null)
+                cells.Children.Add(Focusable(Cell(Emulation.OnlinePlay.IsOn(game.System, game.Id) ? "Online play · on" : "Online play · off", Icons.Wifi), () => _ = ChooseOnlineAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(CoverArt.PathFor(game) != null
                 ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
@@ -451,6 +454,19 @@ public sealed class GameDetailView : IPage
         var paths = files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
         if (paths.Count == 0) return;
         await _app.ImportAsync(paths);
+        Rebuild();
+    }
+
+    private async Task ChooseOnlineAsync()
+    {
+        if (Emulation.OnlinePlay.ConsoleOf(_game.System) is not { } console) return;
+        var all = Emulation.OnlinePlay.Current.NoticeAccepted && Emulation.OnlinePlay.EnabledForAll(console);
+        var chosen = Emulation.OnlinePlay.GameChoice(_game.Id) switch { null => 0, true => 1, _ => 2 };
+        var picked = await PadList.ChooseAsync(_app.Window, Emulation.OnlinePlay.FeatureName(console),
+            new[] { $"As in Settings ({(all ? "on" : "off")})", "On for this game", "Off for this game" }, chosen, _game.DisplayTitle);
+        if (picked < 0) return;
+        if ((picked == 1 || (picked == 0 && all)) && !await SettingsView.AcceptOnlineNoticeAsync(_app.Window)) return;
+        Emulation.OnlinePlay.SetGameChoice(_game.Id, picked == 0 ? null : picked == 1);
         Rebuild();
     }
 
