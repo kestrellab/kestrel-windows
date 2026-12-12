@@ -89,7 +89,7 @@ step. "Emu" steps are the emulators session's (cores, Emulation/*, hosted emulat
 | B13 | Kid and kiosk modes | App | Hide settings, lock the library |
 | P1 | Languages | App | The iPhone's 9 languages (1,393 strings) |
 | P2 | Crash reports and a watchdog | Emu (App: the report screen) | A frozen game is caught and ended with its save kept |
-| P3 | Rewind everywhere | Emu (App: the timeline) | Rewind for N64, PSP, Dreamcast, Saturn and GameCube (compressed, on a budget); the iPhone's timeline view |
+| P3 | Rewind everywhere. **Engine done 2026-12-12** (DeltaRewindHistory: the newest state whole, older ones as compressed XOR changes, 256 MB; checkpoints spaced by how long the core takes to save and taken when the frame has time to spare; Wii too. Tested: Star Fox 64, 16 MB states, about 300 KB a checkpoint every quarter second, full speed, Backspace went back 8 s; Mario Kart: Double Dash!!, 83 MB states, 2 to 5 MB a checkpoint about a second apart, 60 fps, back 5.5 s in 7 steps with the picture intact. CI self-test: states come back byte for byte. PSP, Dreamcast and Saturn untested: no games) | Emu (App: the timeline) | Rewind for N64, PSP, Dreamcast, Saturn and GameCube (compressed, on a budget); the iPhone's timeline view |
 | P4 | Console-storage saves | Emu | Export and sync for Switch, Wii, Wii U, PSP and Vita |
 | P5 | Online services | Emu | Wii and DS online through replacement servers, Switch local wireless, Dreamcast online |
 | P6 | More formats | Emu (App: the picker) | .nsz and .xcz; a console picker for files that can't be placed |
