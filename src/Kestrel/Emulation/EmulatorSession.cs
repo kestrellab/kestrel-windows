@@ -594,8 +594,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
             {
                 IsRewinding = false;
                 if (_rewoundSteps > 0 && Environment.GetEnvironmentVariable("KESTREL_PERF") == "1")
-                    Log.Write($"rewind: back {_rewoundFrom - _frame} frames in {_rewoundSteps} steps");
-                _rewoundSteps = 0;
+                    Log.Write($"rewind: back {_rewoundFrom - _frame} frames in {_rewoundSteps} steps, {_rewoundFlat} without a picture");
+                _rewoundSteps = _rewoundFlat = 0;
             }
 
             // Fast-forward runs several frames per pass and keeps only the last one's sound, so the sound card still
@@ -813,7 +813,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     }
 
     private int _largeFailures;
-    private int _rewoundSteps;
+    private int _rewoundSteps, _rewoundFlat;
     private long _rewoundFrom;
 
     /// A checkpoint for the large-state consoles, once due: when the frame has `slack` seconds left for it, or
@@ -914,10 +914,18 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
             if (!Core.Unserialize(entry.RestoreData())) return;
             _frame = entry.Frame;
         }
+        // GameCube and Wii show a flat purple for the first frames after loading (DrawsAnew): those aren't shown.
+        if (DrawsAnew)
+        {
+            Core.SkipVideo = true;
+            try { for (var i = 0; i < 3; i++) { Core.Run(); _frame++; } }
+            finally { Core.SkipVideo = false; }
+        }
         // One silent frame for the picture.
         Core.Run();
         _frame++;
         Core.TakeAudio(Span<short>.Empty); // its sound is dropped
+        if (DrawsAnew && Environment.GetEnvironmentVariable("KESTREL_PERF") == "1" && ShowsNothing()) _rewoundFlat++;
         _resamplePosition = 0;
     }
 
