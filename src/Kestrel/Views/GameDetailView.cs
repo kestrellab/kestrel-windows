@@ -124,6 +124,7 @@ public sealed class GameDetailView : IPage
         if (game.PlaySeconds > 0) Chip(Icons.Hourglass, $"{Game.PlaytimeText(game.PlaySeconds)} played");
         Chip(Icons.Drive, game.SizeText);
         if (game.FactsText is string facts) Chip(Icons.Info, facts);
+        if (!string.IsNullOrEmpty(game.Developer)) Chip(Icons.Code, game.Developer!);
         Chip(Icons.Calendar, $"Added {game.AddedAt.ToLocalTime():MMM d, yyyy}");
         // Checked against No-Intro or Redump (GameVerification): a check when it matches, "Unverified" when it isn't listed.
         var verified = GameVerification.For(game);
@@ -189,7 +190,7 @@ public sealed class GameDetailView : IPage
             try { DesktopShortcut.Create(_game); _app.Window.ShowToast("On your desktop: it opens this game"); }
             catch (Exception error) { Models.Log.Write("shortcut: " + error.Message); _app.Window.ShowToast("Couldn't make the shortcut"); }
         }, 18, 1.03).Pad(5, 5, 5, 5));
-        cells.Children.Add(Focusable(Cell("Year, genre, players", Icons.Info), () => _ = EditFactsAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+        cells.Children.Add(Focusable(Cell("Year, genre, developer", Icons.Info), () => _ = EditFactsAsync(), 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(CoverArt.PathFor(game) != null
             ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
@@ -595,16 +596,17 @@ public sealed class GameDetailView : IPage
     private async Task EditFactsAsync()
     {
         var game = _game;
-        var answers = await TextPrompt.AskAsync(_app.Window, "Year, genre and players", new[]
+        var answers = await TextPrompt.AskAsync(_app.Window, "About this game", new[]
         {
             ("Release year", game.ReleaseYear?.ToString() ?? ""),
             ("Genre", game.Genre ?? ""),
             ("Number of players", game.Players?.ToString() ?? ""),
+            ("Developer", game.Developer ?? ""),
         });
         if (answers == null) return;
         int? year = int.TryParse(answers[0].Trim(), out var y) && y is >= 1950 and <= 2100 ? y : null;
         int? players = int.TryParse(answers[2].Trim(), out var n) && n is >= 1 and <= 64 ? n : null;
-        _app.Library.SetFacts(game, year, answers[1], players);
+        _app.Library.SetFacts(game, year, answers[1], players, answers[3]);
         _app.Window.ShowSheet(new GameDetailView(_app, _game));
     }
 }

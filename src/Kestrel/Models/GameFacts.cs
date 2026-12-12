@@ -4,10 +4,10 @@ using System.Threading.Tasks;
 
 namespace Kestrel.Models;
 
-/// A game's release year, genre and number of players, as the libretro database lists them (the iPhone's GameFacts).
-public sealed record GameFacts(int? Year, string? Genre, int? Players)
+/// A game's release year, genre, number of players and developer, as the libretro database lists them (the iPhone's GameFacts).
+public sealed record GameFacts(int? Year, string? Genre, int? Players, string? Developer = null)
 {
-    public GameFacts Fill(GameFacts other) => new(Year ?? other.Year, Genre ?? other.Genre, Players ?? other.Players);
+    public GameFacts Fill(GameFacts other) => new(Year ?? other.Year, Genre ?? other.Genre, Players ?? other.Players, Developer ?? other.Developer);
 }
 
 /// Looks up release year, genre and players in the libretro database: cartridges by CRC-32 (No-Intro), discs by the
@@ -63,10 +63,10 @@ public static class GameFactsDatabase
     {
         GameSystem.ps1 => new[] { "metadat/Sony - PlayStation.dat" },
         GameSystem.ps2 => new[] { "metadat/Sony - PlayStation 2.dat" },
-        GameSystem.psp => new[] { "metadat/Sony - PlayStation Portable.dat", "metadat/releaseyear/Sony - PlayStation Portable.dat", "metadat/genre/Sony - PlayStation Portable.dat" },
+        GameSystem.psp => new[] { "metadat/Sony - PlayStation Portable.dat", "metadat/releaseyear/Sony - PlayStation Portable.dat", "metadat/genre/Sony - PlayStation Portable.dat", "metadat/developer/Sony - PlayStation Portable.dat" },
         GameSystem.gamecube => new[] { "dat/Nintendo - GameCube.dat" },
         GameSystem.wii => new[] { "dat/Nintendo - Wii.dat" },
-        _ => NoIntro(system) is string name ? new[] { "metadat/releaseyear/" + name, "metadat/genre/" + name, "metadat/maxusers/" + name } : Array.Empty<string>(),
+        _ => NoIntro(system) is string name ? new[] { "metadat/releaseyear/" + name, "metadat/genre/" + name, "metadat/maxusers/" + name, "metadat/developer/" + name } : Array.Empty<string>(),
     };
 
     private static bool ByChecksum(GameSystem system) => NoIntro(system) != null;
@@ -154,7 +154,7 @@ public static class GameFactsDatabase
         {
             if (Indexes.TryGetValue(system, out var cached)) return cached;
             var folder = AppPaths.Ensure(Path.Combine(AppPaths.Root, "Cache", "GameFacts"));
-            var file = Path.Combine(folder, system + ".json");
+            var file = Path.Combine(folder, system + ".2.json");
             try
             {
                 if (File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < TimeSpan.FromDays(30)
@@ -191,18 +191,18 @@ public static class GameFactsDatabase
     {
         var index = new Dictionary<string, GameFacts>();
         int? year = null, players = null;
-        string? genre = null;
+        string? genre = null, developer = null;
         var keys = new List<string>();
 
         void Flush()
         {
-            if (year != null || genre != null || players != null)
+            if (year != null || genre != null || players != null || developer != null)
             {
-                var facts = new GameFacts(year, genre, players);
+                var facts = new GameFacts(year, genre, players, developer);
                 foreach (var key in keys) index[key] = index.TryGetValue(key, out var known) ? known.Fill(facts) : facts;
             }
             year = players = null;
-            genre = null;
+            genre = developer = null;
             keys.Clear();
         }
 
@@ -226,6 +226,7 @@ public static class GameFactsDatabase
             if (line.StartsWith("game (", StringComparison.Ordinal)) { Flush(); continue; }
             if (Value(line, "releaseyear") is string y && y.Length >= 4 && int.TryParse(y[..4], out var parsedYear) && parsedYear is >= 1970 and <= 2100) year = parsedYear;
             else if (Value(line, "genre") is string g) genre = g;
+            else if (Value(line, "developer") is string d) developer = d;
             else if (Value(line, "users") is string u && int.TryParse(u, out var users) && users is >= 1 and <= 64) players = users;
             var crcAt = line.IndexOf(" crc ", StringComparison.Ordinal);
             var crcStart = crcAt >= 0 ? crcAt + 5 : line.StartsWith("crc ", StringComparison.Ordinal) ? 4 : -1;

@@ -33,8 +33,11 @@ public sealed class Game
     public int? ReleaseYear { get; set; }
     public string? Genre { get; set; }
     public int? Players { get; set; }
+    public string? Developer { get; set; }
     /// The database was asked (or the player set them), so it isn't asked again.
     public bool FactsChecked { get; set; }
+    /// What it was asked for: 2 also asks for the developer, once, for games checked before that was kept.
+    public int FactsVersion { get; set; }
 
     /// "1991 · Platform · 2 players", or null with none.
     public string? FactsText

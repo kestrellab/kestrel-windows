@@ -18,7 +18,9 @@ public sealed class HomeView : IPage
     /// The Favorites chip, or one of the player's collections (the iPhone's LibraryFilter), and a genre.
     private bool _favorites;
     private Guid? _collection;
-    private string? _genre;
+    private string? _genre, _year, _developer;
+
+    private bool InYear(Game game) => _year == null || game.ReleaseYear is int year && (_year == year.ToString() || _year == year / 10 * 10 + "s");
     private string _query = "";
     private bool _active;
     /// Jump back in, kept across refreshes so it holds its place, and the backdrop that takes on its game's colours.
@@ -96,6 +98,8 @@ public sealed class HomeView : IPage
         var games = (_newly ? _app.Library.NewlyAdded : collection != null ? _app.Library.GamesInCollection(collection) : _app.Library.GamesIn(_system))
             .Where(game => !_favorites || game.IsFavorite)
             .Where(game => _genre == null || string.Equals(game.Genre, _genre, StringComparison.CurrentCultureIgnoreCase))
+            .Where(InYear)
+            .Where(game => _developer == null || string.Equals(game.Developer, _developer, StringComparison.CurrentCultureIgnoreCase))
             .Where(game => _query.Length == 0 || game.DisplayTitle.Contains(_query, StringComparison.CurrentCultureIgnoreCase)).ToList();
         var page = new StackPanel { Spacing = 26, Margin = new Thickness(0, 0, 0, 40) };
         page.Children.Add(KTheme.Display("Library", 34).With(t => t.Margin = new Thickness(20, 0, 20, -12)));
@@ -202,21 +206,24 @@ public sealed class HomeView : IPage
         var heading = new Grid();
         heading.Children.Add(Header("Your games", subtitle));
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20, 0) };
-        // Genre (from the libretro database or the player's own), once any game has one.
-        var genres = library.GenresInLibrary;
-        if (genres.Count > 0)
+        // Genre, year and developer (from the libretro database or the player's own), each once any game has one.
+        void Filter(string any, IReadOnlyList<string> found, string? chosen, Action<string?> choose)
         {
-            var genreChoices = genres.Prepend("Any genre").ToList();
-            var genre = new ComboBox { ItemsSource = genreChoices, MinWidth = 150, SelectedIndex = _genre == null ? 0 : Math.Max(0, genreChoices.IndexOf(_genre)) };
-            genre.SelectionChanged += (_, _) =>
+            if (found.Count == 0) return;
+            var choices = found.Prepend(any).ToList();
+            var box = new ComboBox { ItemsSource = choices, MinWidth = 120, MaxWidth = 180, SelectedIndex = chosen == null ? 0 : Math.Max(0, choices.IndexOf(chosen)) };
+            box.SelectionChanged += (_, _) =>
             {
-                var picked = genre.SelectedIndex <= 0 ? null : genreChoices[genre.SelectedIndex];
-                if (picked == _genre) return;
-                _genre = picked;
+                var picked = box.SelectedIndex <= 0 ? null : choices[box.SelectedIndex];
+                if (picked == chosen) return;
+                choose(picked);
                 Refresh();
             };
-            tools.Children.Add(genre);
+            tools.Children.Add(box);
         }
+        Filter("Any genre", library.GenresInLibrary, _genre, value => _genre = value);
+        Filter("Any year", library.YearsInLibrary, _year, value => _year = value);
+        Filter("Any developer", library.DevelopersInLibrary, _developer, value => _developer = value);
         sort.Margin = new Thickness(0);
         if (!_newly) tools.Children.Add(sort);
         heading.Children.Add(tools);
@@ -389,7 +396,7 @@ public sealed class HomeView : IPage
         if (command == PadCommand.back)
         {
             if (_query.Length > 0) { _search.Text = ""; return; }
-            if (_system != null || _newly || _favorites || _collection != null || _genre != null) { Clear(); _genre = null; Refresh(); }
+            if (_system != null || _newly || _favorites || _collection != null || _genre != null || _year != null || _developer != null) { Clear(); _genre = _year = _developer = null; Refresh(); }
             return;
         }
         if (_zone == Zone.deck && _deck.Games.Count == 0) _zone = _chips.Count > 0 ? Zone.chips : Zone.grid;

@@ -19,6 +19,8 @@ public sealed class WhatsNewView : IPage
             "Each time you close a game, a copy of its own save is kept. The game's page has Save history: go back to an earlier save, name the ones that matter, or delete them."),
         (Icons.Rewind, "Rewind on more consoles",
             "Nintendo 64, GameCube, Wii, PSP, Dreamcast and Saturn games rewind now. Hold Backspace, or use the pause menu."),
+        (Icons.Search, "Browse by year and developer",
+            "The library can show one year, a decade or one developer, beside genre. Each game's page shows who made it."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

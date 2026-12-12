@@ -768,15 +768,18 @@ public sealed class LibraryStore
     // MARK: Year, genre and players
 
     /// The player's own values from the game page; null clears a field.
-    public void SetFacts(Game game, int? year, string? genre, int? players)
+    public void SetFacts(Game game, int? year, string? genre, int? players, string? developer)
     {
         game.ReleaseYear = year;
         game.Genre = string.IsNullOrWhiteSpace(genre) ? null : genre.Trim();
         game.Players = players;
+        game.Developer = string.IsNullOrWhiteSpace(developer) ? null : developer.Trim();
         game.FactsChecked = true;
+        game.FactsVersion = FactsVersion;
         NotifyChanged();
     }
 
+    private const int FactsVersion = 2;
     private bool _fillingFacts;
 
     /// Looks up year, genre and players for every game not looked up yet, one at a time, filling only empty fields.
@@ -788,20 +791,26 @@ public sealed class LibraryStore
         var changed = false;
         try
         {
-            foreach (var game in Games.Where(g => !g.FactsChecked).ToList())
+            foreach (var game in Games.Where(g => !g.FactsChecked || g.FactsVersion < FactsVersion).ToList())
             {
-                if (!GameFactsDatabase.Covers(game.System)) { game.FactsChecked = true; changed = true; continue; }
+                if (!GameFactsDatabase.Covers(game.System)) { game.FactsChecked = true; game.FactsVersion = FactsVersion; changed = true; continue; }
                 // Discs are looked up by the ID their emulator reports, so they wait until they've been played once.
                 if (game.System is GameSystem.ps1 or GameSystem.ps2 or GameSystem.psp or GameSystem.gamecube or GameSystem.wii && game.MediaId == null) continue;
                 var (result, facts) = await GameFactsDatabase.FactsAsync(game);
                 if (result == GameFactsDatabase.Lookup.unavailable) break;
                 if (facts != null)
                 {
-                    game.ReleaseYear ??= facts.Year;
-                    game.Genre ??= facts.Genre;
-                    game.Players ??= facts.Players;
+                    // Checked before: the other fields are as the player left them.
+                    if (!game.FactsChecked)
+                    {
+                        game.ReleaseYear ??= facts.Year;
+                        game.Genre ??= facts.Genre;
+                        game.Players ??= facts.Players;
+                    }
+                    game.Developer ??= facts.Developer;
                 }
                 game.FactsChecked = true;
+                game.FactsVersion = FactsVersion;
                 changed = true;
             }
         }
@@ -810,6 +819,17 @@ public sealed class LibraryStore
         {
             _fillingFacts = false;
             if (changed) NotifyChanged();
+        }
+    }
+
+    public IReadOnlyList<string> DevelopersInLibrary => Games.Select(g => g.Developer).OfType<string>().Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(d => d).ToList();
+    /// Decades ("1990s"), then single years, newest first.
+    public IReadOnlyList<string> YearsInLibrary
+    {
+        get
+        {
+            var years = Games.Select(g => g.ReleaseYear).OfType<int>().Distinct().OrderByDescending(y => y).ToList();
+            return years.Select(y => y / 10 * 10 + "s").Distinct().Concat(years.Select(y => y.ToString())).ToList();
         }
     }
 
