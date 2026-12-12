@@ -84,7 +84,7 @@ step. "Emu" steps are the emulators session's (cores, Emulation/*, hosted emulat
 | B8 | Recording | Emu (App: video previews) | Clips and video of play; short videos in the library |
 | B9 | Browse by genre, year and developer | App | From the metadata already fetched |
 | B10 | Updates and DLC for hosted emulators | App | In progress (Add updates or DLC) |
-| B11 | Convert to RVZ and CHD | Emu | Shrink disc images in place, from the game page |
+| B11 | Convert to RVZ and CHD. **Done 2026-12-11** (engine: DiscShrink and --shrink; chdman and dolphin-tool built from source. Tested on copies of the owner's games: PS2 .iso 5.20 GB to 3.09 GB CHD, boots; GameCube .iso 1.36 GB to 417 MB RVZ, boots; Wii .wbfs 170 MB to 72 MB RVZ, boots. App: the Shrink button) | Emu | Shrink disc images in place, from the game page |
 | B12 | Frame pacing. **Done 2026-12-11** (tested on Super Mario Bros. at 144 Hz: late frames 31 per 5 s with sound pacing, 0 with Smooth frame pacing, longest gap 17 ms; App: the Settings switch) | Emu | Follow the display (VSync, VRR) as an option; measure stutter; HDR later |
 | B13 | Kid and kiosk modes | App | Hide settings, lock the library |
 | P1 | Languages | App | The iPhone's 9 languages (1,393 strings) |
