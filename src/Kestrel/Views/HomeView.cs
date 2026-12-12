@@ -373,7 +373,7 @@ public sealed class HomeView : IPage
     /// too bright): one layer for the row, faded to nothing before its edges.
     private static Control ChipGlow(int tiles)
     {
-        const double peak = 0.4;
+        const double peak = 0.42;
         static IBrush Across(params Color[] colors) => new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
@@ -391,7 +391,7 @@ public sealed class HomeView : IPage
         var ends = new[] { Across(row[0].Opacity(0), row[0]), Across(row), Across(row[^1], row[^1].Opacity(0)) };
         var glow = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("34,*,34"), Margin = new Thickness(0, 8, 0, 16), IsHitTestVisible = false,
+            ColumnDefinitions = new ColumnDefinitions("34,*,34"), Margin = new Thickness(0, 0, 0, 8), IsHitTestVisible = false,
             // A soft curve, strongest behind the tiles' middles.
             OpacityMask = KTheme.Vertical(new[] { 0, 0.06, 0.21, 0.51, 0.83, 1, 0.83, 0.51, 0.21, 0.06, 0 }
                 .Select((strength, i) => (Colors.Black.Opacity(strength * peak), i / 10.0)).ToArray()),
