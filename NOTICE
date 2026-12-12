@@ -56,6 +56,19 @@ Beetle Saturn        Sega Saturn                      GPL-2.0          github.co
 PCSX2 (libretro)     PlayStation 2 (with a BIOS)      GPL-3.0+         github.com/libretro/ps2
                                                                        at 6e8791da85006393d5d5f5af87457f68c3669338
                                                                        with cores/patches/pcsx2-*.patch
+                     Its built-in widescreen and no-interlacing patches (libretro/patches.c) are their authors' work.
+                     That file credits nemesis2000, ElHecht, Arapapa, agrippa, No.47, asasega, felixthecat1970,
+                     sergx12, Little Giant, paul_met, flameofrecca, PeterDelta, ICUP321, Gabominated, pelvicthrustman,
+                     l-kobra, Silent, PsxFan107, El_Patas, Blackbird, Aced14, 2007excalibur2007, umechan, synce,
+                     pgert, fox140cv, dante3732, VIRGIN KLM, SolidSnake11, Paul Phoenix, NineKain, Mensa, CRASHARKI,
+                     BloodRaynare and 99skull. Some patches there name no author.
+PCSX2 community      PlayStation 2 widescreen and     None stated      github.com/PCSX2/pcsx2_patches
+patches              no-interlacing patches (in                        at 835dc05900b9d2360eaccda5f7d75e94ed1241a3
+                     cores\pcsx2_libretro_assets\pcsx2\resources\patches.zip)
+                     Made by the PCSX2 community and collected by the PCSX2 project. Authors include Arapapa,
+                     PeterDelta, ElHecht, Gabominated, nemesis2000, El_Patas, asasega, CRASHARKI, Little Giant,
+                     Silent, Souzooka and many others; each patch file names its author where known. The patches
+                     remain their authors' work.
 n3ds-crypto          Decrypting the player's 3DS      GPL-3.0+         github.com/kestrellab/kestrel-iphone
                      games with their own keys                         (Tools/n3ds-crypto) at 0f21c31dcbae5bdbc48990070ed06be19e646922
 rcheevos             RetroAchievements (in            MIT              github.com/RetroAchievements/rcheevos
