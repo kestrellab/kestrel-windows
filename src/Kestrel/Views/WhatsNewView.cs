@@ -15,6 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Cloud, "Choose what to sync",
+            "Cloud Sync lists your other devices' files console by console: BIOS and firmware at the top, games below. Mark what you want across consoles and add it all at once. System files no longer come by themselves."),
+        (Icons.Drive, "Console saves",
+            "Saves from PSP, Wii, Wii U, PS Vita, GameCube and PS2 sync too."),
         (Icons.Disc, "Multi-disc games in one place",
             "PlayStation, GameCube, Dreamcast and Saturn games on several discs are one game in your library, with one memory card. Change disc is in the pause menu."),
         (Icons.Sync, "One tile for every version",

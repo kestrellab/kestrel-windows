@@ -126,6 +126,28 @@ public static class SyncCheck
             var pspHere = Mine()?.Saves.GetValueOrDefault(SyncCatalog.ConsoleKey)?.GetValueOrDefault(psp);
             Expect(pspHere != null && pspHere.Clock.GetValueOrDefault(phone) == 1 && pspHere.Clock.GetValueOrDefault(pc) >= 1 && result.Conflicts.Count == 0,
                 "playing it here follows the phone's version, with no conflict");
+
+            // System files come only when marked (SyncConsoles). Made-up contents: no real BIOS is involved.
+            var other = Guid.NewGuid();
+            var list = new SyncCatalog(SyncLibrary.CurrentFormat, 1, other, new(), new())
+            { Extras = new() { ["bios"] = new() { ["gba_bios.bin"] = Blob("made-up one", "one"), ["scph5501.bin"] = Blob("made-up two", "two") } } };
+            var otherList = Path.Combine(root, "Devices", $"Phone [{other.ToString().ToUpperInvariant()}]", "catalog.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(otherList)!);
+            File.WriteAllBytes(otherList, SyncWire.Catalog(list));
+            Sync();
+            var one = SyncBios.LocalPath("gba_bios.bin")!;
+            var two = SyncBios.LocalPath("scph5501.bin")!;
+            Expect(!File.Exists(one) && !File.Exists(two), "a sync brings no system file nobody marked");
+            var offered = SyncConsoles.Files(SyncLibrary.Read(work), pc, SyncLibrary.Pieces(work));
+            Expect(offered.Count == 2 && offered.All(f => f.Arrived && !f.Here) && offered.Any(f => f.System == "gba") && offered.Any(f => f.System == "ps1"),
+                "they are listed under their consoles");
+            new SyncEngine(work, pc, "PC", CancellationToken.None).DownloadSystemFiles(new HashSet<string> { "gba_bios.bin" }, _ => { });
+            Expect(Text(one) == "made-up one" && !File.Exists(two), "the marked one comes, the other doesn't");
+            new SyncEngine(work, pc, "PC", CancellationToken.None) { AllSystemFiles = true }.Run(new[] { game }, new HashSet<Guid>(), null, _ => { });
+            Expect(Text(two) == "made-up two", "with every system file wanted, a sync brings the rest");
+            Expect(SyncConsoles.Of("pcsx2/bios/x.bin") == "ps2" && SyncConsoles.Of("Switch/system/prod.keys") == "nintendoSwitch"
+                && SyncConsoles.Of("vice/C64/anything.bin") is var c64 && c64 == SyncConsoles.Other && SyncConsoles.Of("colecovision.rom") == "colecoVision"
+                && SyncConsoles.Group("Switch/bis/system/Contents/registered/a.nca/00") == SyncBios.FirmwarePrefix, "system files are matched to their consoles");
         }
         catch (Exception error) { lines.Add("FAIL  " + error); failed = true; }
         finally { try { Directory.Delete(work, recursive: true); } catch (Exception) { } }
