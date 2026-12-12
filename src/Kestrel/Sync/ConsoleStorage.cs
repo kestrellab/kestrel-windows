@@ -24,7 +24,7 @@ public static class ConsoleStorage
     private sealed record OneOf(string[] Names) : Part { public override bool Matches(string name) => Names.Contains(name.ToLowerInvariant()); }
     private sealed record ExtensionOf(string[] Extensions) : Part
     {
-        public override bool Matches(string name) => SafeName(name) && Extensions.Contains(Path.GetExtension(name).TrimStart('.').ToLowerInvariant());
+        public override bool Matches(string name) => SafeName(name) && Extensions.Contains(System.IO.Path.GetExtension(name).TrimStart('.').ToLowerInvariant());
     }
     /// The Vita mounts savedata0 by the TITLE_ID from param.sfo.
     private sealed record VitaTitle : Part
@@ -66,7 +66,7 @@ public static class ConsoleStorage
     /// A console slot this PC keeps (others' slots of other kinds are left alone).
     public static bool Known(string slot) => Location(slot) != null;
 
-    public static string Path(string slot) => Location(slot) is { } at
+    public static string Place(string slot) => Location(slot) is { } at
         ? System.IO.Path.Combine(AppPaths.Root, (at.Rule.Root + "/" + at.Relative).Replace('/', System.IO.Path.DirectorySeparatorChar))
         : throw new SyncException("An unknown console save.");
 
@@ -130,7 +130,7 @@ public static class ConsoleStorage
     /// elsewhere. The previous one comes back if a step fails.
     public static void Install(string slot, SaveRevision revision, string staged)
     {
-        var target = Path(slot);
+        var target = Place(slot);
         var single = Location(slot)!.Value.Rule.SingleFile;
         var aside = target + ".sync-previous";
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);

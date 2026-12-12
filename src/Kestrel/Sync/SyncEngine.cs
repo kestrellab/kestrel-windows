@@ -651,7 +651,8 @@ public sealed class SyncEngine
 
         // Console storage (P4): memory cards and title saves, under the catalog's console-saves entry. Not while a game is
         // being played, whose emulator may have them open.
-        var console = busy.Count == 0 ? ConsoleUploads(choice, status, ref uploaded) : null;
+        (Dictionary<string, LocalFiles> Local, SortedSet<string> Names)? console = null;
+        if (busy.Count == 0) console = ConsoleUploads(choice, status, ref uploaded);
 
         if (SyncWire.Catalog(_own).AsSpan().SequenceEqual(originalWire) is false
             // Written by an older build in a form this one doesn't write (one the iPhone app couldn't read).
