@@ -39,6 +39,8 @@ public static class RomIdentifier
         ["cdi"] = GameSystem.dreamcast, ["gdi"] = GameSystem.dreamcast,
         ["wud"] = GameSystem.wiiu, ["wux"] = GameSystem.wiiu, ["wua"] = GameSystem.wiiu, ["rpx"] = GameSystem.wiiu, ["tmd"] = GameSystem.wiiu,
         ["nsp"] = GameSystem.nintendoSwitch, ["nro"] = GameSystem.nintendoSwitch, ["xci"] = GameSystem.nintendoSwitch,
+        // Compressed packages (CompressedPackages): unpacked for Ryujinx when played, opened as they are by Lichii.
+        ["nsz"] = GameSystem.nintendoSwitch, ["xcz"] = GameSystem.nintendoSwitch,
         // NUP ("NX Package"): a Switch 2 game with its updates and DLC in one file, which Lichii opens.
         ["nup"] = GameSystem.nintendoSwitch2,
         // VPK: a PS Vita game (a zip with sce_sys/param.sfo), which Vita3K installs the first time it starts.
@@ -182,12 +184,12 @@ public static class RomIdentifier
         if (ext.Length == 0) return ConsoleFolders.IsXboxPackage(path) ? GameSystem.xbox360 : null;
         if (strict && Ambiguous.Contains(ext)) return null;
         // Switch updates and DLC go with their game rather than being listed (SwitchContent).
-        if (ext == "nsp" && SwitchContent.IsAddOn(path)) return null;
+        if (ext is "nsp" or "nsz" && SwitchContent.IsAddOn(path)) return null;
         if (ext == "nup") return IsNup(path) ? GameSystem.nintendoSwitch2 : null;
         // An Xbox 360 install disc isn't a game of its own: its packages go into Xenia (XboxContent).
         if (ext == "iso" && Emulation.XboxContent.IsInstallDisc(path)) return null;
         // Switch 2 games carry a program ID starting 04 (Switch games 01); the name tells when it has the ID in it.
-        if (ext is "nsp" or "xci" && SwitchContent.IsSwitch2(path)) return GameSystem.nintendoSwitch2;
+        if (ext is "nsp" or "xci" or "nsz" or "xcz" && SwitchContent.IsSwitch2(path)) return GameSystem.nintendoSwitch2;
         switch (ext)
         {
             case "md": return IsMegaDriveImage(path) ? GameSystem.genesis : null;
@@ -906,7 +908,7 @@ public static class RomIdentifier
     private static readonly HashSet<string> NotDos = new(StringComparer.OrdinalIgnoreCase)
     {
         "nes", "sfc", "smc", "gb", "gbc", "gba", "nds", "n64", "z64", "v64", "md", "gen", "smd", "sms", "gg", "sg", "pce",
-        "a26", "lnx", "ngp", "ngc", "ws", "wsc", "vb", "j64", "jag", "3ds", "cia", "nsp", "xci", "wbfs", "rvz", "gcz", "cso",
+        "a26", "lnx", "ngp", "ngc", "ws", "wsc", "vb", "j64", "jag", "3ds", "cia", "nsp", "xci", "nsz", "xcz", "wbfs", "rvz", "gcz", "cso",
         "pbp", "adf", "adz", "dms", "d64", "t64", "crt", "mx1", "mx2", "neo",
         "st", "msa", "stx", "atr", "xex", "tzx", "cdt", "woz", "d88", "hdm", "d98",
         "unif", "sgb", "ids", "tgc", "a78", "a52", "ngpc", "vboy", "zso",

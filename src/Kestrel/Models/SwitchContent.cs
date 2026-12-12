@@ -25,7 +25,7 @@ public static partial class SwitchContent
     public static IReadOnlyList<ulong> TitleIds(string path)
     {
         if (TitleIdPattern().Match(Path.GetFileName(path)) is { Success: true } match) return new[] { Convert.ToUInt64(match.Groups[1].Value, 16) };
-        if (!path.EndsWith(".nsp", StringComparison.OrdinalIgnoreCase)) return Array.Empty<ulong>();
+        if (!IsPackage(path)) return Array.Empty<ulong>();
         try
         {
             var info = new FileInfo(path);
@@ -39,6 +39,10 @@ public static partial class SwitchContent
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return Array.Empty<ulong>(); }
     }
+
+    /// An NSP, or an NSZ (the same PFS0 with its content files compressed, its tickets as they are).
+    private static bool IsPackage(string path) =>
+        path.EndsWith(".nsp", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".nsz", StringComparison.OrdinalIgnoreCase);
 
     public static ulong? TitleId(string path) => TitleIds(path) is { Count: > 0 } ids ? ids[0] : null;
 
@@ -71,7 +75,7 @@ public static partial class SwitchContent
     /// An update or DLC file (not a game to list): by its title ID, or, when it has none to read, by its name.
     public static bool IsAddOn(string path)
     {
-        if (!path.EndsWith(".nsp", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!IsPackage(path)) return false;
         var ids = TitleIds(path);
         if (ids.Count > 0) return ids.All(id => (id & 0xFFF) != 0);
         return AddOnWordPattern().IsMatch(Path.GetFileNameWithoutExtension(path));
@@ -113,8 +117,9 @@ public static partial class SwitchContent
         {
             try
             {
-                nearby = Directory.EnumerateFiles(folder, "*.nsp")
-                    .Concat(Directory.EnumerateDirectories(folder).Take(50).SelectMany(sub => Directory.EnumerateFiles(sub, "*.nsp"))).ToList();
+                nearby = Directory.EnumerateFiles(folder, "*.ns?")
+                    .Concat(Directory.EnumerateDirectories(folder).Take(50).SelectMany(sub => Directory.EnumerateFiles(sub, "*.ns?")))
+                    .Where(IsPackage).ToList();
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }

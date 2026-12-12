@@ -150,12 +150,20 @@ public static class SwitchHost
 
     /// Hands the game's update and DLC files (those added with it, SwitchContent) to Ryujinx. A failure is logged and
     /// the game starts without them.
-    public static void PrepareAddOns(string gamePath)
+    /// Compressed ones (.nsz) are handed over unpacked (CompressedPackages), as the game is (`playable`).
+    public static void PrepareAddOns(string gamePath, string playable)
     {
         try
         {
             var files = SwitchContent.UpdatesFor(gamePath).Concat(SwitchContent.DlcFor(gamePath)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            Log.Write($"Switch add-ons: {Call(Bridge(), "PrepareAddOns", gamePath, files)}");
+            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { playable };
+            for (var i = 0; i < files.Length; i++)
+            {
+                try { files[i] = CompressedPackages.Playable(files[i], keep); keep.Add(files[i]); }
+                catch (Exception error) { Log.Write($"Switch add-on {Path.GetFileName(files[i])}: {error.Message}"); files[i] = ""; }
+            }
+            files = files.Where(f => f.Length > 0).ToArray();
+            Log.Write($"Switch add-ons: {Call(Bridge(), "PrepareAddOns", playable, files)}");
         }
         catch (Exception error) { Log.Write($"Switch add-ons: {error.Message}"); }
     }
@@ -202,8 +210,9 @@ public sealed class SwitchGame : IHostedGame
             TimerResolution.Acquire();
             try
             {
-                SwitchHost.PrepareAddOns(Game.Path);
-                object game = SwitchHost.Create(hwnd, Game.Path, ReadPad, () => Math.Max(1, _pad.PadCount),
+                var path = CompressedPackages.Playable(Game.Path);
+                SwitchHost.PrepareAddOns(Game.Path, path);
+                object game = SwitchHost.Create(hwnd, path, ReadPad, () => Math.Max(1, _pad.PadCount),
                     (text, fatal) => Message?.Invoke(Friendly(text), fatal), (header, sub, initial) => AskText?.Invoke(header, sub, initial),
                     Rumble, () => FirstFrame?.Invoke());
                 _game = game;

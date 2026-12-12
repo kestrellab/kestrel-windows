@@ -73,7 +73,7 @@ public static class GameVerification
     private static readonly HashSet<string> Containers = new(StringComparer.OrdinalIgnoreCase)
     {
         "chd", "rvz", "wia", "wbfs", "gcz", "ciso", "cso", "zso", "dax", "jso", "pbp", "cdi", "nrg", "mds", "mdf", "ecm", "cbn",
-        "nsp", "xci", "nup", "nro", "vpk", "wud", "wux", "wua", "rpx", "tmd", "xex", "3dsx", "z3dsx", "cxi", "zcxi", "zcci",
+        "nsp", "xci", "nsz", "xcz", "nup", "nro", "vpk", "wud", "wux", "wua", "rpx", "tmd", "xex", "3dsx", "z3dsx", "cxi", "zcxi", "zcci",
         "axf", "bcci", "bcxi", "nkit",
     };
 

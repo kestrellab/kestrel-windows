@@ -1013,6 +1013,14 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--storage-check', "$PWD/storage-check.txt" -Wait -PassThru
           if (Test-Path storage-check.txt) { Get-Content storage-check.txt } else { "no report" }
           if ($p.ExitCode -ne 0) { "::warning::Console saves check failed"; exit 1 }
+      # Compressed packages (P6): made-up ones, solid and block, unpack to the bytes they were made from.
+      - name: Compressed packages check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--package-check', "$PWD/package-check.txt" -Wait -PassThru
+          if (Test-Path package-check.txt) { Get-Content package-check.txt } else { "no report" }
+          if ($p.ExitCode -ne 0) { "::warning::Compressed packages check failed"; exit 1 }
       # Cloud Sync: a made-up save between made-up devices, one of which is then forgotten (the newest save stays).
       - name: Cloud Sync check (report only)
         continue-on-error: true
