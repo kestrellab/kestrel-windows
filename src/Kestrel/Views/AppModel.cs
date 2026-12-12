@@ -44,7 +44,7 @@ public sealed class AppModel
 
     private Sync.SyncEngine NewEngine(string folder, Guid writer)
     {
-        var engine = new Sync.SyncEngine(folder, writer, Environment.MachineName, CancellationToken.None);
+        var engine = new Sync.SyncEngine(folder, writer, Environment.MachineName, CancellationToken.None) { AllSystemFiles = Settings.SyncAllSystemFiles };
         engine.Progress.Report = (text, fraction) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (text != null) SyncStatus = text;
@@ -118,9 +118,18 @@ public sealed class AppModel
 
     /// Downloads several cloud games one after another ("2 of 5" in the status), adding each as it arrives. A game
     /// that fails is reported and the rest carry on.
-    public async Task DownloadCloudGames(IReadOnlyList<Sync.SyncedGame> games)
+    public Task DownloadCloudGames(IReadOnlyList<Sync.SyncedGame> games) => AddFromCloud(games, new HashSet<string>());
+
+    /// What the player marked in the cloud picker (games by key, system files by SyncConsoles.Group). Kept here, so marks
+    /// outlast the page and Settings. What fails to come stays marked.
+    public HashSet<string> CloudPickedGames { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> CloudPickedFiles { get; } = new(StringComparer.Ordinal);
+
+    /// The marked system files first, then the games.
+    public async Task AddFromCloud(IReadOnlyList<Sync.SyncedGame> games, ISet<string> files)
     {
-        if (Syncing || games.Count == 0 || Settings.EffectiveSyncFolder is not string folder) return;
+        var asked = games.Count + files.Count;
+        if (Syncing || asked == 0 || Settings.EffectiveSyncFolder is not string folder) return;
         if (Settings.SyncDeviceId == null) { Settings.SyncDeviceId = Guid.NewGuid(); Settings.Save(); }
         var writer = Settings.SyncDeviceId.Value;
         Syncing = true;
@@ -129,6 +138,16 @@ public sealed class AppModel
         var failed = new List<string>();
         try
         {
+            if (files.Count > 0)
+                try
+                {
+                    await Task.Run(() => NewEngine(folder, writer)
+                        .DownloadSystemFiles(files, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); })));
+                }
+                catch (Exception error) { Models.Log.Write("cloud sync system files: " + error); }
+            foreach (var file in files)
+                if (Sync.SyncConsoles.Installed(file)) { CloudPickedFiles.Remove(file); done++; }
+                else failed.Add(Sync.SyncConsoles.Title(file));
             for (var i = 0; i < games.Count; i++)
             {
                 var game = games[i];
@@ -141,17 +160,19 @@ public sealed class AppModel
                     Library.NotifyChanged();
                     _ = Library.HashMissingAsync();
                     done++;
-                    if (games.Count == 1) Window.ShowToast(added > 0 ? $"Added {game.Title}" : $"{game.Title} is already in your library");
+                    CloudPickedGames.Remove(game.Key);
+                    if (asked == 1) Window.ShowToast(added > 0 ? $"Added {game.Title}" : $"{game.Title} is already in your library");
                 }
                 catch (Exception error)
                 {
                     Models.Log.Write("cloud sync download: " + error);
                     failed.Add(game.Title);
-                    if (games.Count == 1) Window.ShowToast("Couldn't download " + game.Title + ": " + error.Message);
+                    if (asked == 1) Window.ShowToast("Couldn't download " + game.Title + ": " + error.Message);
                 }
             }
-            if (games.Count > 1)
-                Window.ShowToast(failed.Count == 0 ? $"Added {done} games" : $"Added {done} of {games.Count} games. Couldn't download {string.Join(", ", failed)}.");
+            if (asked > 1 || files.Count > 0)
+                Window.ShowToast(failed.Count == 0 ? (asked == 1 ? "Added " + Sync.SyncConsoles.Title(files.First()) : files.Count == 0 ? $"Added {done} games" : $"Added {done} games and system files")
+                    : $"Added {done} of {asked}. Couldn't download {string.Join(", ", failed)}.");
         }
         finally
         {

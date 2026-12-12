@@ -381,15 +381,17 @@ public sealed class SyncEngine
         else _own.Extras.Remove("bios");
     }
 
-    private void InstallBios(Action<string> status)
+    /// `only`: what the player marked (SyncConsoles.Group names). Null: everything this PC is missing.
+    private void InstallBios(Action<string> status, ISet<string>? only = null)
     {
+        bool Chosen(string path) => only == null || only.Contains(SyncConsoles.Group(path));
         var have = _own.Extras.TryGetValue("bios", out var own) ? own : new Dictionary<string, SyncBlob>();
         var others = _catalogs.Values.Where(c => c.Writer != _writer).OrderBy(c => Upper(c.Writer), StringComparer.Ordinal).ToList();
         var wanted = new Dictionary<string, SyncBlob>(StringComparer.Ordinal);
         foreach (var catalog in others)
             if (catalog.Extras.TryGetValue("bios", out var files))
                 foreach (var (path, blob) in files)
-                    if (!have.ContainsKey(path) && !SyncBios.IsSwitchFirmware(path) && !SyncBios.IsPs3Firmware(path)
+                    if (Chosen(path) && (only != null || !have.ContainsKey(path)) && !SyncBios.IsSwitchFirmware(path) && !SyncBios.IsPs3Firmware(path)
                         && SyncBios.LocalPath(path) is string target && !File.Exists(target) && !Missing(blob))
                         wanted.TryAdd(path, blob);
 
@@ -403,7 +405,7 @@ public sealed class SyncEngine
         var firmware = new List<(Dictionary<string, SyncBlob> Files, string Folder, string Prefix)>();
         foreach (var set in sets)
         {
-            if (set.Installed || have.Keys.Any(set.Is)) continue;
+            if (set.Installed || (only == null ? have.Keys.Any(set.Is) : !only.Contains(set.Prefix))) continue;
             var source = others.Select(c => c.Extras.TryGetValue("bios", out var f) ? f.Where(p => set.Is(p.Key)).ToDictionary(p => p.Key, p => p.Value) : null)
                 .FirstOrDefault(f => f is { Count: > 0 } && f.Values.All(b => !Missing(b)) && f.Keys.All(k => SyncBios.SafePath(k)));
             if (source != null) firmware.Add((source, set.Folder, set.Prefix));
@@ -667,8 +669,8 @@ public sealed class SyncEngine
             _journal.Save(_journalPath);
         }
 
-        // Other devices' BIOS files this PC doesn't have yet (never replacing one it has).
-        try { InstallBios(status); }
+        // Other devices' BIOS files this PC doesn't have yet (never replacing one it has), when the player wants them all.
+        try { if (AllSystemFiles) InstallBios(status); }
         catch (Exception error) when (error is SyncException or IOException or UnauthorizedAccessException) { Log.Write("sync: BIOS: " + error.Message); }
 
         // Apply what other devices changed.
@@ -871,9 +873,7 @@ public sealed class SyncEngine
         try
         {
             ReadCatalogs();
-            var system = Enum.TryParse<GameSystem>(game.System, out var s) ? s.Name() : game.System;
-            var folder = Path.Combine(AppPaths.Root, "Games", SyncLayout.Clean(system, "Other"));
-            if (game.Files.Count > 1) folder = Path.Combine(folder, SyncLayout.Clean(game.Title, "Game"));
+            var folder = GameFolder(game);
             Progress.Begin("Downloading", 1, game.Files.Values.Sum(b => b.Size));
             Progress.Next(game.Title);
             foreach (var (path, blob) in game.Files)
@@ -888,6 +888,41 @@ public sealed class SyncEngine
         }
         finally
         {
+            try { Directory.Delete(_scratch, recursive: true); } catch (IOException) { }
+            _journal.Save(_journalPath);
+        }
+    }
+
+    private static string GameFolder(SyncedGame game)
+    {
+        var system = Enum.TryParse<GameSystem>(game.System, out var s) ? s.Name() : game.System;
+        var folder = Path.Combine(AppPaths.Root, "Games", SyncLayout.Clean(system, "Other"));
+        return game.Files.Count > 1 ? Path.Combine(folder, SyncLayout.Clean(game.Title, "Game")) : folder;
+    }
+
+    /// Whether a game's files are all where DownloadGame puts them, by size.
+    public static bool Downloaded(SyncedGame game)
+    {
+        var folder = GameFolder(game);
+        return game.Files.Count > 0 && Directory.Exists(folder) && game.Files.All(f => SafePath(f.Key)
+            && new FileInfo(Path.Combine(folder, f.Key.Replace('/', Path.DirectorySeparatorChar))) is { Exists: true } file && file.Length == f.Value.Size);
+    }
+
+    /// Whether a sync brings every system file this PC is missing, rather than only the ones marked.
+    public bool AllSystemFiles;
+
+    /// Brings the system files the player marked (SyncConsoles.Group names).
+    public void DownloadSystemFiles(ISet<string> chosen, Action<string> status)
+    {
+        Directory.CreateDirectory(_scratch);
+        try
+        {
+            ReadCatalogs();
+            InstallBios(status, chosen);
+        }
+        finally
+        {
+            Progress.End();
             try { Directory.Delete(_scratch, recursive: true); } catch (IOException) { }
             _journal.Save(_journalPath);
         }

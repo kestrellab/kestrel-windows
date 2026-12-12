@@ -443,6 +443,11 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     };
 
     /// Every file each later kind installs, where, and how to tell a player's file is it.
+    /// The console a file at this path in the System folder is for ("vice/C64/..."), when one of the later cores opens it.
+    public static GameSystem? OwnerOf(string path) =>
+        Later.FirstOrDefault(file => file.LaterRoms.Any(rom =>
+            Path.Combine(rom.Folder, rom.Name).Replace(Path.DirectorySeparatorChar, '/').Equals(path, StringComparison.OrdinalIgnoreCase)))?.System;
+
     private LaterRom[] LaterRoms => Id switch
     {
         "intellivisionBIOS" => new[] { Rom("", "exec.bin", 8192, "exec"), Rom("", "grom.bin", 2048, "grom") },

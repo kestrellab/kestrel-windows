@@ -255,6 +255,8 @@ public sealed class AppSettings
     public Guid? SyncDeviceId { get; set; }
     /// This PC's games the player chose to send to their other devices through Cloud Sync.
     public List<Guid> SyncSendGames { get; set; } = new();
+    /// Whether a sync brings every BIOS, key and firmware file this PC is missing. Off: only those marked in the picker.
+    public bool SyncAllSystemFiles { get; set; }
 
     /// With Wi-Fi sync on, the PC syncs with the folder it serves the iPhone; otherwise the chosen folder, or iCloud Drive's.
     [System.Text.Json.Serialization.JsonIgnore]

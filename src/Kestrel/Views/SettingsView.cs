@@ -56,12 +56,13 @@ public sealed partial class SettingsView : IPage
         var wasSyncing = _app.Syncing;
         void OnSync()
         {
-            if (_detail != "Cloud Sync") return;
-            if (_app.Syncing != wasSyncing) { wasSyncing = _app.Syncing; Build(); }
+            if (_detail != CloudPage && !CloudPicking) return;
+            if (_app.Syncing != wasSyncing) { wasSyncing = _app.Syncing; if (!wasSyncing) _cloudRead = null; Build(); }
             else
             {
                 if (_syncLine != null) _syncLine.Text = SyncLineText();
                 UpdateProgress();
+                UpdateCloudBar();
             }
         }
         _root.AttachedToVisualTree += (_, _) => _app.SyncChanged += OnSync;
@@ -116,8 +117,8 @@ public sealed partial class SettingsView : IPage
             _frame.BoxShadow = KTheme.SheetShadow;
             _frame.Background = new SolidColorBrush(KTheme.Substrate);
         }
-        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        var title = KTheme.Display(DetailSystem is GameSystem shown ? shown.Name() : CoreSystem is GameSystem cores ? cores.Name() + " cores" : _detail ?? "Settings", 17, FontWeight.SemiBold);
+        var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        var title = KTheme.Display(DetailSystem is GameSystem shown ? shown.Name() : CoreSystem is GameSystem cores ? cores.Name() + " cores" : CloudTitle ?? _detail ?? "Settings", 17, FontWeight.SemiBold);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.VerticalAlignment = VerticalAlignment.Center;
         var atTop = _detail == null || _detail == _openedOn;
@@ -136,7 +137,11 @@ public sealed partial class SettingsView : IPage
             if (!Searching) form.Children.Add(CategoryChips());
         }
         if (_detail == "Open-source licenses") BuildLicenses(form);
-        else if (_detail == "Cloud Sync") BuildCloudSync(form);
+        else if (_detail == CloudPage) BuildCloudSync(form);
+        else if (_detail == CloudFromPage) BuildCloudFrom(form);
+        else if (_detail == CloudToPage) BuildCloudTo(form);
+        else if (CloudFromSystem is string from) BuildCloudFromConsole(form, from);
+        else if (CloudToSystem is string to) BuildCloudToConsole(form, to);
         else if (_detail == AddGamesPage) BuildAddGames(form);
         else if (_detail == HomeDesignPage) BuildHomeDesign(form);
         else if (_detail == ControlsPage) BuildControls(form);
@@ -152,6 +157,12 @@ public sealed partial class SettingsView : IPage
         (_scroll.Parent as Panel)?.Children.Remove(_scroll);
         Grid.SetRow(_scroll, 1);
         grid.Children.Add(_scroll);
+        if (CloudPicking)
+        {
+            var cloudBar = CloudBar();
+            Grid.SetRow(cloudBar, 2);
+            grid.Children.Add(cloudBar);
+        }
         _root.Child = grid;
         _focus = Math.Clamp(_focus, 0, Math.Max(0, _focusables.Count - 1));
         UpdateFocus(scroll: false);
@@ -1087,6 +1098,7 @@ public sealed partial class SettingsView : IPage
         StopCapture();
         if (_detail == HomeDesignPage) DropDraft();
         if (_detail == null || _detail == _openedOn) _app.Window.CloseSheet();
+        else if (CloudParent is string parent) GoTo(parent);
         else { _detail = DetailSystem != null ? ControlsPage : null; _focus = 0; Build(); }
     }
 
@@ -1449,89 +1461,12 @@ public sealed partial class SettingsView : IPage
         form.Children.Add(Section("Devices", library.Problems.Count == 0 ? null : string.Join(" ", library.Problems),
             devices.Length == 0 ? new[] { Labeled("No devices have synced to this folder yet", "") } : devices));
 
-        var pieces = SyncLibrary.Pieces(folder);
-        var downloadable = new List<(string Key, SyncedGame Game)>();
-        var local = _app.Library.Games.Where(g => g.Sha256 != null).Select(g => SyncLibrary.SingleFileKey(g.System.RawValue(), g.Sha256!)).ToHashSet();
-        // The search box narrows the list by title or console; without a search the first 200 are shown.
-        var query = _cloudQuery.Trim();
-        var matching = library.Games.Where(g => query.Length == 0
-                || g.Value.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || (GameSystems.FromRawValue(g.Value.System)?.Name() ?? g.Value.System).Contains(query, StringComparison.OrdinalIgnoreCase)
-                || (GameSystems.FromRawValue(g.Value.System)?.Tag() ?? "").Contains(query, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(g => g.Value.Title).ToList();
-        const int shownAtOnce = 200;
-        var rows = matching.Take(shownAtOnce).Select(pair =>
-        {
-            var game = pair.Value;
-            var saves = library.SavesFor(pair.Key);
-            var onPc = local.Contains(pair.Key);
-            var system = GameSystems.FromRawValue(game.System)?.Tag() ?? game.System;
-            if (onPc) return Labeled(game.Title, $"{system} · On this PC · {saves.Count} saved slots");
-            var size = Game.FormatBytes(game.Files.Values.Sum(f => f.Size));
-            // A big game reaches the cloud in 32 MB pieces; until all of them have, it can't be downloaded here.
-            var (have, need) = SyncLibrary.Arrived(game, pieces);
-            if (have < need)
-                return Row(game.Title, Chevron($"{system} · Still uploading · {have} of {need} pieces"), () =>
-                    _app.Window.ShowToast($"{game.Title} is still uploading from your other device: {have} of {need} pieces are in the cloud. Keep Kestrel Lab open on it, on Wi-Fi, and check its cloud storage isn't full."), Icons.Cloud);
-            // Ticked games download together with the Download button at the top.
-            downloadable.Add((pair.Key, game));
-            var box = new CheckBox { IsChecked = _cloudPicked.Contains(pair.Key), VerticalAlignment = VerticalAlignment.Center };
-            box.IsCheckedChanged += (_, _) =>
-            {
-                if (box.IsChecked == true) _cloudPicked.Add(pair.Key); else _cloudPicked.Remove(pair.Key);
-                UpdateCloudPicked();
-            };
-            var accessory = UI.HStack(10, KTheme.Body($"{system} · {size}", 14, opacity: 0.55).With(t => t.VerticalAlignment = VerticalAlignment.Center), box);
-            return Row(game.Title, accessory, () => box.IsChecked = !(box.IsChecked == true), Icons.Cloud);
-        }).ToArray();
-        // Ticks on games the search hides stay ticked.
-        if (query.Length == 0) _cloudPicked.IntersectWith(downloadable.Select(d => d.Key));
-        var top = new List<Control>();
-        if (library.Games.Count > 0)
-        {
-            var search = new TextBox { Text = _cloudQuery, Watermark = $"Search {library.Games.Count} games by name or console", Margin = new Thickness(12, 8) };
-            search.TextChanged += (_, _) =>
-            {
-                _cloudQuery = search.Text ?? "";
-                _cloudSearchTimer?.Dispose();
-                _cloudSearchTimer = DispatcherTimer.RunOnce(() =>
-                {
-                    Build();
-                    // The page is built again with the narrowed list; typing carries on in the new box.
-                    if (_cloudSearchBox is { } box) { box.Focus(); box.CaretIndex = box.Text?.Length ?? 0; }
-                }, TimeSpan.FromMilliseconds(300));
-            };
-            _cloudSearchBox = search;
-            top.Add(search);
-        }
-        if (downloadable.Count > 0)
-        {
-            _cloudDownloadText = KTheme.Body("", 14, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center);
-            top.Add(Row("Select all", null, () =>
-            {
-                var all = _cloudPicked.Count < downloadable.Count;
-                _cloudPicked.Clear();
-                if (all) _cloudPicked.UnionWith(downloadable.Select(d => d.Key));
-                Build();
-            }, Icons.Check));
-            top.Add(Row("Download ticked games", _cloudDownloadText, () =>
-            {
-                var chosen = downloadable.Where(d => _cloudPicked.Contains(d.Key)).Select(d => d.Game).ToList();
-                if (chosen.Count == 0) { _app.Window.ShowToast("Tick the games to download first."); return; }
-                if (_app.Syncing) { _app.Window.ShowToast("A sync is running. Try again when it finishes."); return; }
-                _cloudPicked.Clear();
-                _ = _app.DownloadCloudGames(chosen);
-                Build();
-            }, Icons.Cloud));
-            UpdateCloudPicked();
-        }
-        form.Children.Add(Section("Games in the cloud library", "Matched by the game file's contents, as on iPhone. Tick the games that aren't on this PC (one or several) and click Download: they download one after another into your data folder.",
-            top.Concat(rows.Length > 0 ? rows : new[] { Labeled(query.Length > 0 ? "No games match" : "No games yet", "") })
-                .Concat(matching.Count > shownAtOnce ? new[] { Labeled($"{matching.Count - shownAtOnce} more", "Search to find them") } : Array.Empty<Control>()).ToArray()));
+        form.Children.Add(Section("Choose what to sync",
+            "Pick system files and games console by console. Games are matched by the file's contents, as on iPhone, and downloads go into your data folder.",
+            Row(CloudFromPage, Chevron(Counted(library.Games.Count, "game", "games")), () => GoTo(CloudFromPage), Icons.Cloud),
+            Row(CloudToPage, Chevron(settings.SyncSendGames.Count is var n && n > 0 ? n + " marked" : ""), () => GoTo(CloudToPage), Icons.Controller)));
     }
 
-    private readonly HashSet<string> _cloudPicked = new(StringComparer.Ordinal);
-    private string _cloudQuery = "";
     private bool _backingUp;
 
     private async Task BackUpAsync()
@@ -1571,17 +1506,6 @@ public sealed partial class SettingsView : IPage
         catch (Exception error) { Log.Write("save restore: " + error); _app.Window.ShowToast(error is SaveBackup.Problem ? error.Message : "The backup couldn't be restored: " + error.Message); }
         Build();
     }
-    private TextBox? _cloudSearchBox;
-    private IDisposable? _cloudSearchTimer;
-    private TextBlock? _cloudDownloadText;
-
-    private void UpdateCloudPicked()
-    {
-        if (_cloudDownloadText == null) return;
-        var n = _cloudPicked.Count;
-        _cloudDownloadText.Text = n == 0 ? "None ticked" : $"{n} game{(n == 1 ? "" : "s")}";
-        _cloudDownloadText.Foreground = new SolidColorBrush(n == 0 ? Colors.Gray : KTheme.V);
-    }
 
     // Two-way sync: this PC's battery saves and states go to the sync folder, and the other devices' come here.
     private void BuildSyncBothWays(StackPanel form)
@@ -1603,15 +1527,9 @@ public sealed partial class SettingsView : IPage
             rows.Add(ProgressRow());
             if (_app.SyncProblem != null) rows.Add(Labeled("Couldn't sync", _app.SyncProblem));
         }
-        var sending = settings.SyncSendGames.Select(id => _app.Library.Games.FirstOrDefault(g => g.Id == id)).OfType<Game>().ToList();
         form.Children.Add(Section("Sync both ways",
             "Battery saves and save states of games that are in the cloud library go up from this PC, and the ones your other devices made come down, matched by the game file's contents. It syncs when Kestrel Lab opens and after you play. If two devices changed the same save, you choose which to keep below.",
             rows.ToArray()));
-        form.Children.Add(Section("Games sent to your phone",
-            sending.Count == 0
-                ? "To send one of this PC's games to your iPhone or iPad, right-click it in your library and choose Send to your phone. Your phone downloads it at its next sync, with its saves."
-                : "Your phone downloads these at its next sync, with their saves. Stopping keeps what's already in the sync folder.",
-            sending.Select(game => Row(game.DisplayTitle, Chevron("Stop sending"), () => { _app.ToggleSend(game); Build(); }, Icons.Controller)).ToArray()));
         foreach (var conflict in _app.SyncConflicts)
         {
             var versions = conflict.Versions.Select(version => Row(
@@ -1857,6 +1775,7 @@ public sealed partial class SettingsView : IPage
             case PadCommand.down: _focus = Math.Min(_focusables.Count - 1, _focus + 1); UpdateFocus(); break;
             case PadCommand.confirm: if (_focus < _focusables.Count) _focusables[_focus].action(); break;
             case PadCommand.back: GoBack(); break;
+            case PadCommand.nextTab when CloudPicking: _focus = _cloudBarFocus + 1; UpdateFocus(); break;
             case PadCommand.previousTab or PadCommand.nextTab when _detail == null && !Searching:
                 var at = Array.IndexOf(Categories, _category) + (command == PadCommand.nextTab ? 1 : -1);
                 ShowCategory(Categories[(at + Categories.Length) % Categories.Length]);
