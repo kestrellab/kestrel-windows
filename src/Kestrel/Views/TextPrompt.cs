@@ -48,7 +48,12 @@ public static class TextPrompt
             else walk.Handle(command);
         }, capturesMenu: true, modal: true);
         dialog.Opened += (_, _) => walk.Start(first);
-        dialog.Closed += (_, _) => Kestrel.Controller.ControllerManager.Current?.Pop("prompt");
+        dialog.Closed += (_, _) =>
+        {
+            walk.Clear();
+            Kestrel.Controller.ControllerManager.Current?.Pop("prompt");
+            PadKeyboard.DialogClosed();
+        };
     }
 
     public static async Task<string[]?> AskAsync(Window owner, string title, (string label, string initial)[] fields)

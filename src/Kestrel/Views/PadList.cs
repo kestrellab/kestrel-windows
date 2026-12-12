@@ -44,7 +44,7 @@ public sealed class PadList : Window
             Child = UI.VStack(12, UI.VStack(3, _heading, _note), _rows, foot),
         }, owner);
         ControllerManager.Current?.Push("list", Handle, capturesMenu: true, modal: true);
-        Closed += (_, _) => ControllerManager.Current?.Pop("list");
+        Closed += (_, _) => { ControllerManager.Current?.Pop("list"); PadKeyboard.DialogClosed(); };
         KeyDown += (_, e) => { if (ControllerManager.Current?.KeyDown(e.Key) == true) e.Handled = true; };
         KeyUp += (_, e) => ControllerManager.Current?.KeyUp(e.Key);
         PointerWheelChanged += (_, e) => Move(e.Delta.Y > 0 ? -1 : 1);

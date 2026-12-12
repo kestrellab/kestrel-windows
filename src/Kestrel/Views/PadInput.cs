@@ -62,14 +62,39 @@ public sealed class TvScale : LayoutTransformControl
 public sealed class PadWalk
 {
     private readonly Func<Control?> _root;
-    private readonly Border _ring = new() { BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(14), Margin = new Thickness(-4), IsHitTestVisible = false };
+    private readonly Border _ring = new() { BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(14), IsHitTestVisible = false };
+    /// Keeps the ring on its control while the page scrolls, grows or pops in.
+    private readonly DispatcherTimer _follow = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private Control? _current;
     private Point? _last;
 
-    public PadWalk(Func<Control?> root) => _root = root;
+    public PadWalk(Func<Control?> root)
+    {
+        _root = root;
+        _follow.Tick += (_, _) => Place();
+    }
+
+    /// The ring over its control, in the layer above the page. Hidden while the control is gone (its page was built again).
+    private void Place()
+    {
+        if (_current is not { } control || _ring.Parent is not Canvas layer) { _follow.Stop(); return; }
+        const double out_ = 4;
+        if (!control.IsEffectivelyVisible || control.TranslatePoint(default, layer) is not Point a
+            || control.TranslatePoint(new Point(control.Bounds.Width, control.Bounds.Height), layer) is not Point b)
+        {
+            _ring.IsVisible = false;
+            return;
+        }
+        _ring.IsVisible = true;
+        Canvas.SetLeft(_ring, a.X - out_);
+        Canvas.SetTop(_ring, a.Y - out_);
+        _ring.Width = Math.Max(0, b.X - a.X + out_ * 2);
+        _ring.Height = Math.Max(0, b.Y - a.Y + out_ * 2);
+    }
 
     public void Clear()
     {
+        _follow.Stop();
         (_ring.Parent as Panel)?.Children.Remove(_ring);
         _current = null;
     }
@@ -154,11 +179,11 @@ public sealed class PadWalk
         _current = control;
         if (control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), root) is Point centre) _last = centre;
         control.BringIntoView();
-        if (AdornerLayer.GetAdornerLayer(control) is not { } layer) return;
+        if (OverlayLayer.GetOverlayLayer(control) is not { } layer) return;
         _ring.BorderBrush = KTheme.Brand;
-        AdornerLayer.SetAdornedElement(_ring, control);
-        AdornerLayer.SetIsClipEnabled(_ring, false);
         layer.Children.Add(_ring);
+        Place();
+        _follow.Start();
     }
 
     private static void Press(Control control)
@@ -191,7 +216,11 @@ public sealed class PadWalk
 public sealed class PadKeyboard : Window
 {
     private static PadKeyboard? s_open;
-    private static DateTime s_closed;
+    private static DateTime s_closed, s_dialogClosed;
+    private static TextBox? s_last;
+
+    /// A dialog closed: its window puts the focus back where it was, which isn't the player choosing that box again.
+    public static void DialogClosed() => s_dialogClosed = DateTime.UtcNow;
 
     /// Watches every text box in the app.
     public static void Install()
@@ -199,7 +228,10 @@ public sealed class PadKeyboard : Window
         InputElement.GotFocusEvent.AddClassHandler<TextBox>((box, _) =>
         {
             // A page that puts the focus back in its search box as the keyboard closes doesn't open it again.
-            if (ControllerManager.UsingPad && (DateTime.UtcNow - s_closed).TotalMilliseconds > 450) Open(box);
+            var now = DateTime.UtcNow;
+            if (!ControllerManager.UsingPad || (now - s_closed).TotalMilliseconds < 450) return;
+            if (box == s_last && (now - s_dialogClosed).TotalMilliseconds < 450) return;
+            Open(box);
         });
         InputElement.PointerPressedEvent.AddClassHandler<TopLevel>((_, _) => { ControllerManager.UsingPad = false; s_open?.Finish(enter: false); }, RoutingStrategies.Tunnel);
         InputElement.KeyDownEvent.AddClassHandler<TopLevel>((_, _) => ControllerManager.UsingPad = false, RoutingStrategies.Tunnel);
@@ -210,6 +242,7 @@ public sealed class PadKeyboard : Window
         if (!ControllerManager.UsingPad || box.IsReadOnly || TopLevel.GetTopLevel(box) is not Window owner) return;
         // The page was built again around its text: typing carries on in the new box.
         if (s_open != null) { s_open.Take(box); return; }
+        s_last = box;
         s_open = new PadKeyboard(box, owner);
         s_open.Show(owner);
     }
@@ -267,7 +300,7 @@ public sealed class PadKeyboard : Window
             Child = UI.VStack(12,
                 new Border { Height = 44, Padding = new Thickness(14, 0), CornerRadius = new CornerRadius(12), Background = KTheme.Tint(0.08), Child = _text },
                 _keys,
-                Hints((PadAction.confirm, "Type"), (PadAction.back, "Close"), (PadAction.favorite, "Space"), (PadAction.menu, "Done"))
+                Hints((PadAction.confirm, "Type"), (PadAction.secondary, "Delete"), (PadAction.favorite, "Space"), (PadAction.back, "Close"), (PadAction.menu, "Done"))
                     .With(h => h.HorizontalAlignment = HorizontalAlignment.Center)),
         };
         Content = TvScale.Dialog(content, owner);
@@ -311,7 +344,7 @@ public sealed class PadKeyboard : Window
     {
         if (box == _box) return;
         _box.PropertyChanged -= OnBox;
-        _box = box;
+        _box = s_last = box;
         _box.PropertyChanged += OnBox;
         ShowText();
     }
@@ -425,6 +458,9 @@ public sealed class PadKeyboard : Window
             ControllerManager.UsingPad = pad;
         }
         // Leaving the box is what saves it on most pages.
-        if (box.IsFocused) _ownerWindow.FocusManager?.ClearFocus();
+        if (!box.IsFocused) return;
+        // To the window itself, so it has nothing else to give the focus back to later.
+        _ownerWindow.Focusable = true;
+        if (!_ownerWindow.Focus()) _ownerWindow.FocusManager?.ClearFocus();
     }
 }

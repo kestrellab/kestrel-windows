@@ -147,7 +147,7 @@ public sealed class ConsoleGridView : IPage
         if (_hintKind == kind) return;
         _hintKind = kind;
         _hints.Children.Clear();
-        foreach (var (action, label) in new[] { (PadAction.confirm, "Open"), (PadAction.favorite, "Favorite"), (PadAction.tabs, "Tabs"), (PadAction.menu, "Menu") })
+        foreach (var (action, label) in new[] { (PadAction.confirm, "Open"), (PadAction.favorite, "Favorite"), (PadAction.secondary, "Options"), (PadAction.tabs, "Tabs"), (PadAction.menu, "Menu") })
             if (kind.Has(action)) _hints.Children.Add(Hint(PadGlyphs.Badge(kind, action), label));
     }
 

@@ -40,6 +40,10 @@ public static class TestScripts
                         Kestrel.Controller.ControllerManager.Current?.Send(button);
                         await Task.Delay(200);
                         break;
+                    case "size" when argument.Split(' ') is [var wide, var high]:
+                        window.Width = double.Parse(wide);
+                        window.Height = double.Parse(high);
+                        break;
                     case "game":
                         openGame?.Invoke(argument);
                         break;
