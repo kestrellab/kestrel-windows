@@ -1340,7 +1340,7 @@ public static class SyncWire
             w.WriteNumberValue(tick);
         }
         w.WriteEndArray();
-        w.WriteNumber("date", (revision.Date.ToUniversalTime() - SyncLibrary.Reference).TotalSeconds);
+        w.WriteNumber("date", SyncLibrary.Seconds(revision.Date));
         w.WritePropertyName("files");
         Files(w, revision.Files);
         w.WriteEndObject();

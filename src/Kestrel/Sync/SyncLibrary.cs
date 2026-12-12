@@ -395,7 +395,11 @@ public sealed class SyncLibrary
         return clock;
     }
 
+    /// A date as the files keep it, to the microsecond: at a double's full precision it didn't read back the same, and a
+    /// catalog nothing had changed in was written again.
+    internal static double Seconds(DateTime date) => Math.Round((date.ToUniversalTime() - Reference).Ticks / 10.0) / 1e6;
+
     private static DateTime ParseDate(JsonElement json) => json.ValueKind == JsonValueKind.Number
-        ? Reference.AddSeconds(json.GetDouble())
+        ? Reference.AddTicks((long)Math.Round(json.GetDouble() * 1e6) * 10)
         : DateTime.Parse(json.GetString() ?? "", null, System.Globalization.DateTimeStyles.RoundtripKind);
 }
