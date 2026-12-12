@@ -13,7 +13,12 @@ public sealed class Game
     public long SizeBytes { get; set; }
     public DateTime AddedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastPlayedAt { get; set; }
+    /// Seconds played on this PC, counted only while the game runs and isn't paused (PlayClock).
     public double PlaySeconds { get; set; }
+    /// Seconds played on the player's other devices, from Cloud Sync. Replaced on every sync.
+    public double OtherPlaySeconds { get; set; }
+    [global::System.Text.Json.Serialization.JsonIgnore]
+    public double TotalPlaySeconds => PlaySeconds + OtherPlaySeconds;
     public bool IsFavorite { get; set; }
     /// SHA-256 of the file, filled in the background; the cloud library knows games by it (docs/sync-format.md).
     public string? Sha256 { get; set; }

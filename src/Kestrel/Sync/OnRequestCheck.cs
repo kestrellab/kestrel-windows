@@ -149,6 +149,23 @@ internal static class OnRequestCheck
         ask.Added.Add(fourth.Key);
         expect(Sync().Ready.Games.Count == 0, "a sent game the player removed stays removed");
 
+        // Play time: each device writes its own, and they add up. The phone's file is as the iPhone app writes it.
+        var phonePlay = Guid.NewGuid();
+        ask.PlayDevice = Guid.NewGuid();
+        first.Game.PlaySeconds = 100;
+        first.Game.LastPlayedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var phoneDate = first.Game.LastPlayedAt.Value.AddDays(1);
+        File.WriteAllText(Path.Combine(phoneFolder, $"play-{Id(phonePlay)}.json"), JsonSerializer.Serialize(new
+        {
+            format = 1, device = Id(phonePlay),
+            games = new Dictionary<string, object> { [first.Key] = new { lastPlayed = (phoneDate - SyncLibrary.Reference).TotalSeconds, seconds = 50.5 } },
+        }));
+        var play = Sync().Ready.Play.GetValueOrDefault(first.Game.Id);
+        expect(play is { Own: 100, Others: 50.5 } && play.LastPlayed == phoneDate, "play time from the phone comes beside this PC's own, with the latest date");
+        var played = Mine($"play-{Id(ask.PlayDevice.Value)}.json");
+        expect(played?.GetProperty("games").GetProperty(first.Key) is { } record && record.GetProperty("seconds").GetDouble() == 100
+            && record.GetProperty("lastPlayed").GetDouble() == (first.Game.LastPlayedAt.Value - SyncLibrary.Reference).TotalSeconds, "this PC's file has only its own time and date");
+
         // An older version joins: this PC's system files are uploaded as before.
         File.WriteAllBytes(Path.Combine(phoneFolder, "catalog.json"), SyncWire.Catalog(new SyncCatalog(SyncLibrary.CurrentFormat, ++generation, phone, new(), new())));
         ready = Sync().Ready;

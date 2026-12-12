@@ -770,6 +770,7 @@ public sealed partial class SyncEngine
         if (busy.Count == 0) console = ConsoleUploads(choice, status, ref uploaded);
 
         ready.InLibrary.UnionWith(ids.Keys);
+        ready.Play = SyncPlay(games, ids);
         FindReady(ready, library, (key, game) => ids.ContainsKey(key) || Downloaded(game));
         var tidy = WriteSides(offered.ToDictionary(p => p.Key, p => p.Value.Entry), sendGames, sendFiles, ready, savesBefore, moved);
 

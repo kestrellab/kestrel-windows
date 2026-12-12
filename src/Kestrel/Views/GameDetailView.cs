@@ -121,7 +121,7 @@ public sealed class GameDetailView : IPage
             var saves = SaveStateStore.Slots(game.Id).Count;
             Chip(Icons.SaveState, saves == 0 ? "No saves" : saves == 1 ? "1 save" : $"{saves} saves");
         }
-        if (game.PlaySeconds > 0) Chip(Icons.Hourglass, $"{Game.PlaytimeText(game.PlaySeconds)} played");
+        if (game.TotalPlaySeconds > 0) Chip(Icons.Hourglass, $"{Game.PlaytimeText(game.TotalPlaySeconds)} played");
         Chip(Icons.Drive, game.SizeText);
         if (game.MoreDiscs is { Count: > 0 } discs) Chip(Icons.Disc, $"{discs.Count + 1} discs");
         if (game.FactsText is string facts) Chip(Icons.Info, facts);

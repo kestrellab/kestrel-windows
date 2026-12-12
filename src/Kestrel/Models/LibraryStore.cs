@@ -253,6 +253,8 @@ public sealed class AppSettings
     public bool SyncBothWays { get; set; }
     /// This PC's ID in the cloud library (a device's catalog and its save revisions carry it).
     public Guid? SyncDeviceId { get; set; }
+    /// This PC's play-history ID, apart from the other so its time is never counted under two names.
+    public Guid? SyncPlayId { get; set; }
     /// This PC's games the player chose to send to their other devices through Cloud Sync.
     public List<Guid> SyncSendGames { get; set; } = new();
     /// Whether a sync brings every BIOS, key and firmware file this PC is missing. Off: only those marked in the picker.
@@ -371,7 +373,7 @@ public sealed class LibraryStore
         return SortOrder switch
         {
             "recentlyPlayed" => games.OrderByDescending(game => game.LastPlayedAt ?? DateTime.MinValue).ThenBy(game => game.DisplayTitle, byTitle),
-            "playtime" => games.OrderByDescending(game => game.PlaySeconds).ThenBy(game => game.DisplayTitle, byTitle),
+            "playtime" => games.OrderByDescending(game => game.TotalPlaySeconds).ThenBy(game => game.DisplayTitle, byTitle),
             "recentlyAdded" => games.OrderByDescending(game => game.AddedAt).ThenBy(game => game.DisplayTitle, byTitle),
             "releaseYear" => games.OrderByDescending(game => game.ReleaseYear ?? int.MinValue).ThenBy(game => game.DisplayTitle, byTitle),
             _ => games.OrderBy(game => game.DisplayTitle, byTitle),

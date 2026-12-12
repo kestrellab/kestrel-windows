@@ -87,7 +87,7 @@ public sealed class AppModel
         var busy = _playing is Guid id ? new HashSet<Guid> { id } : new HashSet<Guid>();
         var ask = new Sync.SyncAsk
         {
-            SendFiles = Settings.SyncSendFiles.ToHashSet(), OfferGames = Settings.SyncOfferGames, WantGames = Settings.SyncWantGames.ToHashSet(),
+            PlayDevice = Settings.SyncPlayId ??= Guid.NewGuid(), SendFiles = Settings.SyncSendFiles.ToHashSet(), OfferGames = Settings.SyncOfferGames, WantGames = Settings.SyncWantGames.ToHashSet(),
             WantFiles = new Dictionary<string, string>(Settings.SyncWantFiles), Added = Settings.SyncAdded.ToHashSet(),
             PairedPhones = Sync.SyncServed.Hosts(Sync.SyncLibrary.Root(folder)) ? Sync.WifiSyncServer.Phones().Count : 0,
         };
@@ -107,6 +107,7 @@ public sealed class AppModel
             Settings.SyncAdded.AddRange(ready.Here.Where(k => !Settings.SyncAdded.Contains(k)).Distinct().ToList());
             Settings.Save();
             CloudInLibrary = ready.InLibrary;
+            ApplyPlay(ready.Play);
             SyncOlder = ready.Older;
             SyncConflicts = result.Conflicts;
             LastSync = DateTime.Now;
@@ -128,6 +129,23 @@ public sealed class AppModel
             SyncChanged?.Invoke();
         }
         if (ready != null) BringReady(ready);
+    }
+
+    /// Play history from Cloud Sync. This PC's own time only ever grows (it comes back when a game is added again); the
+    /// other devices' time is replaced; last played is the latest of all.
+    private void ApplyPlay(Dictionary<Guid, Sync.PlayUpdate> updates)
+    {
+        var changed = false;
+        foreach (var game in Library.Games)
+        {
+            if (!updates.TryGetValue(game.Id, out var update)) continue;
+            // Published in tenths of a second.
+            if (update.Own > game.PlaySeconds + 0.1) { game.PlaySeconds = update.Own; changed = true; }
+            if (Math.Abs(update.Others - game.OtherPlaySeconds) > 0.1) { game.OtherPlaySeconds = update.Others; changed = true; }
+            if (update.LastPlayed is DateTime last && last < DateTime.UtcNow.AddMinutes(5)
+                && (game.LastPlayedAt is not DateTime here || last > here.ToUniversalTime().AddSeconds(1))) { game.LastPlayedAt = last; changed = true; }
+        }
+        if (changed) Library.NotifyChanged();
     }
 
     /// Games of the cloud library this PC already has, as the last sync found them.
@@ -1047,6 +1065,7 @@ public sealed class AppModel
         var started = DateTime.UtcNow;
         _playing = game.Id;
         var player = new PlayerWindow(this, session);
+        var clock = new PlayClock(game, () => session.Paused, Library.Save);
         if (joining is { } join)
         {
             player.AttachNetplay(join.session);
@@ -1055,7 +1074,7 @@ public sealed class AppModel
         }
         player.Closed += (_, _) =>
         {
-            game.PlaySeconds += (DateTime.UtcNow - started).TotalSeconds;
+            clock.Stop();
             KeepSaves(game, started);
             Library.NotifyChanged();
             _playing = null;
@@ -1133,10 +1152,11 @@ public sealed class AppModel
         var started = DateTime.UtcNow;
         _playing = game.Id;
         var player = new HostedPlayerWindow(this, make);
+        var clock = new PlayClock(game, () => player.NotPlaying, Library.Save);
         player.Closed += (_, _) =>
         {
             var seconds = (DateTime.UtcNow - started).TotalSeconds;
-            game.PlaySeconds += seconds;
+            clock.Stop();
             KeepSaves(game, started);
             Library.NotifyChanged();
             _playing = null;

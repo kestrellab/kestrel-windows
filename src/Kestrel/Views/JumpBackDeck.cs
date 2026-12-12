@@ -309,7 +309,7 @@ public sealed class JumpBackDeck : Canvas
     {
         var parts = new List<string> { game.LastPlayedAt is DateTime played ? Ago(played) : "Not played yet" };
         if (game.FactsText is string facts) parts.Add(facts);
-        if (game.PlaySeconds >= 3600) parts.Add($"{game.PlaySeconds / 3600:0} h");
+        if (game.TotalPlaySeconds >= 3600) parts.Add($"{game.TotalPlaySeconds / 3600:0} h");
         return string.Join("  ·  ", parts);
     }
 

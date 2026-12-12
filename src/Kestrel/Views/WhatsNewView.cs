@@ -15,12 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Cloud, "See games before they're sent",
-            "Settings › Cloud Sync shows what your other devices have, even when it isn't uploaded yet. Mark what you want and it comes after that device syncs."),
-        (Icons.Controller, "Sent games add themselves",
-            "Games and system files you send go into your other devices' libraries by themselves, and theirs into this one."),
-        (Icons.Drive, "One copy of each game",
-            "Wi-Fi sync sends this PC's own game files, instead of keeping a second copy of each in its sync folder."),
+        (Icons.Hourglass, "Play time across devices",
+            "With Cloud Sync on, a game's page adds up the time you played it on your iPhone and this PC. Time in the pause menu no longer counts."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

@@ -127,6 +127,8 @@ public sealed class SyncAsk
     public IReadOnlyDictionary<string, string> WantFiles = new Dictionary<string, string>();
     /// What was added here once because another device sent it (a game's key, or "path|hash"): never added again by itself.
     public ISet<string> Added = new HashSet<string>();
+    /// This PC's play-history ID. Null: play history isn't synced.
+    public Guid? PlayDevice;
     /// Phones paired with this PC's own Wi-Fi folder: one without a catalog yet may be an older version.
     public int PairedPhones;
 }
@@ -144,6 +146,8 @@ public sealed class SyncReady
     public Dictionary<string, string> WantFiles = new();
     /// Games to offer whose contents haven't been read yet: the next sync reads more.
     public int Unread;
+    /// Each game's play history on every device, by its ID here.
+    public Dictionary<Guid, PlayUpdate> Play = new();
     /// Games that are in this PC's library, by key.
     public HashSet<string> InLibrary = new(StringComparer.Ordinal);
     /// Devices whose version doesn't know about asking, so system files are uploaded as before.

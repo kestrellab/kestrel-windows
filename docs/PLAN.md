@@ -70,7 +70,7 @@ step. "Emu" steps are the emulators session's (cores, Emulation/*, hosted emulat
 | Q2 | Integer scaling and a window. **Done 2026-12-12** (F11, Game settings › Whole-number size) | App | Whole-number scaling as a picture choice; a windowed/full screen toggle for the player |
 | Q3 | Fast-forward speed per game. **Done 2026-12-11** (tested: Settings 8x gave 455 fps, the game's own 3x gave 180 fps on Super Mario Bros.) | Emu (App: the row) | 2x to 8x, per game with a Settings default |
 | Q4 | Confirm leaving a game. **Done 2026-12-12** | App | As on the iPhone, when leaving with a controller |
-| Q5 | Play time and recently played | App | Time per game on its page, a recently played row |
+| Q5 | Play time and recently played | App | Done 2026-12-12: time per game on its page (pauses not counted), Jump back in and the Recent tab, and play history synced with the iPhone app (SyncPlay.cs) |
 | Q6 | Search in Settings. **Done 2026-12-12** | App | Type to find any setting |
 | Q7 | Discord "now playing". **Done 2026-12-11** (application 1581065741187293307; tested: Discord accepted the connection and the activity) | Emu (App: the switch) | Opt-in, through Discord's local pipe; game and console, no file names |
 | Q8 | Desktop and Steam shortcuts. **Desktop done 2026-12-12**; Steam left | App | A shortcut that starts the game (`--play`), and an entry for Steam |

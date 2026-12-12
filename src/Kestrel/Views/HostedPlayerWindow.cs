@@ -181,6 +181,9 @@ public sealed class HostedPlayerWindow : Window
         return bitmap;
     }
 
+    /// Not time spent playing: the pause menu, or a game that hasn't started.
+    public bool NotPlaying => _paused || !_started;
+
     private void Resume()
     {
         if (_closing || _stopped || _message is { fatal: true } || _textEntry != null) return;
