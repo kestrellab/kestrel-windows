@@ -550,6 +550,13 @@ public sealed class PlayerWindow : Window
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         e.Handled = true;
+        // Full screen or a window, in the menu too (a computer's game has F11 itself while it plays).
+        if (e.Key == Key.F11 && _capturingKey == null && KeyboardButton(e.Key) == null && (_paused || !_computerKeys))
+        {
+            ToggleFullScreen();
+            if (_settingRows != null) BuildPauseCard();
+            return;
+        }
         if (_paused)
         {
             if (_picking != null && e.Key == Key.Delete) { DeletePicked(); return; }
@@ -563,7 +570,6 @@ public sealed class PlayerWindow : Window
         if (_computerKeys && ComputerKeyDown(e.Key)) return;
         if (e.Key == Key.Escape) { Pause(); return; }
         if (e.Key == Key.F12 && KeyboardButton(e.Key) == null) { SaveScreenshot(); return; }
-        if (e.Key == Key.F11 && KeyboardButton(e.Key) == null) { ToggleFullScreen(); return; }
         if (e.Key == Key.F9 && KeyboardButton(e.Key) == null) { _ = ToggleRecording(); return; }
         if (WiiMotion.Enabled && e.Key.ToString() == _app.Settings.RecenterKey && KeyboardButton(e.Key) == null)
         {
