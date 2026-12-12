@@ -61,7 +61,11 @@ public sealed class ShaderScreen : Control
 
     public override void Render(DrawingContext context)
     {
-        if (_effect == ScreenEffect.none || _frame == null || Bounds.Width < 1 || Bounds.Height < 1 || Effect.Value == null) return;
+        if (_effect == ScreenEffect.none || _frame == null || Bounds.Width < 1 || Bounds.Height < 1 || Effect.Value == null)
+        {
+            Note($"not drawn (look {_effect}, picture {(_frame == null ? "none" : "ready")}, {Bounds.Width:0}x{Bounds.Height:0})");
+            return;
+        }
         _frame.AddRef();
         context.Custom(new Draw(new Rect(Bounds.Size), _frame, _effect == ScreenEffect.crt ? 1 : 2, _dim ? 1 : 0));
     }
@@ -75,6 +79,14 @@ public sealed class ShaderScreen : Control
         public void Release() { if (Interlocked.Decrement(ref _refs) == 0) Image.Dispose(); }
     }
 
+    private static string? _noted;
+    private static void Note(string state)
+    {
+        if (_noted == state) return;
+        _noted = state;
+        Log.Write("shader: " + state);
+    }
+
     private sealed class Draw(Rect bounds, Frame frame, float mode, float dim) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
@@ -84,9 +96,13 @@ public sealed class ShaderScreen : Control
 
         public void Render(ImmediateDrawingContext context)
         {
-            if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feature || Effect.Value is not { } effect) return;
+            if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feature || Effect.Value is not { } effect) { Note("no Skia canvas"); return; }
             using var lease = feature.Lease();
+            // Only on the graphics card: Skia's software path can't run these shaders (it stopped the app in a test
+            // capture); there the plain picture underneath shows.
+            if (lease.GrContext == null) { Note("software canvas; plain picture"); return; }
             var canvas = lease.SkCanvas;
+            Note("drawing on the graphics card");
             var image = frame.Image;
             using var source = image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp);
             var uniforms = new SKRuntimeEffectUniforms(effect)
