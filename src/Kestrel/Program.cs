@@ -114,6 +114,14 @@ public static class Program
             // CHD beside it, checked; the original to the Recycle Bin).
             return Kestrel.Emulation.DiscShrink.Command(args[1], args[2], args[3]);
         }
+        if (args.Length > 2 && args[0] == "--recycle")
+        {
+            // `KestrelLab.exe --recycle <file> <report.txt>`: Shrink's move of an original to the Recycle Bin on its own,
+            // for testing with a throwaway file: recycled, or kept with the reason (never deleted).
+            var recycled = Kestrel.Emulation.DiscShrink.Recycle(new[] { args[1] }, out var why);
+            File.WriteAllText(args[2], recycled ? "recycled" : "kept: " + why);
+            return recycled ? 0 : 1;
+        }
         if (args.Length > 1 && args[0] == "--vulkan-check")
         {
             // `KestrelLab.exe --vulkan-check <report.txt>`: whether this PC can run a Vulkan core (report only).

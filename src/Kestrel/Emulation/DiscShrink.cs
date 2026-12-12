@@ -317,16 +317,92 @@ public static class DiscShrink
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHFileOperation(ref ShFileOp op);
 
-    private static bool Recycle(IEnumerable<string> files)
+    private static bool Recycle(IReadOnlyList<string> files)
     {
+        var recycled = Recycle(files, out var why);
+        if (!recycled) Log.Write("shrink: the original stays: " + why);
+        return recycled;
+    }
+
+    /// Moves the files to the Recycle Bin, or leaves them where they are; never deletes them. Windows deletes for good,
+    /// without asking, a file it can't recycle (a removable or network drive, the bin turned off, a file over the bin's
+    /// size limit), so those are checked first; afterwards the bin must hold every file.
+    public static bool Recycle(IReadOnlyList<string> files, out string why)
+    {
+        var full = files.Select(Path.GetFullPath).ToList();
+        var root = Path.GetPathRoot(full[0]) ?? "";
+        if (full.Any(f => !string.Equals(Path.GetPathRoot(f), root, StringComparison.OrdinalIgnoreCase))) { why = "the files are on more than one drive"; return false; }
+        DriveInfo drive;
+        try { drive = new DriveInfo(root); } catch (Exception) { why = $"{root} isn't a drive letter"; return false; }
+        if (drive.DriveType != DriveType.Fixed) { why = $"{root} is a {drive.DriveType.ToString().ToLowerInvariant()} drive, which has no Recycle Bin"; return false; }
+        if (BinLimit(root) is not { } limit) { why = $"the Recycle Bin is off for {root}, or its settings can't be read"; return false; }
+        var total = full.Sum(f => new FileInfo(f).Length);
+        if (total > limit) { why = $"{total / 1048576} MB is more than the Recycle Bin on {root} holds ({limit / 1048576} MB)"; return false; }
+
         const uint delete = 3;
         const ushort allowUndo = 0x40, noConfirmation = 0x10, silent = 0x4, noErrorUi = 0x400;
+        var started = DateTime.Now.AddSeconds(-2);
         var op = new ShFileOp
         {
-            Func = delete, From = string.Join('\0', files.Select(Path.GetFullPath)) + "\0\0",
+            Func = delete, From = string.Join('\0', full) + "\0\0",
             Flags = allowUndo | noConfirmation | silent | noErrorUi,
         };
-        return SHFileOperation(ref op) == 0 && op.Aborted == 0;
+        var code = SHFileOperation(ref op);
+        var left = full.Where(File.Exists).ToList();
+        if (code != 0 || op.Aborted != 0 || left.Count > 0)
+        {
+            why = left.Count > 0 ? $"Windows didn't move it (code {code})" : $"Windows reported code {code}";
+            return false;
+        }
+        // Each file must now have its record in this user's bin on that drive.
+        var inBin = BinRecords(root, started);
+        var missing = full.Where(f => !inBin.Contains(f)).ToList();
+        if (missing.Count > 0)
+        {
+            why = $"{Path.GetFileName(missing[0])} isn't in the Recycle Bin";
+            Log.Write("shrink: WARNING: " + why + " after the move");
+            return false;
+        }
+        why = "";
+        return true;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool GetVolumeNameForVolumeMountPoint(string mountPoint, System.Text.StringBuilder name, int size);
+
+    /// The Recycle Bin's limit in bytes for the drive, or null when it is turned off there (or unknown).
+    private static long? BinLimit(string root)
+    {
+        var name = new System.Text.StringBuilder(64);
+        if (!GetVolumeNameForVolumeMountPoint(root, name, name.Capacity)) return null;
+        var guid = Regex.Match(name.ToString(), "\\{[0-9a-fA-F-]+\\}").Value;
+        if (guid.Length == 0) return null;
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\" + guid);
+        if (key == null) return null;
+        if (key.GetValue("NukeOnDelete") is int nuke && nuke != 0) return null;
+        return key.GetValue("MaxCapacity") is int megabytes && megabytes > 0 ? megabytes * 1048576L : null;
+    }
+
+    /// The original paths of the items put in this user's Recycle Bin on the drive since the given time ($I records).
+    private static HashSet<string> BinRecords(string root, DateTime since)
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+        if (sid == null) return paths;
+        var folder = Path.Combine(root, "$RECYCLE.BIN", sid);
+        try
+        {
+            foreach (var record in new DirectoryInfo(folder).EnumerateFiles("$I*"))
+            {
+                if (record.LastWriteTime < since) continue;
+                var bytes = File.ReadAllBytes(record.FullName);
+                // Version 2: version (8), size (8), time (8), name length in characters (4), the name.
+                if (bytes.Length < 28 || BitConverter.ToInt64(bytes, 0) != 2) continue;
+                paths.Add(System.Text.Encoding.Unicode.GetString(bytes, 28, bytes.Length - 28).TrimEnd('\0'));
+            }
+        }
+        catch (Exception) { }
+        return paths;
     }
 
     /// `KestrelLab.exe --shrink <game file> <system> <report.txt>`: shrinks one disc image as the game page would (the
