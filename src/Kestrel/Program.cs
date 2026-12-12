@@ -126,6 +126,14 @@ public static class Program
             // package check). Needs KESTREL_DATA_FOLDER set to a throwaway folder.
             return Kestrel.Models.SaveVault.SelfCheck(args[1]);
         }
+        if (args.Length > 1 && args[0] == "--wiiu-content-check")
+        {
+            // `KestrelLab.exe --wiiu-content-check <report.txt>`: made-up Wii U updates and DLC installed for Cemu.
+            // Needs KESTREL_DATA_FOLDER set to a throwaway folder.
+            var lines = Kestrel.Emulation.WiiUContent.Check();
+            File.WriteAllLines(args[1], lines);
+            return lines.All(l => l.StartsWith("pass")) ? 0 : 1;
+        }
         if (args.Length > 1 && args[0] == "--storage-check")
         {
             // `KestrelLab.exe --storage-check <report.txt>`: made-up GameCube and Wii saves found by the games' IDs,

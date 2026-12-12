@@ -186,6 +186,8 @@ public static class RomIdentifier
         // Switch updates and DLC go with their game rather than being listed (SwitchContent).
         if (ext is "nsp" or "nsz" && SwitchContent.IsAddOn(path)) return null;
         if (ext == "nup") return IsNup(path) ? GameSystem.nintendoSwitch2 : null;
+        // Nor is a Wii U update or DLC: it goes into Cemu (WiiUContent).
+        if (ext == "rpx" && Emulation.WiiUContent.IsInAddOn(path)) return null;
         // An Xbox 360 install disc isn't a game of its own: its packages go into Xenia (XboxContent).
         if (ext == "iso" && Emulation.XboxContent.IsInstallDisc(path)) return null;
         // Switch 2 games carry a program ID starting 04 (Switch games 01); the name tells when it has the ID in it.

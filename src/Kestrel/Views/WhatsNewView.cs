@@ -17,6 +17,8 @@ public sealed class WhatsNewView : IPage
     {
         (Icons.Document, "Choose the console",
             "Adding a file that could be for several consoles now asks which one. Change console on a game's page moves one that was filed wrongly."),
+        (Icons.Plus, "Wii U updates and DLC",
+            "Add an unpacked update or DLC folder, or use Add updates or DLC on a Wii U game's page, and it's installed for Cemu."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

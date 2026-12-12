@@ -270,7 +270,7 @@ public sealed class GameDetailView : IPage
             else if (Emulation.DiscShrink.For(game).Plan is { } shrink)
                 cells.Children.Add(Focusable(Cell($"Shrink to {shrink.Name}", Icons.Drive), () => _ = _app.ShrinkAsync(game), 18, 1.03).Pad(5, 5, 5, 5));
             // Consoles whose updates, DLC and saves are files of their own: they go where the emulator looks.
-            if (game.System is GameSystem.xbox360 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.ps3)
+            if (game.System is GameSystem.xbox360 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.ps3 or GameSystem.wiiu)
                 cells.Children.Add(Focusable(Cell(game.System == GameSystem.xbox360 ? "Add updates, DLC or saves" : "Add updates or DLC", Icons.Plus),
                     () => _ = AddContentAsync(), 18, 1.03).Pad(5, 5, 5, 5));
 
@@ -429,6 +429,20 @@ public sealed class GameDetailView : IPage
     /// emulator looks (Xenia's content folder, Ryujinx's add-ons, RPCS3's install) rather than into the library.
     private async Task AddContentAsync()
     {
+        // The Wii U's are folders (code, content and meta).
+        if (_game.System == GameSystem.wiiu)
+        {
+            var folders = await Pick.FoldersAsync(_app.Window, new FolderPickerOpenOptions { Title = $"Update or DLC folder for {_game.DisplayTitle}" });
+            if (folders.FirstOrDefault()?.TryGetLocalPath() is not string folder) return;
+            if ((await Task.Run(() => Emulation.WiiUContent.FindIn(folder))).Count == 0)
+            {
+                _app.Window.ShowToast("That folder isn't a Wii U update or DLC (its code, content and meta folders)");
+                return;
+            }
+            await _app.ImportAsync(new[] { folder });
+            Rebuild();
+            return;
+        }
         var files = await Pick.FilesAsync(_app.Window, new FilePickerOpenOptions
         {
             Title = $"Updates and DLC for {_game.DisplayTitle}",

@@ -539,6 +539,16 @@ public sealed class AppModel
             try { packNotes.Add($"added the HD texture pack for {await Task.Run(() => TexturePacks.Install(pack, null, Library.Games.ToList()))}"); }
             catch (Exception error) { packNotes.Add(error.Message); }
         }
+        // Wii U updates and DLC are copied into Cemu; a folder that is one isn't a folder of games.
+        var wiiU = await Task.Run(() => folders.SelectMany(Emulation.WiiUContent.FindIn).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        if (wiiU.Count > 0)
+        {
+            Window.ShowToast("Installing for Cemu… this can take a few minutes");
+            var result = await Task.Run(() => Emulation.WiiUContent.Install(wiiU));
+            if (result.Installed > 0) packNotes.Add(result.Installed == 1 ? "installed the Wii U update or DLC" : $"installed {result.Installed} Wii U updates and DLC");
+            packNotes.AddRange(result.Problems);
+            folders = folders.Where(folder => !Emulation.WiiUContent.IsAddOn(folder)).ToList();
+        }
         foreach (var folder in folders)
         {
             if (!Settings.LibraryFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
@@ -597,11 +607,12 @@ public sealed class AppModel
         foreach (var package in unlicensed) await InstallVitaWithZrifAsync(package);
     }
 
-    /// The consoles that open a file, the likeliest first and the rest by name.
+    /// The consoles that open a file: the one its type names first, if any, and the rest by name.
     private static List<GameSystem> ConsolesFor(string file)
     {
         var possible = RomIdentifier.PossibleSystems(file);
-        return possible.Take(1).Concat(possible.Skip(1).OrderBy(s => s.Name(), StringComparer.CurrentCultureIgnoreCase)).ToList();
+        var named = RomIdentifier.FromExtension(Path.GetExtension(file));
+        return possible.OrderBy(s => s == named ? 0 : 1).ThenBy(s => s.Name(), StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
     /// Asks which console each file is for, once for all the files of a type. Returns how many were added, and the files
