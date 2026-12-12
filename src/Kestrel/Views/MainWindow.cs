@@ -30,6 +30,7 @@ public sealed class MainWindow : Window
     private ConsoleGridView? _grid;
     private HomeView? _touch;
     private IPage? _sheet;
+    public bool HasSheet => _sheet != null || _panel != null;
     private QuickPanel? _panel;
 
     public static Bitmap Mark { get; } = new(AssetLoader.Open(new Uri("avares://KestrelLab/Assets/KestrelMark.png")));
@@ -97,6 +98,9 @@ public sealed class MainWindow : Window
             if (started) return;
             started = true;
             ShowHome();
+            // A report on the last run may be found a little after this.
+            Emulation.CrashReports.Added += _ => Dispatcher.UIThread.Post(Model.OfferCrashReport);
+            Model.OfferCrashReport();
             if (Model.Locked) Model.ApplyKidMode(); else Model.ApplyWindowMode();
             // The welcome tour for a first start, What's New after an update (it records the version silently on a
             // fresh install, so it is asked either way).

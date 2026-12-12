@@ -8,7 +8,7 @@ using Kestrel.Models;
 namespace Kestrel.Views;
 
 /// The app's shared state and its navigation (iOS AppModel): the library, settings, controllers and what is on screen.
-public sealed class AppModel
+public sealed partial class AppModel
 {
     public LibraryStore Library { get; } = LibraryStore.Load();
     public AppSettings Settings { get; } = AppSettings.Load();
@@ -1283,6 +1283,7 @@ public sealed class AppModel
             Window.Show();
             Window.Activate();
             Window.ShowHome();
+            OfferCrashReport();
         };
         Window.Aurora.Animating = false;
         Audio.GamePlaying = true;
@@ -1359,6 +1360,7 @@ public sealed class AppModel
             Window.Show();
             Window.Activate();
             Window.ShowHome();
+            OfferCrashReport();
         };
         Window.Aurora.Animating = false;
         Audio.GamePlaying = true;

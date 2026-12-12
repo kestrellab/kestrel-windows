@@ -15,12 +15,12 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Rewind, "Rewind with pictures",
-            "Rewind in the pause menu shows the last minute or so as a strip of pictures. Pick a moment and play from there; Undo load takes you back."),
-        (Icons.Plus, "3DS updates and DLC",
-            "Add a 3DS game's update or DLC (.cia) like any file, or use Add updates or DLC on its page, and it's installed for that game."),
-        (Icons.Wifi, "Online play on community servers",
-            "DS, Wii, Dreamcast and GameCube games can go online again through servers run by volunteers. It's off until you turn it on, in Settings › Playing › Online or on a game's page."),
+        (Icons.Cloud, "Safer Cloud Sync",
+            "A save you make while a sync is running is never replaced by an older one from another device."),
+        (Icons.Info, "Frozen games and crash reports",
+            "If a game freezes you can wait, or end it and keep its save. A report of what went wrong is kept in Settings › About; you choose whether to send it."),
+        (Icons.Wifi, "How to play online",
+            "Short guides for each console, in Settings › Playing › Online."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

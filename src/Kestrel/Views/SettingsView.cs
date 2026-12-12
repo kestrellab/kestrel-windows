@@ -118,7 +118,7 @@ public sealed partial class SettingsView : IPage
             _frame.Background = new SolidColorBrush(KTheme.Substrate);
         }
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-        var title = KTheme.Display(DetailSystem is GameSystem shown ? shown.Name() : CoreSystem is GameSystem cores ? cores.Name() + " cores" : CloudTitle ?? _detail ?? "Settings", 17, FontWeight.SemiBold);
+        var title = KTheme.Display(DetailSystem is GameSystem shown ? shown.Name() : CoreSystem is GameSystem cores ? cores.Name() + " cores" : After(_detail, CrashReportPrefix) != null ? "Crash report" : CloudTitle ?? _detail ?? "Settings", 17, FontWeight.SemiBold);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.VerticalAlignment = VerticalAlignment.Center;
         var atTop = _detail == null || _detail == _openedOn;
@@ -143,6 +143,8 @@ public sealed partial class SettingsView : IPage
         else if (CloudFromSystem is string from) BuildCloudFromConsole(form, from);
         else if (CloudToSystem is string to) BuildCloudToConsole(form, to);
         else if (_detail == AddGamesPage) BuildAddGames(form);
+        else if (_detail == CrashReportsPage) BuildCrashReports(form);
+        else if (After(_detail, CrashReportPrefix) != null) BuildCrashReport(form);
         else if (_detail == CommunityPage) BuildCommunityServers(form);
         else if (_detail == OnlineGuidePage) BuildOnlineGuide(form);
         else if (_detail == HomeDesignPage) BuildHomeDesign(form);
@@ -675,6 +677,7 @@ public sealed partial class SettingsView : IPage
             Row("Send feedback", Chevron(""), () => Open(DeveloperContact.MailTo(false, _app)), Icons.Sparkle),
             Row("Report a problem", Chevron(""), () => Open(DeveloperContact.MailTo(true, _app)), Icons.Info),
             Row("Copy the details", Chevron(""), () => { _ = _app.Window.Clipboard?.SetTextAsync(DeveloperContact.Details(_app)); ShowCopied(); }, Icons.Document),
+            Row(CrashReportsPage, Chevron(Emulation.CrashReports.All().Count is var kept && kept > 0 ? kept.ToString() : "None"), () => { _detail = CrashReportsPage; _focus = 0; Build(); }, Icons.Info),
             Row("Open the Logs folder", KTheme.Icon(Icons.Folder, 14), () => OpenFolder(AppPaths.Logs))));
 
         if (Shows("About")) form.Children.Add(Section("About",
@@ -1145,6 +1148,7 @@ public sealed partial class SettingsView : IPage
         StopCapture();
         if (_detail == HomeDesignPage) DropDraft();
         if (_detail == null || _detail == _openedOn) _app.Window.CloseSheet();
+        else if (After(_detail, CrashReportPrefix) != null) { _detail = CrashReportsPage; _focus = 0; Build(); }
         else if (_detail == OnlineGuidePage && _guideFrom != null) { _detail = _guideFrom; _focus = 0; Build(); }
         else if (CloudParent is string parent) GoTo(parent);
         else { _detail = DetailSystem != null ? ControlsPage : null; _focus = 0; Build(); }
@@ -1870,6 +1874,14 @@ public static class DeveloperContact
             "Controllers: " + (pads.Count == 0 ? "none" : string.Join(", ", pads)),
             $"Free space {free}",
         });
+    }
+
+    /// A crash report's email: its summary, cut to what a mail link can carry.
+    public static string MailTo(Emulation.CrashReport report)
+    {
+        var summary = report.Summary.Length > 1500 ? report.Summary[..1500] + "\n…" : report.Summary;
+        var body = "Anything to add? What were you doing when it happened?\n\n\n\n— Crash report —\n" + summary;
+        return $"mailto:{Email}?subject={Uri.EscapeDataString(report.Subject)}&body={Uri.EscapeDataString(body)}";
     }
 
     public static string MailTo(bool problem, AppModel app)

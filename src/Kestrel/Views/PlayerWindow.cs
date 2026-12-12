@@ -188,9 +188,13 @@ public sealed class PlayerWindow : Window
         {
             if (_closing) return;
             Close();
-            _app.Window.ShowToast("The game stopped because of an error. Details are in the log.");
+            _app.Window.ShowToast("The game stopped because of an error.");
         });
         _session.Crashed += _ => Stopped();
+        // A frozen game (EmulationWatchdog): wait for it, or end it with its save kept.
+        _session.Stalled += stall => Dispatcher.UIThread.Post(() => { if (stall == EmulationWatchdog.Stall.noFrames) _ = AskFrozenAsync(); });
+        _session.Recovered += _ => Dispatcher.UIThread.Post(() => { _frozen = false; _frozenList?.Close(); });
+        Closing += (_, e) => { if (_frozen && !_closing) { e.Cancel = true; _ = EndFrozenAsync(); } };
         _session.Recentered += () => Dispatcher.UIThread.Post(() => _app.Window.ShowToast("Recentered"));
         if (_session.Fault != null) Stopped();
         _app.Pad.OnGuide = () => { if (_paused) Resume(); else Pause(); };
@@ -227,7 +231,7 @@ public sealed class PlayerWindow : Window
 
         Opened += (_, _) => RequestAnimationFrame(OnFrame);
         if (TestScript != null) Opened += (_, _) => RunTestScript(TestScript);
-        Closing += (_, _) => Shutdown();
+        Closing += (_, e) => { if (!e.Cancel) Shutdown(); };
     }
 
     // MARK: Picture
@@ -2251,6 +2255,32 @@ public sealed class PlayerWindow : Window
             if (_session.Netplay == net) _session.Netplay = null;
             if (!_closing) { ShowToast(why + ". Playing on alone.", 4); if (_paused) BuildPauseCard(); }
         });
+    }
+
+    private bool _frozen, _endingFrozen;
+    private PadList? _frozenList;
+
+    private async System.Threading.Tasks.Task AskFrozenAsync()
+    {
+        if (_closing || _frozen) return;
+        _frozen = true;
+        var cursor = Cursor;
+        Cursor = Cursor.Default;
+        var end = await PadList.ChooseAsync(this, "The game isn't responding", new[] { "Wait", "End game" }, -1,
+            "It may start again by itself. Ending it keeps the game's own save, then Kestrel Lab opens again.", list => _frozenList = list) == 1;
+        _frozenList = null;
+        if (end && _frozen) { await EndFrozenAsync(); return; }
+        if (!_paused) Cursor = cursor;
+    }
+
+    private async System.Threading.Tasks.Task EndFrozenAsync()
+    {
+        if (_endingFrozen) return;
+        _endingFrozen = true;
+        ShowToast("Ending the game…");
+        try { await System.Threading.Tasks.Task.Run(() => _session.EndFrozen()); }
+        catch (Exception error) { Log.Write("frozen: " + error); }
+        CrashReports.RestartApp();
     }
 
     private void Shutdown()

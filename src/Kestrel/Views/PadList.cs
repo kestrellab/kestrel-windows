@@ -134,10 +134,11 @@ public sealed class PadList : Window
     // MARK: Choices and menus
 
     /// One of `choices`, or -1.
-    public static async Task<int> ChooseAsync(Window owner, string title, IReadOnlyList<string> choices, int selected = -1, string note = "")
+    public static async Task<int> ChooseAsync(Window owner, string title, IReadOnlyList<string> choices, int selected = -1, string note = "", Action<PadList>? opened = null)
     {
         var picked = -1;
         var list = new PadList(owner);
+        opened?.Invoke(list);
         list.ShowLines(title, note, choices.Select((text, i) => new Line(text, null, i == selected ? Icons.Check : null, () => { picked = i; list.Close(); })).ToList(),
             null, Math.Max(0, selected));
         await list.ShowDialog(owner);
