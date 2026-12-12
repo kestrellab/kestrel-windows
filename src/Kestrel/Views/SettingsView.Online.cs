@@ -100,6 +100,34 @@ public sealed partial class SettingsView
             }));
         form.Children.Add(Section("Nintendo Wi-Fi (DS and Wii)", server == null ? null : $"{server.Name}: {server.BestFor}. {server.Info}", wifi.ToArray()));
 
+        // PSP: PPSSPP's server list, a server of the player's own (or a friend who hosts), or this PC for a friend.
+        var pspValues = OnlinePlay.PspServers.Select(s => s.Host).Append(OnlinePlay.Custom).Append(OnlinePlay.HostHere).ToArray();
+        var pspNames = OnlinePlay.PspServers.Select(s => s.Name).Append("Another server or a friend").Append("This PC, for a friend").ToArray();
+        var pspChosen = Math.Max(0, Array.IndexOf(pspValues, now.PspServer));
+        var psp = new List<Control>
+        {
+            Switch(OnlinePlay.Console.psp),
+            Choice("Server", pspNames, pspChosen, i => now.PspServer = pspValues[i]),
+        };
+        if (now.PspServer == OnlinePlay.Custom)
+            psp.Add(Typed("Server's address", now.PspCustomServer.Length > 0 ? now.PspCustomServer : "Not set", "A server's name, or your friend's address", now.PspCustomServer, text =>
+            {
+                var host = OnlinePlay.CleanHost(text);
+                if (text.Length > 0 && host.Length == 0) return "That isn't a server name or an address";
+                now.PspCustomServer = host;
+                return null;
+            }));
+        psp.Add(Typed("Nickname", OnlinePlay.PspNickname() ?? "Not set", "3 to 16 letters, digits, - or _", now.PspNickname, text =>
+        {
+            if (text.Length > 0 && (text.Length is < 3 or > 16 || OnlinePlay.CleanPspNickname(text) != text)) return "Use 3 to 16 letters, digits, - or _";
+            now.PspNickname = text;
+            return null;
+        }));
+        form.Children.Add(Section(OnlinePlay.Title(OnlinePlay.Console.psp),
+            (now.PspServer == OnlinePlay.HostHere ? "Your friend picks Another server or a friend and enters your internet address. Your router may need port forwarding; Kestrel Lab asks it with UPnP. "
+                : pspChosen < OnlinePlay.PspServers.Count ? $"{OnlinePlay.PspServers[pspChosen].Name}: {OnlinePlay.PspServers[pspChosen].Detail}. " : "") + OnlinePlay.Help(OnlinePlay.Console.psp),
+            psp.ToArray()));
+
         form.Children.Add(Section(OnlinePlay.Title(OnlinePlay.Console.dreamcast), OnlinePlay.Help(OnlinePlay.Console.dreamcast),
             Switch(OnlinePlay.Console.dreamcast),
             Choice("Connects with", new[] { "Modem", "Broadband adapter" }, now.DreamcastBroadband ? 1 : 0, i => now.DreamcastBroadband = i == 1)));

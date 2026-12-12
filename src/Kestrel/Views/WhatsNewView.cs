@@ -15,12 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Info, "One Kestrel Lab at a time",
-            "Opening it again, or starting a game from a shortcut, uses the one that's already open, so two can't write over each other's saves."),
-        (Icons.Controller, "Recent games in the taskbar",
-            "Right-click Kestrel Lab's taskbar button to start a game you played lately. Turn it off in Settings › Library."),
-        (Icons.Video, "Upright arcade games",
-            "Arcade games made for an upright screen are no longer shown lying on their side."),
+        (Icons.Wifi, "More PSP online play",
+            "Pick from more servers, add your own, choose a nickname, and play games that used Sony's online service on fan-run servers. It's now in Settings › Playing › Online with the other consoles."),
+        (Icons.Controller, "Smoother 3DS games",
+            "With Vulkan, new effects no longer freeze the picture while they're prepared."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

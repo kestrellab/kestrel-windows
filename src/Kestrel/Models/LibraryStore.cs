@@ -181,7 +181,7 @@ public sealed class AppSettings
     public int RunAheadFrames { get; set; }
     /// Settings › Controls › Phones as controllers: phones on the home network can join as controllers.
     public bool PhoneControllers { get; set; }
-    /// Settings › Online › PSP ad hoc: "off", "public" (a community server), "host" (this PC is the server) or "join".
+    /// Only read from earlier builds (Emulation.PspAdHoc moves these to OnlinePlay): "off", "public" (a community server), "host" (this PC is the server) or "join".
     public string PspAdHoc { get; set; } = "off";
     /// Settings › Display › Colour theme (Design.ThemePalette's name) and the app icon.
     public string ColorTheme { get; set; } = "neon";

@@ -102,6 +102,7 @@ public sealed class MainWindow : Window
             // Opened comes again each time the window is shown after a game; the start-up steps run once.
             if (started) return;
             started = true;
+            Emulation.PspAdHoc.Migrate(Model.Settings);
             ShowHome();
             // A report on the last run may be found a little after this.
             Emulation.CrashReports.Added += _ => Dispatcher.UIThread.Post(Model.OfferCrashReport);

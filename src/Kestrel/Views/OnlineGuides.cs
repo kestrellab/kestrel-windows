@@ -20,9 +20,9 @@ public sealed record OnlineGuide(string Id, string Title, string Note, GuideStep
     private static GuideRow Value(string text, string value) => new("value", text, value);
     private static GuideRow[] Game(params string[] lines) => lines.Select(l => new GuideRow("text", l)).ToArray();
 
-    private const string Servers = "Community servers", Entry = "DS, Wii, Dreamcast, GameCube and Switch";
+    private const string Servers = "Community servers", Entry = "DS, Wii, PSP, Dreamcast, GameCube and Switch";
     private static readonly GuideStep Open = new("Open Settings › Playing. Under Online, choose “" + Entry + "”.", "Settings",
-        new[] { Header("Online"), Button("Join a friend's game…"), Button(Entry, "Off"), Value("PSP ad hoc", "Off") }, 2);
+        new[] { Header("Online"), Button("Join a friend's game…"), Button(Entry, "Off") }, 2);
     private static GuideStep TurnOn(OnlinePlay.Console console) => new(
         $"Under {OnlinePlay.Title(console)}, turn on {OnlinePlay.FeatureName(console)}. The first time, read the note about community servers and choose Turn on.", Servers,
         new[] { Header(OnlinePlay.Title(console)), Switch(OnlinePlay.FeatureName(console), false) }, 1, "on");
@@ -42,8 +42,8 @@ public sealed record OnlineGuide(string Id, string Title, string Note, GuideStep
             }),
         new("psp", "PSP", "For games with an ad hoc mode, such as Monster Hunter Freedom Unite, Tekken 6 and Dissidia. Everyone has to pick the same server.", new GuideStep[]
             {
-                new("Open Settings › Playing. Under Online, set PSP ad hoc to Community server.", "Settings", new[] { Header("Online"), Button(Entry, "Off"), Value("PSP ad hoc", "Off") }, 2, "Community server"),
-                new("Pick a server. Everyone you play with must pick the same one.", "Settings", new[] { Header("Online"), Value("PSP ad hoc", "Community server"), Value("Server", "Choose") }, 2),
+                Open, TurnOn(OnlinePlay.Console.psp),
+                new("Pick a server, and a nickname others won't mistake for someone else. Everyone you play with must pick the same server.", Servers, new[] { Header(OnlinePlay.Title(OnlinePlay.Console.psp)), Value("Server", "Socom Adhoc Server"), Value("Nickname", "Not set") }, 1),
                 new("Start the game and choose its ad hoc or multiplayer mode, then make or join a room.", "The game", Game("MULTIPLAYER", "", "▶ CREATE ROOM", "   JOIN ROOM")),
             }),
         new("nds", "DS", "For games that used Nintendo Wi-Fi Connection, such as Mario Kart DS, the Pokémon games, Animal Crossing: Wild World and Tetris DS.", new[]

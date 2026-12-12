@@ -16,7 +16,7 @@ namespace Kestrel.Emulation;
 /// - DS (melonDS DS, cores/build-core-melondsds.sh) and Wii (Dolphin): Nintendo Wi-Fi Connection through the community servers that replaced it (WiiLink WFC, Wiimmfi,
 ///   AltWFC, PKMClassic). WiiLink WFC also patches the disc at boot with WiiLink's own codes.
 /// - Switch (Ryujinx): local wireless over the internet through a Ryujinx LDN server.
-/// PSP ad hoc has its own settings (PspAdHoc).
+/// Earlier builds kept PSP ad hoc in AppSettings (PspAdHoc.Migrate moves it here).
 ///
 /// Everything is off until the player turns it on, in Settings › Online (every game of a console) or in a game's own
 /// settings, and only after they have read the note about community servers (NoticeText). Off means off: the
@@ -187,11 +187,14 @@ public static class OnlinePlay
 
     /// PspServer's value for "a server of my own" (PspCustomServer).
     public const string Custom = "custom";
+    /// PspServer's value for "host for a friend": this PC runs PPSSPP's own ad hoc server, and friends enter its address.
+    public const string HostHere = "host";
 
     /// The ad hoc server PPSSPP uses: the chosen one from the list, or the player's own.
     public static string PspServer()
     {
         var chosen = Current.PspServer;
+        if (chosen == HostHere) return "localhost";
         if (chosen == Custom) return CleanHost(Current.PspCustomServer);
         return PspServers.Any(server => server.Host == chosen) ? chosen : PspServers[0].Host;
     }
@@ -499,10 +502,12 @@ public static class OnlinePlay
             case "ppsspp_libretro":
             {
                 // PPSSPP's own WLAN: ad hoc games meet on the chosen server (ppsspp-0003), infrastructure games use the
-                // revival servers in its infra-dns.json. Never UPnP or the core's built-in server. Off, no WLAN.
+                // revival servers in its infra-dns.json. The core's own server
+                // and UPnP only for a player who hosts for a friend. Off, no WLAN.
                 options["ppsspp_enable_wlan"] = on ? "enabled" : "disabled";
-                options["ppsspp_enable_upnp"] = "disabled";
-                options["ppsspp_enable_builtin_pro_ad_hoc_server"] = "disabled";
+                var hosts = on && Current.PspServer == HostHere;
+                options["ppsspp_enable_upnp"] = hosts ? "enabled" : "disabled";
+                options["ppsspp_enable_builtin_pro_ad_hoc_server"] = hosts ? "enabled" : "disabled";
                 if (on)
                 {
                     environment["KESTREL_PPSSPP_ADHOC_SERVER"] = PspServer() is { Length: > 0 } server ? server : null;
@@ -650,6 +655,16 @@ public static class OnlinePlay
             Current.PspNickname = "ab";
             var own = For(GameSystem.psp, game, "ppsspp_libretro");
             Expect(own.Environment["KESTREL_PPSSPP_ADHOC_SERVER"] == "adhoc.example.org" && own.Username == null, "a server of the player's own; a too-short nickname is left out");
+
+            Expect(own.Options["ppsspp_enable_builtin_pro_ad_hoc_server"] == "disabled" && own.Options["ppsspp_enable_upnp"] == "disabled", "no server of its own and no UPnP on a community server");
+            Current.PspServer = HostHere;
+            var host = For(GameSystem.psp, game, "ppsspp_libretro");
+            Expect(host.Environment["KESTREL_PPSSPP_ADHOC_SERVER"] == "localhost" && host.Options["ppsspp_enable_builtin_pro_ad_hoc_server"] == "enabled", "hosting for a friend runs the server here");
+            Current.PspServer = "";
+            Current.PspMac = "";
+            var old = new AppSettings { PspAdHoc = "join", PspAdHocAddress = "203.0.113.5", PspMacAddress = "02AABBCCDDEE" };
+            PspAdHoc.Move(old);
+            Expect(old.PspAdHoc == "off" && PspServer() == "203.0.113.5" && PspMacDigits() == "02aabbccddee", "an earlier build's PSP settings are kept");
 
             // The cores in this build carry the online patches (read from the files, without loading the cores).
             var cores = Path.Combine(AppContext.BaseDirectory, "cores");
