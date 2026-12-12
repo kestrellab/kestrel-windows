@@ -367,6 +367,35 @@ public sealed class AppModel
 
     }
 
+    // MARK: Kid mode
+
+    /// Kid mode is on: only playing, and the rest asks for the PIN.
+    public bool Locked => Settings.KidMode;
+
+    public void SetKidMode(bool on)
+    {
+        Settings.KidMode = on;
+        Settings.Save();
+        ApplyKidMode();
+        Window.ShowToast(on ? "Kid mode is on. Settings asks for the PIN." : "Kid mode is off. Turn it on again in Settings › Library.");
+    }
+
+    /// The games kid mode shows, and the full screen when it is asked to stay open.
+    public void ApplyKidMode()
+    {
+        Library.KidFilter = KidMode.Filter(Settings, Library);
+        if (Settings.KidKiosk) Window.WindowState = Locked && TestScripts.Script == null ? WindowState.FullScreen : WindowState.Normal;
+        Library.NotifyChanged();
+    }
+
+    /// Asks for the PIN, turns kid mode off, then goes on.
+    public void Unlock(Action then) => Window.ShowSheet(new PinView(this, choosing: false, _ =>
+    {
+        Window.CloseSheet();
+        SetKidMode(false);
+        then();
+    }));
+
     /// The home the player chose (Settings › Display › Home layout); a controller, a mouse and the keyboard work in both.
     public bool UsesGrid => Settings.Layout == AppSettings.LayoutMode.grid;
 
@@ -460,6 +489,7 @@ public sealed class AppModel
 
     public async Task ImportAsync(IReadOnlyList<string> paths)
     {
+        if (Locked) { Window.ShowToast("Kid mode is on, so files can't be added"); return; }
         var folders = paths.Where(Directory.Exists).ToList();
         var files = paths.Where(File.Exists).ToList();
         var added = 0;
@@ -814,7 +844,7 @@ public sealed class AppModel
     /// only a toast when there is a newer build. Otherwise (Check now) every outcome is told.
     public async Task CheckForUpdatesAsync(bool quiet)
     {
-        if (quiet && !Settings.CheckForUpdates) return;
+        if (quiet && (!Settings.CheckForUpdates || Locked)) return;
         try
         {
             var release = await UpdateCheck.CheckAsync();

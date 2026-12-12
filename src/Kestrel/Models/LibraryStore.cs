@@ -270,6 +270,12 @@ public sealed class AppSettings
     public List<string> SyncAdded { get; set; } = new();
     /// Games to add to Steam's library (true) or take out of it (false) once Steam is closed (SteamShortcuts).
     public Dictionary<Guid, bool> SteamPending { get; set; } = new();
+    /// Kid mode (KidMode): on, its PIN (salted and hashed), the games shown ("" all, "favorites", or a collection's ID),
+    /// and whether it also fills the screen and stays open.
+    public bool KidMode { get; set; }
+    public string? KidPin { get; set; }
+    public string KidGames { get; set; } = "";
+    public bool KidKiosk { get; set; }
 
     /// With Wi-Fi sync on, the PC syncs with the folder it serves the iPhone; otherwise the chosen folder, or iCloud Drive's.
     [System.Text.Json.Serialization.JsonIgnore]
@@ -361,16 +367,22 @@ public sealed class LibraryStore
         Changed?.Invoke();
     }
 
+    /// Kid mode's choice of games (KidMode.Filter); null shows everything.
+    public Func<Game, bool>? KidFilter;
+
+    /// The games the home screens show.
+    public IEnumerable<Game> Shown => KidFilter is { } filter ? Games.Where(filter) : Games;
+
     /// Systems with at least one game, in tab order.
     public IReadOnlyList<GameSystem> SystemsInLibrary =>
-        GameSystems.TabOrder.Where(system => Games.Any(game => game.System == system)).ToList();
+        GameSystems.TabOrder.Where(system => Shown.Any(game => game.System == system)).ToList();
 
     /// The library's order (AppSettings.LibrarySort), set by the app.
     public static string SortOrder = "title";
 
     public IEnumerable<Game> GamesIn(GameSystem? system)
     {
-        var games = Games.Where(game => system == null || game.System == system);
+        var games = Shown.Where(game => system == null || game.System == system);
         var byTitle = StringComparer.CurrentCultureIgnoreCase;
         return SortOrder switch
         {
@@ -386,15 +398,15 @@ public sealed class LibraryStore
         { ("title", "Title"), ("recentlyPlayed", "Recently played"), ("playtime", "Most played"), ("recentlyAdded", "Recently added"), ("releaseYear", "Release year") };
 
     /// The games added most recently, newest first (the Newly added tab).
-    public IReadOnlyList<Game> NewlyAdded => Games.OrderByDescending(game => game.AddedAt).Take(40).ToList();
+    public IReadOnlyList<Game> NewlyAdded => Shown.OrderByDescending(game => game.AddedAt).Take(40).ToList();
 
     public IReadOnlyList<Game> RecentGames =>
-        Games.Where(game => game.LastPlayedAt != null).OrderByDescending(game => game.LastPlayedAt).ToList();
+        Shown.Where(game => game.LastPlayedAt != null).OrderByDescending(game => game.LastPlayedAt).ToList();
 
     /// Jump back in: recently played first; with nothing played yet, the newest additions (Quick play).
     public IReadOnlyList<Game> QuickPlayGames(GameSystem? system)
     {
-        var pool = Games.Where(game => system == null || game.System == system).ToList();
+        var pool = Shown.Where(game => system == null || game.System == system).ToList();
         var recent = pool.Where(game => game.LastPlayedAt != null).OrderByDescending(game => game.LastPlayedAt).Take(10).ToList();
         return recent.Count > 0 ? recent : pool.OrderByDescending(game => game.AddedAt).Take(10).ToList();
     }
@@ -743,6 +755,8 @@ public sealed class LibraryStore
 
     public void ToggleFavorite(Game game)
     {
+        // Kid mode's games are picked by whoever has the PIN.
+        if (KidFilter != null) return;
         game.IsFavorite = !game.IsFavorite;
         NotifyChanged();
     }
@@ -857,18 +871,18 @@ public sealed class LibraryStore
         }
     }
 
-    public IReadOnlyList<string> DevelopersInLibrary => Games.Select(g => g.Developer).OfType<string>().Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(d => d).ToList();
+    public IReadOnlyList<string> DevelopersInLibrary => Shown.Select(g => g.Developer).OfType<string>().Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(d => d).ToList();
     /// Decades ("1990s"), then single years, newest first.
     public IReadOnlyList<string> YearsInLibrary
     {
         get
         {
-            var years = Games.Select(g => g.ReleaseYear).OfType<int>().Distinct().OrderByDescending(y => y).ToList();
+            var years = Shown.Select(g => g.ReleaseYear).OfType<int>().Distinct().OrderByDescending(y => y).ToList();
             return years.Select(y => y / 10 * 10 + "s").Distinct().Concat(years.Select(y => y.ToString())).ToList();
         }
     }
 
-    public IReadOnlyList<string> GenresInLibrary => Games.Select(g => g.Genre).OfType<string>().Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g).ToList();
+    public IReadOnlyList<string> GenresInLibrary => Shown.Select(g => g.Genre).OfType<string>().Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(g => g).ToList();
 
     public void Remove(Game game)
     {

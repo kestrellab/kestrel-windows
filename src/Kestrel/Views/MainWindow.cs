@@ -99,6 +99,7 @@ public sealed class MainWindow : Window
             if (started) return;
             started = true;
             ShowHome();
+            if (Model.Locked) Model.ApplyKidMode();
             // The welcome tour for a first start, What's New after an update (it records the version silently on a
             // fresh install, so it is asked either way).
             var whatsNew = WhatsNewView.ShouldShow(Model);
@@ -143,6 +144,13 @@ public sealed class MainWindow : Window
         Closing += (_, e) =>
         {
             Model.Library.Save();
+            // Kid mode set to stay open: closing the window asks for the PIN. Windows shutting down, or an update, doesn't.
+            if (Model.Locked && Model.Settings.KidKiosk && e.CloseReason == WindowCloseReason.WindowClosing)
+            {
+                e.Cancel = true;
+                Dispatcher.UIThread.Post(() => Model.Unlock(Close));
+                return;
+            }
             // A disc image being shrunk is stopped first, so its tool doesn't go on alone; then the window closes.
             if (Model.Shrinking == null || _closingAfterShrink) return;
             e.Cancel = true;
@@ -241,6 +249,12 @@ public sealed class MainWindow : Window
 
     public void ShowSheet(IPage sheet)
     {
+        // Kid mode: the pages that change things come after the PIN.
+        if (Model.Locked && sheet is SettingsView or CoverPickerView or SaveHistoryView or GoogleDriveView)
+        {
+            Model.Unlock(() => ShowSheet(sheet));
+            return;
+        }
         ClosePanel();
         _sheet?.Deactivate();
         _home?.Deactivate();

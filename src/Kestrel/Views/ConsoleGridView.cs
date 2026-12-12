@@ -158,7 +158,7 @@ public sealed class ConsoleGridView : IPage
     {
         var tabs = new List<Tab> { new Tab.All() };
         if (RecentGames.Count > 0) tabs.Add(new Tab.Recent());
-        if (_app.Library.Games.Count > 0) tabs.Add(new Tab.Newly());
+        if (_app.Library.Shown.Any()) tabs.Add(new Tab.Newly());
         tabs.AddRange(_app.Library.SystemsInLibrary.Select(system => (Tab)new Tab.System(system)));
         return tabs;
     }
@@ -168,12 +168,15 @@ public sealed class ConsoleGridView : IPage
     /// Recent when there is one, otherwise All. The grid opens here and B returns here.
     private int HomeTabIndex => Math.Max(0, _tabs.FindIndex(tab => tab is Tab.Recent));
 
+    /// The Add files tile at the end; not in kid mode.
+    private IEnumerable<Item> AddItem => _app.Locked ? Array.Empty<Item>() : new Item[] { new Item.Add() };
+
     private List<Item> BuildItems() => CurrentTab switch
     {
-        Tab.All => _app.Library.GamesIn(null).Select(game => (Item)new Item.GameItem(game)).Append(new Item.Add()).ToList(),
+        Tab.All => _app.Library.GamesIn(null).Select(game => (Item)new Item.GameItem(game)).Concat(AddItem).ToList(),
         Tab.Recent => RecentGames.Select(game => (Item)new Item.GameItem(game)).ToList(),
         Tab.Newly => _app.Library.NewlyAdded.Select(game => (Item)new Item.GameItem(game)).ToList(),
-        Tab.System s => _app.Library.GamesIn(s.Value).Select(game => (Item)new Item.GameItem(game)).Append(new Item.Add()).ToList(),
+        Tab.System s => _app.Library.GamesIn(s.Value).Select(game => (Item)new Item.GameItem(game)).Concat(AddItem).ToList(),
         _ => new List<Item>(),
     };
 
@@ -200,7 +203,7 @@ public sealed class ConsoleGridView : IPage
     {
         if (_landscape != _app.Settings.LandscapeTiles) Dispatcher.UIThread.Post(Layout);
         _tabs = BuildTabs();
-        var all = _app.Library.Games;
+        var all = _app.Library.Shown.ToList();
         _summary.Text = Strings.GamesAcrossConsoles(all.Count, all.Select(g => g.System).Distinct().Count());
         if (!_startedOnHomeTab)
         {
@@ -329,7 +332,7 @@ public sealed class ConsoleGridView : IPage
             if (_focus == index) Activate(_items[index]);
             else SetFocus(index);
         });
-        if (item is Item.GameItem gameItem) ring.ContextMenu = GameContextMenu(gameItem.Game);
+        if (item is Item.GameItem gameItem && !_app.Locked) ring.ContextMenu = GameContextMenu(gameItem.Game);
         _tiles.Add(ring);
         return ring;
     }

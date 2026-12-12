@@ -2075,6 +2075,7 @@ public sealed class PlayerWindow : Window
                 BuildPauseCard();
                 break;
             case PauseItem.cheats:
+                if (_app.Locked) { ShowToast("Kid mode is on"); return; }
                 if (Achievements.BlocksAssists) { ShowToast("Cheats are off in RetroAchievements hardcore"); return; }
                 _cheats = GameCheats.For(_session.Game.Id);
                 _cheatScroll = default;
@@ -2082,9 +2083,11 @@ public sealed class PlayerWindow : Window
                 BuildPauseCard();
                 break;
             case PauseItem.settings:
+                if (_app.Locked) { ShowToast("Kid mode is on"); return; }
                 OpenSettings();
                 break;
             case PauseItem.online:
+                if (_app.Locked) { ShowToast("Kid mode is on"); return; }
                 await ToggleOnlineAsync();
                 break;
             case PauseItem.playerOne:

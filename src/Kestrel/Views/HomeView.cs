@@ -235,12 +235,12 @@ public sealed class HomeView : IPage
         var plain = _system == null && !_newly && !_favorites && collection == null;
         chips.Children.Add(Chip("All", plain, () => { Clear(); Refresh(); }, shown.Count));
         chips.Children.Add(Chip("Newly added", _newly, () => { Clear(); _newly = true; Refresh(); }, library.NewlyAdded.Count()));
-        if (library.Games.Any(g => g.IsFavorite)) chips.Children.Add(Chip("\u2605 Favorites", _favorites, () => { Clear(); _favorites = true; Refresh(); }, shown.Count(g => g.IsFavorite)));
+        if (library.Shown.Any(g => g.IsFavorite)) chips.Children.Add(Chip("\u2605 Favorites", _favorites, () => { Clear(); _favorites = true; Refresh(); }, shown.Count(g => g.IsFavorite)));
         foreach (var list in library.Collections)
         {
             var chosen = list;
             var chip = Chip(list.Name, collection == list, () => { Clear(); _collection = chosen.Id; Refresh(); }, shown.Count(g => list.GameIds.Contains(g.Id)));
-            chip.ContextMenu = CollectionMenu(list);
+            if (!_app.Locked) chip.ContextMenu = CollectionMenu(list);
             chips.Children.Add(chip);
         }
         var counts = shown.GroupBy(g => g.System).ToDictionary(g => g.Key, g => g.Count());
@@ -312,7 +312,7 @@ public sealed class HomeView : IPage
             var captured = game;
             tile.Tap(() => _app.OpenGame(captured));
             _tiles.Add((tile, art, game));
-            tile.ContextMenu = ContextMenuFor(game);
+            if (!_app.Locked) tile.ContextMenu = ContextMenuFor(game);
             grid.Children.Add(tile);
         }
         section.Children.Add(TileStyles.Shelf(TileStyles.Parse(_app.Settings.TileStyle), grid));

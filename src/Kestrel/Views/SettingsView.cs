@@ -168,6 +168,21 @@ public sealed partial class SettingsView : IPage
         UpdateFocus(scroll: false);
     }
 
+    private void ChooseKidPin(Action then) => _app.Window.ShowSheet(new PinView(_app, choosing: true, pin =>
+    {
+        _app.Settings.KidPin = KidMode.Hash(pin);
+        _app.Settings.Save();
+        _app.Window.CloseSheet();
+        then();
+    }));
+
+    private void TurnOnKidMode()
+    {
+        if (_app.Settings.KidPin == null) { ChooseKidPin(() => _app.SetKidMode(true)); return; }
+        _app.Window.CloseSheet();
+        _app.SetKidMode(true);
+    }
+
     // MARK: Main page
 
     private void BuildMain(StackPanel form)
@@ -491,6 +506,28 @@ public sealed partial class SettingsView : IPage
         form.Children.Add(Section("Library",
             "Kestrel Lab plays games where they are and never copies them. It looks for new games in these folders each time it opens.",
             folderRows.ToArray()));
+        }
+
+        if (Shows("Library"))
+        {
+            var kiosk = new ToggleSwitch { IsChecked = settings.KidKiosk, OnContent = null, OffContent = null };
+            kiosk.IsCheckedChanged += (_, _) => { settings.KidKiosk = kiosk.IsChecked == true; settings.Save(); };
+            var kidRows = new List<Control>
+            {
+                Row("Turn on kid mode", Chevron(""), TurnOnKidMode, Icons.Key),
+                Row("Games shown", Chevron(KidMode.GamesTitle(settings, _app.Library)), () =>
+                {
+                    var choices = new[] { "", KidMode.Favorites }.Concat(_app.Library.Collections.Select(c => c.Id.ToString())).ToList();
+                    settings.KidGames = choices[(choices.IndexOf(settings.KidGames) + 1) % choices.Count];
+                    settings.Save();
+                    Build();
+                }, Icons.List),
+                Row("Full screen, and stays open", kiosk, () => kiosk.IsChecked = !(kiosk.IsChecked == true)),
+            };
+            if (settings.KidPin != null) kidRows.Add(Row("Change the PIN", Chevron(""), () => ChooseKidPin(() => _app.Window.ShowToast("The PIN is changed")), Icons.Key));
+            form.Children.Add(Section("Kid mode",
+                "For handing the PC to a child: games can be played, and Settings, adding and removing games, cheats and online play ask for a PIN or are off. The PIN turns kid mode off. Full screen, and stays open: closing Kestrel Lab asks for the PIN too; Windows itself isn't locked, so Alt+Tab and the Windows key still work. Forgot the PIN? Close Kestrel Lab and set \"KidMode\" to false in settings.json in the data folder.",
+                kidRows.ToArray()));
         }
 
         if (Shows("Controls")) form.Children.Add(Section(null, "What each controller button and keyboard key does, for each console.",

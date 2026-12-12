@@ -86,10 +86,13 @@ public sealed class GameDetailView : IPage
             BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 24, 12),
         };
         var secondary = new UniformGrid { Rows = 1, Margin = new Thickness(-6, 0) };
-        secondary.Children.Add(Focusable(SecondaryTile(game.IsFavorite ? "Favorited" : "Favorite", game.IsFavorite ? Icons.StarFill : Icons.Star),
-            () => { _app.Library.ToggleFavorite(game); Rebuild(); }, 18, 1.04).Pad(6, 0, 6, 0));
-        secondary.Children.Add(Focusable(SecondaryTile("Show file", Icons.Folder), ShowFile, 18, 1.04).Pad(6, 0, 6, 0));
-        secondary.Children.Add(Focusable(SecondaryTile("Remove", Icons.Trash), Remove, 18, 1.04).Pad(6, 0, 6, 0));
+        if (!_app.Locked)
+        {
+            secondary.Children.Add(Focusable(SecondaryTile(game.IsFavorite ? "Favorited" : "Favorite", game.IsFavorite ? Icons.StarFill : Icons.Star),
+                () => { _app.Library.ToggleFavorite(game); Rebuild(); }, 18, 1.04).Pad(6, 0, 6, 0));
+            secondary.Children.Add(Focusable(SecondaryTile("Show file", Icons.Folder), ShowFile, 18, 1.04).Pad(6, 0, 6, 0));
+            secondary.Children.Add(Focusable(SecondaryTile("Remove", Icons.Trash), Remove, 18, 1.04).Pad(6, 0, 6, 0));
+        }
         var left = UI.VStack(12, cover, secondary);
         left.Width = Math.Max(coverWidth, 280);
         left.VerticalAlignment = VerticalAlignment.Center;
@@ -149,132 +152,144 @@ public sealed class GameDetailView : IPage
         _focus = _focusables.Count - 1;
 
         var cells = new UniformGrid { Columns = 2, Margin = new Thickness(-5) };
-        // The same game from another region or of another revision: each keeps its own saves and settings.
-        if (_app.Settings.GroupVersions && DiscSets.Versions(game, _app.Library.Games) is { Count: > 1 } editions)
+        if (_app.Locked)
         {
-            var at = editions.IndexOf(game);
-            cells.Children.Add(Focusable(Cell($"{DiscSets.VersionLabel(game)} · version {at + 1} of {editions.Count}", Icons.Sync),
-                () => _app.Window.ShowSheet(new GameDetailView(_app, editions[(at + 1) % editions.Count])), 18, 1.03).Pad(5, 5, 5, 5));
-        }
-        var external = Emulation.ExternalEmulator.For(game.System);
-        cells.Children.Add(Focusable(Cell(external != null ? $"{external.Name} folder" : "Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
-        cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));
-        if (StoresSaves(game.System))
-        {
-            // Kept in the console's own storage: exported together as a ZIP, for this game on another PC.
-            cells.Children.Add(Focusable(Cell("Export saves", Icons.SaveState), () => _ = ExportStorageAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-            cells.Children.Add(Focusable(Cell("Import saves", Icons.LoadState), () => _ = ImportStorageAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-        }
-        else if (external == null)
-        {
-            // The in-game save as a file to keep or move, as on the iPhone's Save files: the PlayStation's is its memory card.
-            var card = game.System == GameSystem.ps1;
-            // GameCube saves live in Dolphin's memory card, not in a save file of the game's own.
-            var hasSave = SaveImport.TakesSaves(game.System) && File.Exists(Emulation.EmulatorSession.BatteryFile(game));
-            if (hasSave) cells.Children.Add(Focusable(Cell(card ? "Export memory card" : "Export save", Icons.SaveState), () => _ = ExportSaveAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-            cells.Children.Add(Focusable(Cell(_confirmImport ? "Replace the save? Choose the file" : card ? "Import memory card" : "Import save", Icons.LoadState),
-                () => _ = ImportSaveAsync(hasSave), 18, 1.03).Pad(5, 5, 5, 5));
-        }
-        var versions = SaveVault.Versions(game.Id).Count;
-        cells.Children.Add(Focusable(Cell(versions == 0 ? "Save history" : $"Save history · {versions}", Icons.History), () => _app.Window.ShowSheet(new SaveHistoryView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
-        // RetroAchievements (the iPhone's game page row): what the game had the last time it was played signed in.
-        if (Emulation.Achievements.Available && Emulation.Achievements.ConsoleId(game.System) != null)
-        {
-            var record = Emulation.Achievements.Record(game.Id);
-            var achievementsTitle = record is { Achievements.Count: > 0 } r ? $"Achievements · {r.Achievements.Count(a => a.Unlocked)} of {r.Achievements.Count}" : "Achievements";
-            cells.Children.Add(Focusable(Cell(achievementsTitle, Icons.StarFill), () =>
-                _app.Window.ShowSheet(new AchievementsView(game, () => _app.Window.ShowSheet(new GameDetailView(_app, _game)), _app)), 18, 1.03).Pad(5, 5, 5, 5));
-        }
-        // Collections (the iPhone's CollectionMenu on the game page) and the game's year, genre and players.
-        var inLists = _app.Library.Collections.Count(c => c.GameIds.Contains(game.Id));
-        Control? listsCell = null;
-        listsCell = Focusable(Cell(inLists == 0 ? "Add to a collection" : inLists == 1 ? "In 1 collection" : $"In {inLists} collections", Icons.List), () =>
-        {
-            var source = HomeView.CollectionsItem(_app, game);
-            var entries = source.Items.Cast<object>().ToList();
-            source.Items.Clear();
-            var menu = new ContextMenu();
-            foreach (var entry in entries) menu.Items.Add(entry);
-            menu.Closed += (_, _) => _app.Window.ShowSheet(new GameDetailView(_app, _game));
-            menu.Open(listsCell!);
-        }, 18, 1.03);
-        cells.Children.Add(listsCell.Pad(5, 5, 5, 5));
-        cells.Children.Add(Focusable(Cell("Desktop shortcut", Icons.Play), () =>
-        {
-            try { DesktopShortcut.Create(_game); _app.Window.ShowToast("On your desktop: it opens this game"); }
-            catch (Exception error) { Models.Log.Write("shortcut: " + error.Message); _app.Window.ShowToast("Couldn't make the shortcut"); }
-        }, 18, 1.03).Pad(5, 5, 5, 5));
-        if (SteamShortcuts.Available)
-        {
-            var waiting = _app.Settings.SteamPending.TryGetValue(game.Id, out _);
-            cells.Children.Add(Focusable(Cell(waiting ? "Waiting for Steam to exit" : SteamShortcuts.Has(game.Id) ? "Remove from Steam" : "Add to Steam", Icons.Controller), () =>
-            {
-                _app.ToggleSteam(_game);
-                _app.Window.ShowSheet(new GameDetailView(_app, _game));
-            }, 18, 1.03).Pad(5, 5, 5, 5));
-        }
-        cells.Children.Add(Focusable(Cell("Year, genre, developer", Icons.Info), () => _ = EditFactsAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-        cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
-        cells.Children.Add(CoverArt.PathFor(game) != null
-            ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
-            : Focusable(Cell("Find box art", Icons.Search), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
-        // The console's buttons and keys (iOS: the game page's Controls row). Xbox 360 and PS3 games use their
-        // emulator's own controller settings.
-        if (external == null || external.InProcess) cells.Children.Add(Focusable(Cell("Controls", Icons.Controller), () =>
-        {
-            var settings = new SettingsView(_app, null);
-            _app.Window.ShowSheet(settings);
-            settings.Navigate("Controls:" + game.System.RawValue());
-        }, 18, 1.03).Pad(5, 5, 5, 5));
-        // The game's manual: opens in Windows' own viewer, or picks one to add.
-        if (Manuals.Find(game) != null)
-        {
-            cells.Children.Add(Focusable(Cell("Manual", Icons.Document), () => Manuals.Open(game), 18, 1.03).Pad(5, 5, 5, 5));
-            cells.Children.Add(Focusable(Cell("Remove manual", Icons.Close), () => { Manuals.Remove(game); Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
+            // Kid mode: playing, its achievements and its manual.
+            if (Emulation.Achievements.Available && Emulation.Achievements.ConsoleId(game.System) != null)
+                cells.Children.Add(Focusable(Cell("Achievements", Icons.StarFill), () =>
+                    _app.Window.ShowSheet(new AchievementsView(game, () => _app.Window.ShowSheet(new GameDetailView(_app, _game)), _app)), 18, 1.03).Pad(5, 5, 5, 5));
+            if (Manuals.Find(game) != null)
+                cells.Children.Add(Focusable(Cell("Manual", Icons.Document), () => Manuals.Open(game), 18, 1.03).Pad(5, 5, 5, 5));
         }
         else
         {
-            if (ScreenScraper.IsReady && ScreenScraper.SystemId(game.System, game.Path) != null)
-                cells.Children.Add(_findingManual
-                    ? Focusable(Cell("Looking for the manual…", Icons.Search), () => { }, 18, 1.03).Pad(5, 5, 5, 5)
-                    : Focusable(Cell("Find manual online", Icons.Search), () => _ = FindManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-            cells.Children.Add(Focusable(Cell("Add manual", Icons.Document), () => _ = AddManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-        }
-        if (GameVerification.Covers(game.System))
-            cells.Children.Add(Focusable(Cell(_verifying ? "Checking the file…" : verified == null ? "Verify game file" : "Check the file again", Icons.Check),
-                () => _ = VerifyAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-        // Disc images their console's core also reads compressed.
-        if (_app.Shrinking == game.Id)
-        {
-            var cell = Cell(ShrinkText, Icons.Drive);
-            _shrinkLabel = LabelOf(cell, ShrinkText);
-            cells.Children.Add(Focusable(cell, _app.StopShrinking, 18, 1.03).Pad(5, 5, 5, 5));
-        }
-        else if (Emulation.DiscShrink.For(game).Plan is { } shrink)
-            cells.Children.Add(Focusable(Cell($"Shrink to {shrink.Name}", Icons.Drive), () => _ = _app.ShrinkAsync(game), 18, 1.03).Pad(5, 5, 5, 5));
-        // Consoles whose updates, DLC and saves are files of their own: they go where the emulator looks.
-        if (game.System is GameSystem.xbox360 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.ps3)
-            cells.Children.Add(Focusable(Cell(game.System == GameSystem.xbox360 ? "Add updates, DLC or saves" : "Add updates or DLC", Icons.Plus),
-                () => _ = AddContentAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-
-        // HD texture packs (iOS: Add HD texture pack): a folder is linked, a .zip unpacked.
-        if (TexturePacks.Supports(game.System))
-        {
-            if (TexturePacks.HasPack(game))
-                cells.Children.Add(Focusable(Cell("Remove HD textures", Icons.Close), () =>
-                {
-                    try { TexturePacks.Remove(game); _app.Window.ShowToast("HD texture pack removed"); }
-                    catch (Exception error) { _app.Window.ShowToast("Couldn't remove it: " + error.Message); }
-                    Rebuild();
-                }, 18, 1.03).Pad(5, 5, 5, 5));
-            else if (_choosingPack)
+            // The same game from another region or of another revision: each keeps its own saves and settings.
+            if (_app.Settings.GroupVersions && DiscSets.Versions(game, _app.Library.Games) is { Count: > 1 } editions)
             {
-                // One question, then one picker: a pack comes as a folder or as a .zip.
-                cells.Children.Add(Focusable(Cell("Pack folder", Icons.Folder), () => { _choosingPack = false; _ = AddTexturePackAsync(zip: false); }, 18, 1.03).Pad(5, 5, 5, 5));
-                cells.Children.Add(Focusable(Cell("Pack .zip file", Icons.Document), () => { _choosingPack = false; _ = AddTexturePackAsync(zip: true); }, 18, 1.03).Pad(5, 5, 5, 5));
-                cells.Children.Add(Focusable(Cell("Cancel", Icons.Close), () => { _choosingPack = false; Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
+                var at = editions.IndexOf(game);
+                cells.Children.Add(Focusable(Cell($"{DiscSets.VersionLabel(game)} · version {at + 1} of {editions.Count}", Icons.Sync),
+                    () => _app.Window.ShowSheet(new GameDetailView(_app, editions[(at + 1) % editions.Count])), 18, 1.03).Pad(5, 5, 5, 5));
             }
-            else cells.Children.Add(Focusable(Cell("Add HD textures", Icons.Photo), () => { _choosingPack = true; Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
+            var external = Emulation.ExternalEmulator.For(game.System);
+            cells.Children.Add(Focusable(Cell(external != null ? $"{external.Name} folder" : "Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
+            cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));
+            if (StoresSaves(game.System))
+            {
+                // Kept in the console's own storage: exported together as a ZIP, for this game on another PC.
+                cells.Children.Add(Focusable(Cell("Export saves", Icons.SaveState), () => _ = ExportStorageAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+                cells.Children.Add(Focusable(Cell("Import saves", Icons.LoadState), () => _ = ImportStorageAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            }
+            else if (external == null)
+            {
+                // The in-game save as a file to keep or move, as on the iPhone's Save files: the PlayStation's is its memory card.
+                var card = game.System == GameSystem.ps1;
+                // GameCube saves live in Dolphin's memory card, not in a save file of the game's own.
+                var hasSave = SaveImport.TakesSaves(game.System) && File.Exists(Emulation.EmulatorSession.BatteryFile(game));
+                if (hasSave) cells.Children.Add(Focusable(Cell(card ? "Export memory card" : "Export save", Icons.SaveState), () => _ = ExportSaveAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+                cells.Children.Add(Focusable(Cell(_confirmImport ? "Replace the save? Choose the file" : card ? "Import memory card" : "Import save", Icons.LoadState),
+                    () => _ = ImportSaveAsync(hasSave), 18, 1.03).Pad(5, 5, 5, 5));
+            }
+            var versions = SaveVault.Versions(game.Id).Count;
+            cells.Children.Add(Focusable(Cell(versions == 0 ? "Save history" : $"Save history · {versions}", Icons.History), () => _app.Window.ShowSheet(new SaveHistoryView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
+            // RetroAchievements (the iPhone's game page row): what the game had the last time it was played signed in.
+            if (Emulation.Achievements.Available && Emulation.Achievements.ConsoleId(game.System) != null)
+            {
+                var record = Emulation.Achievements.Record(game.Id);
+                var achievementsTitle = record is { Achievements.Count: > 0 } r ? $"Achievements · {r.Achievements.Count(a => a.Unlocked)} of {r.Achievements.Count}" : "Achievements";
+                cells.Children.Add(Focusable(Cell(achievementsTitle, Icons.StarFill), () =>
+                    _app.Window.ShowSheet(new AchievementsView(game, () => _app.Window.ShowSheet(new GameDetailView(_app, _game)), _app)), 18, 1.03).Pad(5, 5, 5, 5));
+            }
+            // Collections (the iPhone's CollectionMenu on the game page) and the game's year, genre and players.
+            var inLists = _app.Library.Collections.Count(c => c.GameIds.Contains(game.Id));
+            Control? listsCell = null;
+            listsCell = Focusable(Cell(inLists == 0 ? "Add to a collection" : inLists == 1 ? "In 1 collection" : $"In {inLists} collections", Icons.List), () =>
+            {
+                var source = HomeView.CollectionsItem(_app, game);
+                var entries = source.Items.Cast<object>().ToList();
+                source.Items.Clear();
+                var menu = new ContextMenu();
+                foreach (var entry in entries) menu.Items.Add(entry);
+                menu.Closed += (_, _) => _app.Window.ShowSheet(new GameDetailView(_app, _game));
+                menu.Open(listsCell!);
+            }, 18, 1.03);
+            cells.Children.Add(listsCell.Pad(5, 5, 5, 5));
+            cells.Children.Add(Focusable(Cell("Desktop shortcut", Icons.Play), () =>
+            {
+                try { DesktopShortcut.Create(_game); _app.Window.ShowToast("On your desktop: it opens this game"); }
+                catch (Exception error) { Models.Log.Write("shortcut: " + error.Message); _app.Window.ShowToast("Couldn't make the shortcut"); }
+            }, 18, 1.03).Pad(5, 5, 5, 5));
+            if (SteamShortcuts.Available)
+            {
+                var waiting = _app.Settings.SteamPending.TryGetValue(game.Id, out _);
+                cells.Children.Add(Focusable(Cell(waiting ? "Waiting for Steam to exit" : SteamShortcuts.Has(game.Id) ? "Remove from Steam" : "Add to Steam", Icons.Controller), () =>
+                {
+                    _app.ToggleSteam(_game);
+                    _app.Window.ShowSheet(new GameDetailView(_app, _game));
+                }, 18, 1.03).Pad(5, 5, 5, 5));
+            }
+            cells.Children.Add(Focusable(Cell("Year, genre, developer", Icons.Info), () => _ = EditFactsAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
+            cells.Children.Add(CoverArt.PathFor(game) != null
+                ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
+                : Focusable(Cell("Find box art", Icons.Search), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
+            // The console's buttons and keys (iOS: the game page's Controls row). Xbox 360 and PS3 games use their
+            // emulator's own controller settings.
+            if (external == null || external.InProcess) cells.Children.Add(Focusable(Cell("Controls", Icons.Controller), () =>
+            {
+                var settings = new SettingsView(_app, null);
+                _app.Window.ShowSheet(settings);
+                settings.Navigate("Controls:" + game.System.RawValue());
+            }, 18, 1.03).Pad(5, 5, 5, 5));
+            // The game's manual: opens in Windows' own viewer, or picks one to add.
+            if (Manuals.Find(game) != null)
+            {
+                cells.Children.Add(Focusable(Cell("Manual", Icons.Document), () => Manuals.Open(game), 18, 1.03).Pad(5, 5, 5, 5));
+                cells.Children.Add(Focusable(Cell("Remove manual", Icons.Close), () => { Manuals.Remove(game); Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
+            }
+            else
+            {
+                if (ScreenScraper.IsReady && ScreenScraper.SystemId(game.System, game.Path) != null)
+                    cells.Children.Add(_findingManual
+                        ? Focusable(Cell("Looking for the manual…", Icons.Search), () => { }, 18, 1.03).Pad(5, 5, 5, 5)
+                        : Focusable(Cell("Find manual online", Icons.Search), () => _ = FindManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+                cells.Children.Add(Focusable(Cell("Add manual", Icons.Document), () => _ = AddManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            }
+            if (GameVerification.Covers(game.System))
+                cells.Children.Add(Focusable(Cell(_verifying ? "Checking the file…" : verified == null ? "Verify game file" : "Check the file again", Icons.Check),
+                    () => _ = VerifyAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            // Disc images their console's core also reads compressed.
+            if (_app.Shrinking == game.Id)
+            {
+                var cell = Cell(ShrinkText, Icons.Drive);
+                _shrinkLabel = LabelOf(cell, ShrinkText);
+                cells.Children.Add(Focusable(cell, _app.StopShrinking, 18, 1.03).Pad(5, 5, 5, 5));
+            }
+            else if (Emulation.DiscShrink.For(game).Plan is { } shrink)
+                cells.Children.Add(Focusable(Cell($"Shrink to {shrink.Name}", Icons.Drive), () => _ = _app.ShrinkAsync(game), 18, 1.03).Pad(5, 5, 5, 5));
+            // Consoles whose updates, DLC and saves are files of their own: they go where the emulator looks.
+            if (game.System is GameSystem.xbox360 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.ps3)
+                cells.Children.Add(Focusable(Cell(game.System == GameSystem.xbox360 ? "Add updates, DLC or saves" : "Add updates or DLC", Icons.Plus),
+                    () => _ = AddContentAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+
+            // HD texture packs (iOS: Add HD texture pack): a folder is linked, a .zip unpacked.
+            if (TexturePacks.Supports(game.System))
+            {
+                if (TexturePacks.HasPack(game))
+                    cells.Children.Add(Focusable(Cell("Remove HD textures", Icons.Close), () =>
+                    {
+                        try { TexturePacks.Remove(game); _app.Window.ShowToast("HD texture pack removed"); }
+                        catch (Exception error) { _app.Window.ShowToast("Couldn't remove it: " + error.Message); }
+                        Rebuild();
+                    }, 18, 1.03).Pad(5, 5, 5, 5));
+                else if (_choosingPack)
+                {
+                    // One question, then one picker: a pack comes as a folder or as a .zip.
+                    cells.Children.Add(Focusable(Cell("Pack folder", Icons.Folder), () => { _choosingPack = false; _ = AddTexturePackAsync(zip: false); }, 18, 1.03).Pad(5, 5, 5, 5));
+                    cells.Children.Add(Focusable(Cell("Pack .zip file", Icons.Document), () => { _choosingPack = false; _ = AddTexturePackAsync(zip: true); }, 18, 1.03).Pad(5, 5, 5, 5));
+                    cells.Children.Add(Focusable(Cell("Cancel", Icons.Close), () => { _choosingPack = false; Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
+                }
+                else cells.Children.Add(Focusable(Cell("Add HD textures", Icons.Photo), () => { _choosingPack = true; Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
+            }
         }
 
         var notice = playable ? null : KTheme.Body(CoreCatalog.Unplayable(game.System), 13, opacity: 0.65);

@@ -15,12 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Your games in Steam",
-            "Add to Steam, on a game's page, puts the game in your Steam library with its cover. It's added while Steam is closed."),
-        (Icons.Controller, "Move and zoom the picture",
-            "Game settings › Adjust picture, in a game's pause menu, moves and zooms the picture. Each game keeps its own."),
-        (Icons.Hourglass, "Safer updates",
-            "An update is checked against GitHub's own checksum before it's installed."),
+        (Icons.Key, "Kid mode",
+            "Settings › Library › Kid mode hands the library over for playing only, with the games you choose. A PIN turns it off."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

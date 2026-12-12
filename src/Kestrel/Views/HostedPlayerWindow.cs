@@ -306,7 +306,7 @@ public sealed class HostedPlayerWindow : Window
         else
         {
             var resume = Row(Item.resume, "Resume", Icons.Play);
-            var hasSettings = EmulatorOptions.Supports(Game.System);
+            var hasSettings = !_app.Locked && EmulatorOptions.Supports(Game.System);
             // The same game controls as every other console's pause card, less what the emulator can't do (save states).
             var tiles = new List<(Item item, string title, string glyph, bool destructive)>();
             if (hasSettings) tiles.Add((Item.settings, "Game settings", Icons.Sliders, false));
