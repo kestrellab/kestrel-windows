@@ -32,6 +32,7 @@ public sealed class PlayerWindow : Window
     private int _controlIndex;
     private int? _capturingKey;
     private Vector _controlsScroll;
+    private Vector _settingsScroll;
     /// Where the player dragged the pause card by its top; back to the middle each time the menu opens.
     private Vector _cardOffset;
     private Dictionary<string, string> _coreCategories = new();
@@ -791,7 +792,18 @@ public sealed class PlayerWindow : Window
             var help = KTheme.Body("For this game only. Click or use left and right to change a setting; Back, Esc or B returns. A new resolution or HD textures may need a restart; add a texture pack on the game's page or by dropping it on the window.", 11.5, opacity: 0.5);
             help.TextWrapping = TextWrapping.Wrap;
             var back = BackRow(() => { _settingRows = null; _selected = PauseItem.settings; BuildPauseCard(); });
-            actions = UI.VStack(6, new[] { (Control)heading }.Concat(rows).Append(back).Append(help).ToArray());
+            // The list scrolls in the space the window has (a Wii game has some twenty rows), and stays where it was when
+            // the card is built again after a change.
+            var list = new ScrollViewer { MaxHeight = Math.Max(200, Bounds.Height / TvScale.For(this) - 330), Content = UI.VStack(6, rows.ToArray()) };
+            var saved = _settingsScroll;
+            var focusedRow = _settingIndex < rows.Count ? rows[_settingIndex] : null;
+            Dispatcher.UIThread.Post(() =>
+            {
+                list.Offset = saved;
+                list.ScrollChanged += (_, _) => _settingsScroll = list.Offset;
+                focusedRow?.BringIntoView();
+            }, DispatcherPriority.Loaded);
+            actions = UI.VStack(6, heading, list, back, help);
         }
         else if (_picking != null)
         {
@@ -1515,6 +1527,7 @@ public sealed class PlayerWindow : Window
         if (_session.Core.OptionList().Options.Count > 0) _settingRows.Add(SettingRow.coreOptions);
         AddMotionRows();
         _settingIndex = 0;
+        _settingsScroll = default;
         BuildPauseCard();
     }
 

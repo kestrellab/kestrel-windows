@@ -17,6 +17,8 @@ public sealed class WhatsNewView : IPage
     {
         (Icons.Controller, "Wii motion for any player",
             "Choose which player's controller gives motion and aiming: pause a Wii game and look in Game settings, once Motion controls is on."),
+        (Icons.Sliders, "Game settings fit the screen",
+            "The list in a paused game now scrolls, so its last rows can be reached in a small window."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
