@@ -52,6 +52,8 @@ public sealed class PlayerWindow : Window
     private readonly Image _image = new() { Stretch = Stretch.Fill };
     private readonly AspectPanel _screen = new();
     private readonly ScreenEffectOverlay _effect = new();
+    private readonly ShaderScreen _shader = new();
+    private readonly BezelPanel _bezel;
     private readonly Grid _pauseLayer = new() { IsVisible = false };
     private readonly Border _toast;
     private readonly TextBlock _toastText;
@@ -80,6 +82,8 @@ public sealed class PlayerWindow : Window
         WindowState = TestScript == null ? WindowState.FullScreen : WindowState.Normal;
         if (TestScript != null) { Width = 1280; Height = 800; }
         _screen.Children.Add(_image);
+        _screen.Children.Add(_shader);
+        _shader.SetSystem(session.Game.System);
         if (session.Core.UsesGpu && Environment.GetEnvironmentVariable("KESTREL_GPU_PRESENT") != "0")
         {
             // GPU cores: the picture goes straight from the graphics card to the window; the read-back picture stays
@@ -137,7 +141,9 @@ public sealed class PlayerWindow : Window
                 },
             });
         }
-        root.Children.Add(_screen);
+        _bezel = new BezelPanel(_screen);
+        _bezel.Load(session.Game);
+        root.Children.Add(_bezel);
         // Already showing in the launch window, so it carries on without a blink.
         root.Children.Add(_loading = new GameLoadingView(session.Game, immediate: true));
         root.Children.Add(_badge);
@@ -256,6 +262,7 @@ public sealed class PlayerWindow : Window
             }
             if (!SteadyAspect) _screen.Aspect = _prefs.AspectRatio ?? core.AspectRatio;
             _image.InvalidateVisual();
+            _shader.Push(core.Frame, width, height);
             if (_glow != null && DateTime.UtcNow - _glowAt >= TimeSpan.FromMilliseconds(100)) SampleGlow(core.Frame, width, height);
         }
     }
@@ -1540,7 +1547,11 @@ public sealed class PlayerWindow : Window
 
     private void ApplyPictureSettings()
     {
-        _effect.Effect = _prefs.EffectFor(_session.Game.System, _app.Settings);
+        // CRT and LCD as shaders over the copied picture; GPU cores (and the other looks) keep the overlay.
+        var effect = _prefs.EffectFor(_session.Game.System, _app.Settings);
+        var shaded = _gpu == null && ShaderScreen.Handles(effect) && ShaderScreen.Available;
+        _shader.Look = shaded ? effect : ScreenEffect.none;
+        _effect.Effect = shaded ? ScreenEffect.none : effect;
         RenderOptions.SetBitmapInterpolationMode(_image, _prefs.SmoothPixels ? BitmapInterpolationMode.HighQuality : BitmapInterpolationMode.None);
         if (_prefs.AspectRatio is double ratio) _screen.Aspect = ratio;
         else if (_session.Core.AspectRatio > 0) _screen.Aspect = _session.Core.AspectRatio;
