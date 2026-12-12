@@ -77,6 +77,9 @@ Lichii               Nintendo Switch 2, experimental  GPL-3.0+         github.co
                      emulators\lichii)                                 with emulators/patches/lichii-*.patch; built with
                      SDL 3, FFmpeg, OpenSSL and Boost from the MSYS2 project (packages.msys2.org)
 SDL 2                Controllers and sound            zlib             libsdl.org (via the Ultz.Native.SDL package)
+WiiLink WFC codes    Wii discs on Nintendo Wi-Fi      GPL-2.0+         github.com/WiiLink24/wfc-patcher-wii
+                     through WiiLink (in the app,                      at 95834e9cba4241a39777b4ef0e8f44692939e4d7, the codes
+                     Emulation/Online)                                 served at wfc.wiilink.ca/patches (tools/fetch-wiilink-wfc-patches.py)
 SharpCompress        Reading .7z archives             MIT              github.com/adamhathcock/sharpcompress
 QRCoder              The phone controller's QR code   MIT              github.com/codebude/QRCoder
 Avalonia UI          The app's interface              MIT              github.com/AvaloniaUI/Avalonia

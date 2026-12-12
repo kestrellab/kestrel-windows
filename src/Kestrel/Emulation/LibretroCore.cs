@@ -694,12 +694,34 @@ public sealed unsafe class LibretroCore : IDisposable
         catch (Exception error) { Models.Log.Write("environment: " + error.Message); return 0; }
     }
 
+    /// RETRO_ENVIRONMENT_GET_USERNAME: the name the next core is given (melonDS DS derives the DS's Wi-Fi address from
+    /// it, OnlinePlay), or null for none. Kept until the next one is set, as the core may keep the pointer.
+    public static string? Username
+    {
+        get => _username;
+        set
+        {
+            if (value == _username) return;
+            var old = _usernamePointer;
+            _username = value;
+            _usernamePointer = value != null ? Marshal.StringToCoTaskMemUTF8(value) : IntPtr.Zero;
+            if (old != IntPtr.Zero) Marshal.FreeCoTaskMem(old);
+        }
+    }
+    private static string? _username;
+    private static IntPtr _usernamePointer;
+    private const uint EnvGetUsername = 38;
+
     private bool HandleEnvironment(uint command, void* data)
     {
         switch (command)
         {
             case EnvGetCanDupe:
                 if (data != null) *(byte*)data = 1;
+                return true;
+            case EnvGetUsername:
+                if (data == null || _usernamePointer == IntPtr.Zero) return false;
+                *(IntPtr*)data = _usernamePointer;
                 return true;
             case EnvSetKeyboardCallback:
                 // struct retro_keyboard_callback { retro_keyboard_event_t callback; }

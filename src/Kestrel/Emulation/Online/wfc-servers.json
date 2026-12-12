@@ -1,0 +1,46 @@
+{
+ "version": 1,
+ "note": "Community replacements for Nintendo Wi-Fi Connection (NintendoWFC.swift). Every address is a community DNS server that answers Nintendo's names with that community's own servers. Never list a Nintendo address here.",
+ "servers": [
+  {
+   "id": "wiimmfi",
+   "name": "Wiimmfi",
+   "dns": "95.217.77.181",
+   "site": "https://wiimmfi.de",
+   "bestFor": "The largest community for many DS games, such as Mario Kart DS",
+   "info": "Wiimmfi has the most players for most DS games, including Mario Kart DS, Tetris DS and the Pokémon games. On a real Wii it is the biggest home of Mario Kart Wii, but there it needs the game patched with Wiimmfi's own patcher, which Kestrel Lab doesn't do: Wii games try it through the DNS server alone, which may not work.",
+   "ds": true,
+   "wii": "dns"
+  },
+  {
+   "id": "wiilink",
+   "name": "WiiLink WFC",
+   "dns": "167.235.229.36",
+   "site": "https://wfc.wiilink.ca",
+   "bestFor": "Mario Kart Wii and over 300 other Wii discs",
+   "info": "WiiLink WFC is open source. For Wii discs, Kestrel Lab applies WiiLink's own patch codes when the game starts (the same codes its guide has Dolphin players add), so Mario Kart Wii and about 300 other Wii discs connect. DS games connect through its DNS server.",
+   "ds": true,
+   "wii": "wiilink"
+  },
+  {
+   "id": "altwfc",
+   "name": "AltWFC",
+   "dns": "172.104.88.237",
+   "site": "",
+   "bestFor": "A smaller community, mostly DS games",
+   "info": "AltWFC runs the original open-source replacement server. It has fewer players and is mostly used for DS games. Wii games try it through the DNS server alone, which may not work.",
+   "ds": true,
+   "wii": "dns"
+  },
+  {
+   "id": "pkmnclassic",
+   "name": "PKMClassic",
+   "dns": "178.62.43.212",
+   "site": "https://pkmnclassic.net",
+   "bestFor": "Pokémon generation 4 and 5 (GTS, battles, trades, Mystery Gift)",
+   "info": "PKMClassic (Kaeru WFC) is made for the Pokémon games of generations 4 and 5: Diamond, Pearl, Platinum, HeartGold, SoulSilver, Black, White, Black 2 and White 2. It brings back the GTS, Wi-Fi battles and trades, and hands out Mystery Gift events. Other DS games work too. Wii games try it through the DNS server alone, which may not work.",
+   "ds": true,
+   "wii": "dns"
+  }
+ ]
+}

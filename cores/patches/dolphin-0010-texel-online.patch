@@ -1,0 +1,569 @@
+Kestrel Lab: online play for the Dolphin core, off unless the player turns it on.
+- Broadband adapter: DNS server and XLink Kai address from the frontend (KESTREL_BBA_DNS, KESTREL_BBA_XLINK_IP).
+- Wii Nintendo Wi-Fi Connection through community servers only (Common/KestrelWFC.h): Nintendo names are looked up
+  at the chosen community DNS server (KESTREL_WFC_DNS), never the PC's resolver; without one they don't resolve, and
+  the core's own requests to Nintendo hosts are refused. WiiLink WFC's codes (KESTREL_WFC_GECKO_DIR) apply at boot.
+  Exports kestrel_dolphin_wfc. Same as the iPhone's dolphin-0009 and dolphin-0012, made to build with MSVC.
+  On Windows the variables are read from the live process environment (Env), since the C runtime's copy misses
+  what the app sets just before a game.
+
+diff --git a/Source/Core/Common/HttpRequest.cpp b/Source/Core/Common/HttpRequest.cpp
+index 94a4664..5fccb2b 100644
+--- a/Source/Core/Common/HttpRequest.cpp
++++ b/Source/Core/Common/HttpRequest.cpp
+@@ -9,6 +9,7 @@
+ 
+ #include <curl/curl.h>
+ 
++#include "Common/KestrelWFC.h"
+ #include "Common/Logging/Log.h"
+ #include "Common/ScopeGuard.h"
+ #include "Common/StringUtil.h"
+@@ -233,6 +234,12 @@ HttpRequest::Response HttpRequest::Impl::Fetch(const std::string& url, Method me
+                                                std::span<Multiform> multiform)
+ {
+   m_response_headers.clear();
++  // Kestrel Lab: the emulated console never talks to Nintendo (WiiConnect24 mail and downloads, system updates).
++  if (Common::KestrelWFC::IsNintendoURL(url))
++  {
++    WARN_LOG_FMT(COMMON, "Kestrel Lab: request to a Nintendo server refused: {}", url);
++    return {};
++  }
+   curl_easy_setopt(m_curl.get(), CURLOPT_POST, method == Method::POST);
+   curl_easy_setopt(m_curl.get(), CURLOPT_URL, url.c_str());
+   if (method == Method::POST && multiform.empty())
+diff --git a/Source/Core/Common/KestrelWFC.h b/Source/Core/Common/KestrelWFC.h
+new file mode 100644
+index 0000000..7b08ec7
+--- /dev/null
++++ b/Source/Core/Common/KestrelWFC.h
+@@ -0,0 +1,309 @@
++// Copyright 2026 Kestrel Lab
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++// Kestrel Lab: Nintendo Wi-Fi Connection through community servers only.
++//
++// The emulated Wii never reaches Nintendo. Names under Nintendo's domains are answered by the community DNS server the
++// frontend chose (KESTREL_WFC_DNS, e.g. WiiLink WFC's), asked directly over UDP, never by the host's resolver, so they
++// always point at that community's servers. Without a chosen server those names are not resolved at all, and HTTP
++// requests the core makes itself (WiiConnect24, system update) to Nintendo hosts are refused.
++
++#pragma once
++
++#include <algorithm>
++#include <cctype>
++#include <cstdint>
++#include <cstdlib>
++#include <cstring>
++#include <optional>
++#include <random>
++#include <string>
++#include <string_view>
++#include <vector>
++
++// The DNS lookup (QueryA, Redirect) needs sockets. On Windows, only a file that has included winsock2.h and ws2tcpip.h
++// itself defines KESTREL_WFC_SOCKETS before including this header (IOS/Network/IP/Top.cpp), so other files never pull
++// Winsock in.
++#ifndef _WIN32
++#include <arpa/inet.h>
++#include <netinet/in.h>
++#include <poll.h>
++#include <sys/socket.h>
++#include <unistd.h>
++#define KESTREL_WFC_SOCKETS 1
++#endif
++
++#ifdef _WIN32
++// Declared here so this header never pulls in windows.h (the same declaration as winbase.h's).
++extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableW(const wchar_t* name, wchar_t* buffer,
++                                                                                 unsigned long size);
++#endif
++
++namespace Common::KestrelWFC
++{
++// A variable the frontend set just before the game, read from the live process environment. On Windows the C
++// runtime's getenv keeps the copy it took when it started, which misses what Kestrel Lab sets later; the value comes
++// back as UTF-8. Empty when unset.
++inline std::string Env(const char* name)
++{
++#ifdef _WIN32
++  std::wstring wide_name;
++  for (const char* c = name; *c != 0; ++c)
++    wide_name.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*c)));
++  wchar_t buffer[2048];
++  const unsigned long length = GetEnvironmentVariableW(wide_name.c_str(), buffer, 2048);
++  if (length == 0 || length >= 2048)
++    return {};
++  std::string out;
++  for (unsigned long i = 0; i < length; ++i)
++  {
++    unsigned code = buffer[i];
++    if (code >= 0xD800 && code <= 0xDBFF && i + 1 < length && buffer[i + 1] >= 0xDC00 && buffer[i + 1] <= 0xDFFF)
++      code = 0x10000 + ((code - 0xD800) << 10) + (static_cast<unsigned>(buffer[++i]) - 0xDC00);
++    if (code < 0x80)
++      out.push_back(static_cast<char>(code));
++    else if (code < 0x800)
++      out += {static_cast<char>(0xC0 | (code >> 6)), static_cast<char>(0x80 | (code & 0x3F))};
++    else if (code < 0x10000)
++      out += {static_cast<char>(0xE0 | (code >> 12)), static_cast<char>(0x80 | ((code >> 6) & 0x3F)),
++              static_cast<char>(0x80 | (code & 0x3F))};
++    else
++      out += {static_cast<char>(0xF0 | (code >> 18)), static_cast<char>(0x80 | ((code >> 12) & 0x3F)),
++              static_cast<char>(0x80 | ((code >> 6) & 0x3F)), static_cast<char>(0x80 | (code & 0x3F))};
++  }
++  return out;
++#else
++  const char* value = std::getenv(name);
++  return value != nullptr ? std::string(value) : std::string();
++#endif
++}
++
++inline std::string LowerHost(std::string_view host)
++{
++  std::string out(host);
++  while (!out.empty() && out.back() == '.')
++    out.pop_back();
++  std::transform(out.begin(), out.end(), out.begin(),
++                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
++  return out;
++}
++
++// Domains Nintendo runs (or ran) its online services under.
++inline bool IsNintendoHost(std::string_view host)
++{
++  static constexpr std::string_view domains[] = {
++      "nintendowifi.net", "nintendowifi.com", "nintendo.net",   "nintendo.com",   "nintendo.co.jp",
++      "nintendo.jp",      "nintendo.co.uk",   "nintendo.de",    "nintendo.fr",    "nintendo.es",
++      "nintendo.it",      "nintendo.nl",      "nintendo.eu",    "nintendo.com.au", "nintendo.co.kr",
++      "nintendo.com.hk",  "nintendo.tw",      "nintendo.cn",    "nintendo-europe.com",
++      "wii.com",          "wiiu.com",         "nintendo.ca"};
++  const std::string name = LowerHost(host);
++  for (std::string_view domain : domains)
++  {
++    if (name == domain)
++      return true;
++    if (name.size() > domain.size() && name.compare(name.size() - domain.size(), domain.size(), domain) == 0 &&
++        name[name.size() - domain.size() - 1] == '.')
++      return true;
++  }
++  return false;
++}
++
++// The host part of a URL ("https://host:port/path" -> "host").
++inline std::string HostOfURL(std::string_view url)
++{
++  const size_t scheme = url.find("://");
++  if (scheme != std::string_view::npos)
++    url.remove_prefix(scheme + 3);
++  const size_t at = url.find('@');
++  const size_t slash = url.find('/');
++  if (at != std::string_view::npos && (slash == std::string_view::npos || at < slash))
++    url.remove_prefix(at + 1);
++  const size_t end = url.find_first_of(":/?#");
++  return LowerHost(url.substr(0, end));
++}
++
++inline bool IsNintendoURL(std::string_view url)
++{
++  return IsNintendoHost(HostOfURL(url));
++}
++
++// Whether `text` is a dotted IPv4 address ("1.2.3.4"), checked without any socket API.
++inline bool IsIPv4Literal(std::string_view text)
++{
++  int parts = 0;
++  size_t at = 0;
++  while (true)
++  {
++    size_t digits = 0;
++    unsigned value = 0;
++    while (at < text.size() && text[at] >= '0' && text[at] <= '9' && digits < 4)
++    {
++      value = value * 10 + static_cast<unsigned>(text[at] - '0');
++      ++at;
++      ++digits;
++    }
++    if (digits == 0 || digits > 3 || value > 255)
++      return false;
++    ++parts;
++    if (at == text.size())
++      return parts == 4;
++    if (text[at] != '.' || parts == 4)
++      return false;
++    ++at;
++  }
++}
++
++// The community DNS server the frontend chose, if it is an IPv4 address.
++inline std::optional<std::string> ChosenDNS()
++{
++  std::string text = Env("KESTREL_WFC_DNS");
++  if (text.empty() || !IsIPv4Literal(text))
++    return std::nullopt;
++  return text;
++}
++
++#ifdef KESTREL_WFC_SOCKETS
++// Asks `server` (an IPv4 address) for the A records of `name`. Addresses come back in dotted form.
++inline std::vector<std::string> QueryA(const std::string& server, std::string_view name)
++{
++  std::vector<std::string> found;
++  in_addr server_address{};
++  if (inet_pton(AF_INET, server.c_str(), &server_address) != 1)
++    return found;
++
++  std::random_device device;
++  const uint16_t id = static_cast<uint16_t>(device());
++  std::vector<uint8_t> query = {static_cast<uint8_t>(id >> 8), static_cast<uint8_t>(id), 0x01, 0x00,
++                                0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
++  const std::string host = LowerHost(name);
++  size_t start = 0;
++  while (start < host.size())
++  {
++    size_t dot = host.find('.', start);
++    if (dot == std::string::npos)
++      dot = host.size();
++    const size_t length = dot - start;
++    if (length == 0 || length > 63)
++      return found;
++    query.push_back(static_cast<uint8_t>(length));
++    query.insert(query.end(), host.begin() + start, host.begin() + dot);
++    start = dot + 1;
++  }
++  if (host.empty() || query.size() > 12 + 255)
++    return found;
++  query.insert(query.end(), {0x00, 0x00, 0x01, 0x00, 0x01});  // root, type A, class IN
++
++#ifdef _WIN32
++  const SOCKET fd = socket(AF_INET, SOCK_DGRAM, 0);
++  if (fd == INVALID_SOCKET)
++    return found;
++#else
++  const int fd = socket(AF_INET, SOCK_DGRAM, 0);
++  if (fd < 0)
++    return found;
++#endif
++  sockaddr_in to{};
++  to.sin_family = AF_INET;
++  to.sin_port = htons(53);
++  to.sin_addr = server_address;
++
++  uint8_t reply[1500];
++  for (int attempt = 0; attempt < 3 && found.empty(); ++attempt)
++  {
++    if (sendto(fd, reinterpret_cast<const char*>(query.data()), static_cast<int>(query.size()), 0,
++               reinterpret_cast<const sockaddr*>(&to), sizeof(to)) < 0)
++      break;
++#ifdef _WIN32
++    WSAPOLLFD waiting{fd, POLLRDNORM, 0};
++    if (WSAPoll(&waiting, 1, 2000) <= 0)
++      continue;
++#else
++    pollfd waiting{fd, POLLIN, 0};
++    if (poll(&waiting, 1, 2000) <= 0)
++      continue;
++#endif
++    sockaddr_in from{};
++    socklen_t from_length = sizeof(from);
++    const long long size = recvfrom(fd, reinterpret_cast<char*>(reply), sizeof(reply), 0,
++                                    reinterpret_cast<sockaddr*>(&from), &from_length);
++    // Only the chosen server's answer to this question counts.
++    if (size < 12 || from.sin_addr.s_addr != server_address.s_addr || from.sin_port != htons(53))
++      continue;
++    if (reply[0] != query[0] || reply[1] != query[1] || (reply[2] & 0x80) == 0 || (reply[3] & 0x0F) != 0)
++      continue;
++    const unsigned questions = (reply[4] << 8) | reply[5];
++    const unsigned answers = (reply[6] << 8) | reply[7];
++    size_t at = 12;
++    const auto skip_name = [&]() -> bool {
++      while (at < static_cast<size_t>(size))
++      {
++        const uint8_t length = reply[at];
++        if ((length & 0xC0) == 0xC0)
++        {
++          at += 2;
++          return at <= static_cast<size_t>(size);
++        }
++        if (length == 0)
++        {
++          at += 1;
++          return true;
++        }
++        at += 1 + length;
++      }
++      return false;
++    };
++    bool ok = true;
++    for (unsigned i = 0; i < questions && ok; ++i)
++    {
++      ok = skip_name() && at + 4 <= static_cast<size_t>(size);
++      at += 4;
++    }
++    for (unsigned i = 0; i < answers && ok; ++i)
++    {
++      if (!skip_name() || at + 10 > static_cast<size_t>(size))
++        break;
++      const unsigned type = (reply[at] << 8) | reply[at + 1];
++      const unsigned klass = (reply[at + 2] << 8) | reply[at + 3];
++      const unsigned length = (reply[at + 8] << 8) | reply[at + 9];
++      at += 10;
++      if (at + length > static_cast<size_t>(size))
++        break;
++      if (type == 1 && klass == 1 && length == 4)
++      {
++        char text[INET_ADDRSTRLEN] = {};
++        if (inet_ntop(AF_INET, &reply[at], text, sizeof(text)) != nullptr)
++          found.emplace_back(text);
++      }
++      at += length;
++    }
++  }
++#ifdef _WIN32
++  closesocket(fd);
++#else
++  close(fd);
++#endif
++  return found;
++}
++
++// What the emulated console's lookup of `host` should use instead of the host's own resolver.
++// - Not a Nintendo name (or a plain address): nothing changes (std::nullopt, *blocked false).
++// - A Nintendo name with a community DNS chosen: that server's first address for it.
++// - A Nintendo name without one, or with no answer: *blocked true; the lookup must fail.
++inline std::optional<std::string> Redirect(std::string_view host, bool* blocked)
++{
++  *blocked = false;
++  if (host.empty() || IsIPv4Literal(host) || !IsNintendoHost(host))
++    return std::nullopt;
++  const std::optional<std::string> dns = ChosenDNS();
++  if (dns)
++  {
++    std::vector<std::string> addresses = QueryA(*dns, host);
++    if (!addresses.empty())
++      return addresses.front();
++  }
++  *blocked = true;
++  return std::nullopt;
++}
++#endif  // KESTREL_WFC_SOCKETS
++}  // namespace Common::KestrelWFC
+diff --git a/Source/Core/Core/GeckoCode.cpp b/Source/Core/Core/GeckoCode.cpp
+index 79b8449..7922469 100644
+--- a/Source/Core/Core/GeckoCode.cpp
++++ b/Source/Core/Core/GeckoCode.cpp
+@@ -4,15 +4,21 @@
+ #include "Core/GeckoCode.h"
+ 
+ #include <algorithm>
++#include <cstdio>
++#include <cstdlib>
++#include <fstream>
+ #include <iterator>
+ #include <mutex>
+ #include <tuple>
+ #include <vector>
+ 
++#include <fmt/format.h>
++
+ #include "Common/ChunkFile.h"
+ #include "Common/CommonPaths.h"
+ #include "Common/CommonTypes.h"
+ #include "Common/FileUtil.h"
++#include "Common/KestrelWFC.h"
+ 
+ #include "Core/AchievementManager.h"
+ #include "Core/Config/MainSettings.h"
+@@ -58,6 +64,44 @@ size_t CountEnabledCodes()
+   return s_active_codes.size();
+ }
+ 
++// Kestrel Lab: the Wi-Fi Connection patch for this disc, from the folder the frontend names in
++// KESTREL_WFC_GECKO_DIR: <ID4>D<revision>.txt (e.g. RMCED00.txt), one "XXXXXXXX YYYYYYYY" pair per line. These are
++// WiiLink WFC's own stage-0 codes (github.com/WiiLink24/wfc-patcher-wii, GPL-2.0-or-later), which point the game at
++// WiiLink's servers. The frontend turns cheats on for such a game; a file with any malformed line is ignored whole.
++static std::vector<GeckoCode> KestrelWFCCodes(const std::string& game_id, u16 revision)
++{
++  std::vector<GeckoCode> result;
++  const std::string dir = Common::KestrelWFC::Env("KESTREL_WFC_GECKO_DIR");
++  if (dir.empty() || game_id.size() < 4)
++    return result;
++  const std::string path = fmt::format("{}/{}D{:02d}.txt", dir, game_id.substr(0, 4), revision);
++  std::ifstream file;
++  File::OpenFStream(file, path, std::ios_base::in);  // UTF-8 paths on Windows too
++  if (!file)
++    return result;
++  GeckoCode code;
++  code.name = "Kestrel Lab: Nintendo Wi-Fi Connection (WiiLink WFC)";
++  code.creator = "WiiLink";
++  code.enabled = true;
++  code.default_enabled = true;
++  std::string line;
++  while (std::getline(file, line))
++  {
++    while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
++      line.pop_back();
++    if (line.empty())
++      continue;
++    unsigned address = 0, data = 0;
++    char extra = 0;
++    if (line.size() != 17 || std::sscanf(line.c_str(), "%8x %8x%c", &address, &data, &extra) != 2)
++      return result;
++    code.codes.push_back({address, data, line});
++  }
++  if (!code.codes.empty())
++    result.push_back(std::move(code));
++  return result;
++}
++
+ void SetActiveCodes(std::span<const GeckoCode> gcodes, const std::string& game_id, u16 revision)
+ {
+   std::lock_guard lk(s_active_codes_lock);
+@@ -72,6 +116,8 @@ void SetActiveCodes(std::span<const GeckoCode> gcodes, const std::string& game_i
+     };
+     std::copy_if(gcodes.begin(), gcodes.end(), std::back_inserter(s_active_codes),
+                  should_be_activated);
++    std::vector<GeckoCode> wfc = KestrelWFCCodes(game_id, revision);
++    s_active_codes.insert(s_active_codes.end(), wfc.begin(), wfc.end());
+   }
+   s_active_codes.shrink_to_fit();
+ 
+diff --git a/Source/Core/Core/IOS/Network/IP/Top.cpp b/Source/Core/Core/IOS/Network/IP/Top.cpp
+index 501eb4e..ad6d484 100644
+--- a/Source/Core/Core/IOS/Network/IP/Top.cpp
++++ b/Source/Core/Core/IOS/Network/IP/Top.cpp
+@@ -49,6 +49,12 @@
+ #include <unistd.h>
+ #endif
+ 
++// Kestrel Lab: after the socket headers, so the community DNS lookup is compiled here (Common/KestrelWFC.h).
++#ifdef _WIN32
++#define KESTREL_WFC_SOCKETS 1
++#endif
++#include "Common/KestrelWFC.h"
++
+ #ifdef __ANDROID__
+ #include "jni/AndroidCommon/AndroidCommon.h"
+ #endif
+@@ -814,13 +820,27 @@ IPCReply NetIPTopDevice::HandleGetHostIDRequest(const IOCtlRequest& request)
+   return IPCReply(host_ip);
+ }
+ 
++// Kestrel Lab: lookups of Nintendo names go to the community DNS server the frontend chose, never to the host's
++// resolver (Common/KestrelWFC.h). gethostbyname of the dotted answer fills the same hostent the game expects.
++static hostent* KestrelGetHostByName(const std::string& hostname)
++{
++  bool blocked = false;
++  const std::optional<std::string> address = Common::KestrelWFC::Redirect(hostname, &blocked);
++  if (blocked)
++  {
++    INFO_LOG_FMT(IOS_NET, "Kestrel WFC: no community server for {}, lookup refused", hostname);
++    return nullptr;
++  }
++  return gethostbyname(address ? address->c_str() : hostname.c_str());
++}
++
+ IPCReply NetIPTopDevice::HandleInetAToNRequest(const IOCtlRequest& request)
+ {
+   auto& system = GetSystem();
+   auto& memory = system.GetMemory();
+ 
+   const std::string hostname = memory.GetString(request.buffer_in);
+-  hostent* remoteHost = gethostbyname(hostname.c_str());
++  hostent* remoteHost = KestrelGetHostByName(hostname);
+ 
+   if (remoteHost == nullptr || remoteHost->h_addr_list == nullptr ||
+       remoteHost->h_addr_list[0] == nullptr)
+@@ -940,7 +960,7 @@ IPCReply NetIPTopDevice::HandleGetHostByNameRequest(const IOCtlRequest& request)
+   auto& memory = system.GetMemory();
+ 
+   const std::string hostname = memory.GetString(request.buffer_in);
+-  hostent* remoteHost = gethostbyname(hostname.c_str());
++  hostent* remoteHost = KestrelGetHostByName(hostname);
+ 
+   INFO_LOG_FMT(IOS_NET,
+                "IOCTL_SO_GETHOSTBYNAME "
+@@ -1304,8 +1324,22 @@ IPCReply NetIPTopDevice::HandleGetAddressInfoRequest(const IOCtlVRequest& reques
+     pServiceName = serviceNameStr.c_str();
+   }
+ 
++  // Kestrel Lab: Nintendo names resolve through the chosen community DNS server only (Common/KestrelWFC.h).
++  std::string kestrel_address;
++  bool kestrel_blocked = false;
++  if (pNodeName != nullptr)
++  {
++    if (std::optional<std::string> address =
++            Common::KestrelWFC::Redirect(nodeNameStr, &kestrel_blocked))
++    {
++      kestrel_address = *address;
++      pNodeName = kestrel_address.c_str();
++    }
++  }
++
+   addrinfo* result = nullptr;
+-  int ret = getaddrinfo(pNodeName, pServiceName, hints_valid ? &hints : nullptr, &result);
++  int ret = kestrel_blocked ? EAI_NONAME :
++                              getaddrinfo(pNodeName, pServiceName, hints_valid ? &hints : nullptr, &result);
+   if (ret == 0)
+   {
+     u32 addr = request.io_vectors[0].address;
+diff --git a/Source/Core/DolphinLibretro/Boot.cpp b/Source/Core/DolphinLibretro/Boot.cpp
+index 82acb18..02f83de 100644
+--- a/Source/Core/DolphinLibretro/Boot.cpp
++++ b/Source/Core/DolphinLibretro/Boot.cpp
+@@ -1,4 +1,5 @@
+ #include <cstdio>
++#include <cstdlib>
+ #include <libretro.h>
+ #include <string>
+ #include <functional>
+@@ -8,6 +9,7 @@
+ #include "Common/CommonPaths.h"
+ #include "Core/CommonTitles.h"
+ #include "Common/FileUtil.h"
++#include "Common/KestrelWFC.h"
+ #include "Common/StringUtil.h"
+ #include "Common/Version.h"
+ #include "Core/Boot/Boot.h"
+@@ -484,6 +486,28 @@ bool retro_load_game(const struct retro_game_info* game)
+     const auto device = static_cast<ExpansionInterface::EXIDeviceType>(device_int);
+ 
+     Config::SetBase(Config::MAIN_SERIAL_PORT_1, device);
++
++    // Kestrel Lab: the broadband adapter's DNS server (Ethernet Built-In) and the XLink Kai engine's address
++    // (Ethernet XLink) come from the frontend, which can pass any text this way; a core option offers only a list.
++    // Unset, Dolphin's own defaults (set again here, so an earlier game's addresses never carry over).
++    const std::string dns = Common::KestrelWFC::Env("KESTREL_BBA_DNS");
++    Config::SetBase(Config::MAIN_BBA_BUILTIN_DNS, !dns.empty() ? dns : Config::MAIN_BBA_BUILTIN_DNS.GetDefaultValue());
++    const std::string xlink = Common::KestrelWFC::Env("KESTREL_BBA_XLINK_IP");
++    Config::SetBase(Config::MAIN_BBA_XLINK_IP, !xlink.empty() ? xlink : Config::MAIN_BBA_XLINK_IP.GetDefaultValue());
++  }
++
++  // Kestrel Lab: Nintendo Wi-Fi Connection on the Wii, through community servers only (Common/KestrelWFC.h).
++  // With a community DNS server chosen (KESTREL_WFC_DNS), Nintendo's names point at that community's servers, whose
++  // certificates Nintendo's root doesn't sign, so the game's certificate checks are off (as on a real Wii, which
++  // never checked them properly). A game patched with WiiLink WFC's codes (KESTREL_WFC_GECKO_DIR, GeckoCode.cpp)
++  // needs the Gecko code handler, so cheats are on for it. Unset, Dolphin's defaults; Nintendo's names then stay
++  // unresolved.
++  {
++    const bool wfc = Common::KestrelWFC::ChosenDNS().has_value();
++    Config::SetBase(Config::MAIN_NETWORK_SSL_VERIFY_CERTIFICATES,
++                    wfc ? false : Config::MAIN_NETWORK_SSL_VERIFY_CERTIFICATES.GetDefaultValue());
++    if (wfc && !Common::KestrelWFC::Env("KESTREL_WFC_GECKO_DIR").empty())
++      Config::SetBase(Config::MAIN_ENABLE_CHEATS, true);
+   }
+ 
+   // SYSCONF.IPL
+@@ -869,6 +893,13 @@ extern "C" RETRO_API bool texel_dolphin_boots_nand_titles(void)
+   return true;
+ }
+ 
++// Kestrel Lab: present when the core sends Nintendo names to the chosen community DNS server, refuses them otherwise,
++// and applies WiiLink WFC's patch codes (Common/KestrelWFC.h, GeckoCode.cpp).
++RETRO_API bool kestrel_dolphin_wfc(void)
++{
++  return true;
++}
++
+ bool retro_load_game_special(unsigned game_type, const struct retro_game_info* info, size_t num_info)
+ {
+   if (game_type != Libretro::g_gbplayer_subsystem_id)

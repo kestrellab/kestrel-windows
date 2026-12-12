@@ -315,6 +315,46 @@ jobs:
           path: build/cores/mame/
           if-no-files-found: error
 
+  # melonDS DS: the DS core with Wi-Fi to the internet, for DS games played online (OnlinePlay). Its own script and
+  # cache, so it never rebuilds the cores above.
+  core-melondsds:
+    name: core melondsds
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the built core
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/cores/melondsds
+          key: core-melondsds-${{ hashFiles('cores/build-core-melondsds.sh', 'cores/patches/melondsds-*.patch') }}
+
+      - name: Set up MSYS2 (MinGW-w64 GCC)
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            git
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+
+      - name: Build melonDS DS from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash cores/build-core-melondsds.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-melondsds
+          path: build/cores/melondsds/
+          if-no-files-found: error
+
   # The iPhone app's 3DS decryption library (its own C code), built with MinGW and tested with made-up keys.
   n3ds-crypto:
     name: n3ds_crypto (3DS decryption)
@@ -808,7 +848,7 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, cores-more, core-mame, cores-computers, cores-extras, cores-alternates, cores-msvc, n3ds-crypto, kestrel-ra, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, emu-chdman, emu-dolphintool, app]
+    needs: [cores, cores-more, core-mame, core-melondsds, cores-computers, cores-extras, cores-alternates, cores-msvc, n3ds-crypto, kestrel-ra, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, emu-chdman, emu-dolphintool, app]
     # A large core that doesn't build yet doesn't hold back the rest.
     if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest
@@ -1017,6 +1057,15 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--storage-check', "$PWD/storage-check.txt" -Wait -PassThru
           if (Test-Path storage-check.txt) { Get-Content storage-check.txt } else { "no report" }
           if ($p.ExitCode -ne 0) { "::warning::Console saves check failed"; exit 1 }
+      # Online play (P5): what each console's games start with, WiiLink's codes, and the cores' online patches.
+      - name: Online play check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/online-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--online-check', "$PWD/online.txt" -Wait -PassThru
+          if (Test-Path online.txt) { Get-Content online.txt } else { "no report (exit code $($p.ExitCode))" }
+          if ($p.ExitCode -ne 0) { "::warning::Online play check failed"; exit 1 }
       # 3DS updates and DLC (B10): made-up .cia files told apart by title ID, and the core's installer called.
       - name: 3DS updates and DLC check (report only)
         continue-on-error: true
@@ -1176,8 +1225,8 @@ jobs:
   # workflow by hand with "release" ticked to make one sooner.
   release:
     name: release
-    needs: [package, installer, cores, cores-more, cores-computers, cores-extras, cores-alternates, core-mame, cores-msvc, n3ds-crypto, kestrel-ra, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, emu-chdman, emu-dolphintool, app]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' && needs.installer.result == 'success' && needs.core-mame.result == 'success' && needs.cores-more.result == 'success' && needs.cores-computers.result == 'success' && needs.cores-extras.result == 'success' && needs.cores-alternates.result == 'success' && needs.cores-msvc.result == 'success' && needs.kestrel-ra.result == 'success' && needs.emu-xenia.result == 'success' && needs.emu-rpcs3.result == 'success' && needs.emu-ryujinx.result == 'success' && needs.emu-lichii.result == 'success' && needs.emu-cemu.result == 'success' && needs.emu-vita3k.result == 'success' && needs.emu-chdman.result == 'success' && needs.emu-dolphintool.result == 'success' }}
+    needs: [package, installer, cores, cores-more, cores-computers, cores-extras, cores-alternates, core-mame, core-melondsds, cores-msvc, n3ds-crypto, kestrel-ra, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, emu-chdman, emu-dolphintool, app]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' && needs.installer.result == 'success' && needs.core-mame.result == 'success' && needs.core-melondsds.result == 'success' && needs.cores-more.result == 'success' && needs.cores-computers.result == 'success' && needs.cores-extras.result == 'success' && needs.cores-alternates.result == 'success' && needs.cores-msvc.result == 'success' && needs.kestrel-ra.result == 'success' && needs.emu-xenia.result == 'success' && needs.emu-rpcs3.result == 'success' && needs.emu-ryujinx.result == 'success' && needs.emu-lichii.result == 'success' && needs.emu-cemu.result == 'success' && needs.emu-vita3k.result == 'success' && needs.emu-chdman.result == 'success' && needs.emu-dolphintool.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

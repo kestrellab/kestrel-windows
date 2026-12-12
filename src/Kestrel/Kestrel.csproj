@@ -35,6 +35,8 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <!-- Online play: the Nintendo Wi-Fi server list and WiiLink WFC's codes for Wii discs (OnlinePlay). -->
+    <EmbeddedResource Include="Emulation\Online\*.json" LogicalName="Kestrel.Emulation.Online.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- CI passes the build number and commit (-p:KestrelBuild=… -p:KestrelCommit=…); AppVersion shows them. -->

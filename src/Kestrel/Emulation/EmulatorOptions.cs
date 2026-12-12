@@ -88,6 +88,8 @@ public static class EmulatorOptions
         var prefs = GamePreferences.For(game.Id);
         var options = Ryujinx.ToDictionary(o => o.Key["ryujinx_".Length..], o => Value(prefs, o));
         options["language"] = LanguageValue(game, prefs) ?? "AmericanEnglish";
+        // Local wireless over internet (OnlinePlay): the LDN server and passphrase, empty when it's off.
+        foreach (var (key, value) in OnlinePlay.SwitchStart(game.Id)) options[key] = value;
         return options;
     }
 

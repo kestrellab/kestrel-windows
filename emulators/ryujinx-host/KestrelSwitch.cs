@@ -202,7 +202,8 @@ namespace Kestrel.RyujinxHost
 
         /// <summary>Loads the game and starts it with Kestrel Lab's Game settings for it (Kestrel Lab names the keys:
         /// docked, resolution, aspect, vsync, anisotropy, textureRecompression, shaderCache, macroHle, pptc, memory,
-        /// memoryManager, threading, region, ignoreMissingServices, language). Throws with a message for the player when it can't.</summary>
+        /// memoryManager, threading, region, ignoreMissingServices, language, ldnServer, ldnPassphrase). Throws with a message
+        /// for the player when it can't.</summary>
         public void Start(Dictionary<string, string> options)
         {
             if (Switch.Current != null) throw new InvalidOperationException("Another Switch game is still closing. Try again in a moment.");
@@ -220,6 +221,14 @@ namespace Kestrel.RyujinxHost
             bool docked = Option("docked", "docked") != "handheld";
             string language = Option("language", "AmericanEnglish");
 
+            // Local wireless over internet (Kestrel Lab's Settings > Online): Ryujinx's LDN client with the server and
+            // optional passphrase Kestrel Lab passes, only when the player turned it on for the game. Peer-to-peer
+            // hosting stays off (it opens ports with UPnP), so every packet goes through the server.
+            string ldnServer = Option("ldnServer", string.Empty).Trim();
+            bool ldn = ldnServer.Length > 0;
+            string ldnPassphrase = ldn ? Option("ldnPassphrase", string.Empty).Trim() : string.Empty;
+            if (ldn) _log("Ryujinx: local wireless over internet is on.");
+
             _renderer = new VulkanRenderer(Vk.GetApi(), CreateSurface, () => new[] { KhrSurface.ExtensionName, KhrWin32Surface.ExtensionName }, string.Empty);
 
             DeviceConfig device = new(
@@ -230,14 +239,14 @@ namespace Kestrel.RyujinxHost
                 false,  // no hypervisor (macOS only)
                 IntegrityCheckLevel.ErrorOnInvalid,
                 false,  // guest internet access: off
-                MultiplayerMode.Disabled, string.Empty,
+                ldn ? MultiplayerMode.LdnRyu : MultiplayerMode.Disabled, ldn ? ldnServer : string.Empty,
                 "UTC", 0,
                 ParseLanguage(language), Choice("region", RegionCode.USA),
                 docked,
                 0,
                 new DirtyHacks(Array.Empty<ulong>()));
             HorizonConfig horizon = new(
-                On("ignoreMissingServices", false), false, "0", string.Empty, false,
+                On("ignoreMissingServices", false), false, "0", ldnPassphrase, true,
                 Choice("aspect", AspectRatio.Fixed16x9), Choice("vsync", VSyncMode.Switch), 120,
                 TickSource.RealityTickScalar, 1f);
 

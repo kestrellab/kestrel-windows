@@ -1,0 +1,74 @@
+Kestrel Lab: online play only when the player turns it on (KESTREL_DC_NETWORK=off keeps the modem and
+broadband adapter offline: no DCNet and no direct connection). The iPhone's flycast-0003; on Windows the variable is
+read from the live process environment.
+
+diff --git a/core/network/netservice.cpp b/core/network/netservice.cpp
+index 889688b..88ae031 100644
+--- a/core/network/netservice.cpp
++++ b/core/network/netservice.cpp
+@@ -21,23 +21,63 @@
+ #include "dcnet.h"
+ #include "emulator.h"
+ #include "cfg/option.h"
++#include <cstdlib>
++#include <cstring>
+ 
+ namespace net::modbba
+ {
+ 
++// Kestrel Lab: with KESTREL_DC_NETWORK=off (the frontend sets it when the player hasn't turned online play on for
++// the game) the modem and the broadband adapter reach nothing: no DCNet, and no direct connection either. A game that
++// dials hears no answer, as on a console with no phone line plugged in.
++class OfflineService : public Service
++{
++public:
++	bool start() override { return false; }
++	void stop() override {}
++	void writeModem(u8 b) override {}
++	int readModem() override { return -1; }
++	int modemAvailable() override { return 0; }
++	void receiveEthFrame(const u8 *frame, u32 size) override {}
++};
++
++#ifdef _WIN32
++// Kestrel Lab for Windows: the live process environment. The C runtime's getenv keeps the copy it took when it
++// started, which misses what the app sets just before a game. Declared here so windows.h isn't pulled in.
++extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char *name, char *buffer,
++		unsigned long size);
++#endif
++
++static bool networkOff()
++{
++#ifdef _WIN32
++	char value[8] = {};
++	const unsigned long length = GetEnvironmentVariableA("KESTREL_DC_NETWORK", value, sizeof(value));
++	return length == 3 && std::strcmp(value, "off") == 0;
++#else
++	const char *value = std::getenv("KESTREL_DC_NETWORK");
++	return value != nullptr && std::strcmp(value, "off") == 0;
++#endif
++}
++
+ static Service *service;
+ static bool usingDCNet;
++static bool usingOffline;
+ 
+ bool start()
+ {
+-	if (service == nullptr || usingDCNet != config::UseDCNet)
++	const bool offline = networkOff();
++	if (service == nullptr || usingDCNet != config::UseDCNet || usingOffline != offline)
+ 	{
+ 		delete service;
+-		if (config::UseDCNet)
++		if (offline)
++			service = new OfflineService();
++		else if (config::UseDCNet)
+ 			service = new DCNetService();
+ 		else
+ 			service = new PicoTcpService();
+ 		usingDCNet = config::UseDCNet;
++		usingOffline = offline;
+ 	}
+ 	return service->start();
+ }

@@ -319,6 +319,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         }
     }
     private byte[]? _lastBattery;
+    /// On melonDS DS: the usual DS core's save file for the game, kept up to date with every save (OnlinePlay).
+    private string? _dsLegacySave;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private double _resamplePosition;
     private short _lastLeft, _lastRight;
@@ -357,17 +359,22 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     public volatile bool RewindHeld;
     /// L2 + R2 together rewind too, on consoles where the triggers are only L and R again (iOS
     /// allowsTriggerRewind); there they don't reach the game while both are down.
-    public bool TriggerRewind => SupportsRewind && !Game.System.HasExtendedPad() && !Achievements.BlocksAssists;
+    public bool TriggerRewind => SupportsRewind && !Game.System.HasExtendedPad() && !Achievements.BlocksAssists && !IsOnline;
     private const int BothTriggers = 1 << ControllerManager.RetroL2 | 1 << ControllerManager.RetroR2;
     private bool PadRewindHeld => TriggerRewind && (_pad.PadButtons(0) & BothTriggers) == BothTriggers;
     public bool IsRewinding { get; private set; }
-    public int EffectiveSpeed => FastForwardHeld ? _fastSpeed : Math.Max(1, Speed);
+
+    /// The game plays online (OnlinePlay): the views turn off cheats, save-state loading, rewind and fast-forward,
+    /// as the note the player agreed to says.
+    public bool IsOnline { get; private init; }
+    /// Online, the game keeps the console's own speed: the server and the other players expect it.
+    public int EffectiveSpeed => IsOnline ? 1 : FastForwardHeld ? _fastSpeed : Math.Max(1, Speed);
 
     /// The consoles iOS rewinds (GameSystem.supportsRewind), plus Mega CD on a PC.
     /// The iPhone's list now also has the small-state consoles of the later batches (RewindsCheaply).
     public bool SupportsRewind => Game.System == GameSystem.segaCD || Game.System.RewindsCheaply() || LargeRewind;
-    /// Never in RetroAchievements hardcore (Achievements.BlocksAssists), as on the iPhone.
-    public bool CanRewind => SupportsRewind && !(LargeRewind ? _large.Unavailable : _history.Unavailable) && !Achievements.BlocksAssists;
+    /// Never in RetroAchievements hardcore (Achievements.BlocksAssists), as on the iPhone, nor online (IsOnline).
+    public bool CanRewind => SupportsRewind && !(LargeRewind ? _large.Unavailable : _history.Unavailable) && !Achievements.BlocksAssists && !IsOnline;
 
     /// Consoles whose states run to megabytes (P3): their checkpoints go to DeltaRewindHistory, spaced by how long the
     /// core takes to save and taken when a frame has time to spare. KESTREL_REWIND=0 turns it off (for comparing speed).
@@ -444,6 +451,9 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     public static Task<EmulatorSession> StartAsync(Game game, ControllerManager pad, int[] padTable, IReadOnlyDictionary<string, string>? optionsOverride = null)
     {
         var dll = CoreCatalog.CorePath(game) ?? throw new InvalidOperationException(CoreCatalog.Unplayable(game.System));
+        // A DS game with Nintendo Wi-Fi on plays on melonDS DS, the DS core with Wi-Fi to the internet (OnlinePlay).
+        if (game.System == GameSystem.nds && optionsOverride == null && OnlinePlay.UsesDsCore(game.Id))
+            dll = Path.Combine(AppPaths.Cores, OnlinePlay.DsCore + ".dll");
         if (MissingSystemFile(game) is string missing) throw new InvalidOperationException(missing);
         // DOSBox Pure also opens a DOS game's folder.
         if (!File.Exists(game.Path) && !(game.System == GameSystem.dos && Directory.Exists(game.Path)))
@@ -475,13 +485,18 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // Joining a netplay game: the host's core options and nothing else (any it didn't send at the core's
                 // default), so both players run it the same way.
                 if (optionsOverride != null) options = new Dictionary<string, string>(optionsOverride);
+                // Online play (OnlinePlay): the core's network options and the environment the patched cores read, set
+                // or cleared for every game. Off while joining a netplay game, whose options are the host's alone.
+                var online = OnlinePlay.For(game.System, game.Id, coreName, allowed: optionsOverride == null);
+                if (optionsOverride == null) foreach (var (key, value) in online.Options) options[key] = value;
+                OnlinePlay.Apply(online);
                 // A computer that writes to its disks plays the game's own copy of them; an engine may open its game
                 // through a layout of its own (Computers.LaunchFile, Engines.LaunchFile).
                 content = Computers.Cores.Contains(coreName) ? Computers.LaunchFile(coreName, content, saves) : Engines.LaunchFile(coreName, content);
                 var core = LibretroCore.Load(dll, systemFolder != null ? AppPaths.Ensure(systemFolder) : AppPaths.SystemFiles, saves);
                 core.GameOptions = options;
                 core.OnlyGameOptions = optionsOverride != null;
-                session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable, _coreName = coreName };
+                session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable, _coreName = coreName, IsOnline = online.IsOn };
                 core.Buttons = session.GameButtons;
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = session.GameAxis;
@@ -490,6 +505,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // A game on several discs starts from a playlist of them, on cores that read one.
                 var playlist = DiscSets.Playlist(game);
                 if (playlist != null && !core.Opens("m3u")) { Log.Write($"discs: {coreName} takes no playlist, so only the first disc is in"); playlist = null; }
+                // The DS's save goes with the game between melonDS and melonDS DS: the newer copy is put where this core reads it.
+                if (game.System == GameSystem.nds) session._dsLegacySave = BridgeDsSave(game, coreName, content);
                 core.Start(playlist ?? content);
                 SaveStateStore.Playing(game.Id, coreName, game.System, core.Version);
                 session.RefreshFastSpeed();
@@ -510,7 +527,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // A DOS game is identified by the zip the player added. In hardcore no cheats go in.
                 session._achievements = Achievements.GameStarted(game, game.System == GameSystem.dos ? game.Path : content,
                     core.MemoryDataFunction, core.MemorySizeFunction);
-                if (GameCheats.Supports(game.System) && !Achievements.BlocksAssists) core.InstallCheats(game.System, GameCheats.For(game.Id));
+                if (GameCheats.Supports(game.System) && !Achievements.BlocksAssists && !online.IsOn) core.InstallCheats(game.System, GameCheats.For(game.Id));
                 session.LoadBattery();
                 if (pad.AudioAvailable) session._audioDevice = Sdl.OpenOutput(OutputRate, 1024);
                 ready.SetResult(session);
@@ -1105,6 +1122,35 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         _lastBattery = ram.ToArray();
         try { AtomicFile.Write(BatteryPath, _lastBattery); }
         catch (IOException error) { Log.Write("battery: " + error.Message); }
+        if (_dsLegacySave != null)
+        {
+            try { AtomicFile.Write(_dsLegacySave, _lastBattery); }
+            catch (IOException error) { Log.Write("battery: " + error.Message); }
+        }
+    }
+
+    /// The usual DS core (melonDS) keeps a game's save in a file of its own (OnlinePlay.DsLegacySave); melonDS DS hands
+    /// it to the app as battery memory (BatteryFile). Before a DS game starts, the newer of the two is copied over the
+    /// other for the core about to play. Returns the usual core's file when the game plays on melonDS DS, which
+    /// SaveBattery then keeps current too.
+    private static string? BridgeDsSave(Game game, string coreName, string content)
+    {
+        var legacy = OnlinePlay.DsLegacySave(content);
+        var battery = BatteryFile(game);
+        try
+        {
+            if (coreName == OnlinePlay.DsCore)
+            {
+                if (File.Exists(legacy) && (!File.Exists(battery) || File.GetLastWriteTimeUtc(legacy) > File.GetLastWriteTimeUtc(battery)))
+                    File.Copy(legacy, battery, true);
+                return legacy;
+            }
+            if (coreName == "melonds_libretro" && File.Exists(battery)
+                && (!File.Exists(legacy) || File.GetLastWriteTimeUtc(battery) > File.GetLastWriteTimeUtc(legacy)))
+                File.Copy(battery, legacy, true);
+        }
+        catch (IOException error) { Log.Write("DS save: " + error.Message); }
+        return null;
     }
 
     public Task<byte[]?> SaveStateAsync() => Invoke(() => { if (_timelineNow != null) return _timelineNow; Core.CaptureGpuFrame(); return Core.Serialize(); });
@@ -1177,6 +1223,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     public Task<bool> ApplyCheatsAsync(List<GameCheat> cheats)
     {
         var copy = cheats.ToList();
+        // Online: no cheats (the note the player agreed to says so; servers ban for them).
+        if (IsOnline) return Task.FromResult(false);
         return Invoke(() => { Core.InstallCheats(Game.System, copy); return true; });
     }
 
@@ -1215,7 +1263,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     /// Refused in RetroAchievements hardcore (the player sees why: HardcoreNote).
     public Task<bool> LoadStateAsync(byte[] state) => Invoke(() =>
     {
-        if (Achievements.BlocksAssists || Netplay is { Active: true }) return false;
+        if (Achievements.BlocksAssists || Netplay is { Active: true } || IsOnline) return false;
         ClearRewind();
         var loaded = Core.Unserialize(state);
         // The game's memory jumped: RetroAchievements starts its checks again rather than unlock on the jump.
