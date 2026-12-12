@@ -523,6 +523,40 @@ public sealed class GameDetailView : IPage
         for (var i = 0; i < _focusables.Count; i++) _focusables[i].ring.Focused = i == _focus && _app.Pad.IsConnected;
     }
 
+    /// The nearest button that way on the page, as it looks; the same one when there is none.
+    private int Toward(PadCommand way)
+    {
+        Rect At(int i)
+        {
+            var ring = _focusables[i].ring;
+            return new Rect(ring.TranslatePoint(default, _root) ?? default, ring.Bounds.Size);
+        }
+        var from = At(_focus);
+        var best = _focus;
+        var least = double.MaxValue;
+        for (var i = 0; i < _focusables.Count; i++)
+        {
+            if (i == _focus) continue;
+            var to = At(i);
+            var across = way is PadCommand.left or PadCommand.right;
+            // How far past this one's edge it starts, then how far it is out of line (nothing when they overlap).
+            var ahead = way switch
+            {
+                PadCommand.right => to.X - from.Right, PadCommand.left => from.X - to.Right,
+                PadCommand.down => to.Y - from.Bottom, _ => from.Y - to.Bottom,
+            };
+            // The rings sit a few pixels into each other's margins.
+            if (ahead < -12) continue;
+            var aside = across
+                ? Math.Max(0, Math.Max(to.Y - from.Bottom, from.Y - to.Bottom))
+                : Math.Max(0, Math.Max(to.X - from.Right, from.X - to.Right));
+            var centre = across ? Math.Abs(to.Center.Y - from.Center.Y) : Math.Abs(to.X - from.X);
+            var cost = Math.Max(0, ahead) + aside * 4 + centre * 0.1;
+            if (cost < least) { least = cost; best = i; }
+        }
+        return best;
+    }
+
     public void Activate() => _app.Pad.Push("detail", Handle);
 
     public void Deactivate() => _app.Pad.Pop("detail");
@@ -533,12 +567,8 @@ public sealed class GameDetailView : IPage
     {
         switch (command)
         {
-            case PadCommand.up or PadCommand.left:
-                SetFocus((_focus - 1 + _focusables.Count) % _focusables.Count);
-                _focusables[_focus].ring.Focused = true;
-                break;
-            case PadCommand.down or PadCommand.right:
-                SetFocus((_focus + 1) % _focusables.Count);
+            case PadCommand.up or PadCommand.left or PadCommand.down or PadCommand.right:
+                SetFocus(Toward(command));
                 _focusables[_focus].ring.Focused = true;
                 break;
             case PadCommand.confirm:
