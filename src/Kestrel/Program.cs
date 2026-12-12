@@ -119,6 +119,8 @@ public static class Program
             // `KestrelLab.exe --saves units|export|import <game file> <zip> <report.txt>`: a library game's saves.
             return Kestrel.Emulation.ConsoleSaves.Command(args[1], args[2], args[3], args[4]);
         }
+        // `KestrelLab.exe --steam-check <report.txt>`: entries in a made-up Steam's list. Needs KESTREL_TEST_STEAM.
+        if (args.Length > 1 && args[0] == "--steam-check") return Kestrel.Models.SteamShortcuts.Check(args[1]);
         if (args.Length > 1 && args[0] == "--sync-check")
         {
             // `KestrelLab.exe --sync-check <report.txt>`: a made-up save synced between made-up devices, one of which is

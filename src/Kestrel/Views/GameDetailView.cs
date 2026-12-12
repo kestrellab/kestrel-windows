@@ -204,6 +204,15 @@ public sealed class GameDetailView : IPage
             try { DesktopShortcut.Create(_game); _app.Window.ShowToast("On your desktop: it opens this game"); }
             catch (Exception error) { Models.Log.Write("shortcut: " + error.Message); _app.Window.ShowToast("Couldn't make the shortcut"); }
         }, 18, 1.03).Pad(5, 5, 5, 5));
+        if (SteamShortcuts.Available)
+        {
+            var waiting = _app.Settings.SteamPending.TryGetValue(game.Id, out _);
+            cells.Children.Add(Focusable(Cell(waiting ? "Waiting for Steam to exit" : SteamShortcuts.Has(game.Id) ? "Remove from Steam" : "Add to Steam", Icons.Controller), () =>
+            {
+                _app.ToggleSteam(_game);
+                _app.Window.ShowSheet(new GameDetailView(_app, _game));
+            }, 18, 1.03).Pad(5, 5, 5, 5));
+        }
         cells.Children.Add(Focusable(Cell("Year, genre, developer", Icons.Info), () => _ = EditFactsAsync(), 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(CoverArt.PathFor(game) != null

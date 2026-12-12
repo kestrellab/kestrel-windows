@@ -268,6 +268,8 @@ public sealed class AppSettings
     public Dictionary<string, string> SyncWantFiles { get; set; } = new();
     /// What came because another device sent it: added once, so removing it here doesn't bring it back.
     public List<string> SyncAdded { get; set; } = new();
+    /// Games to add to Steam's library (true) or take out of it (false) once Steam is closed (SteamShortcuts).
+    public Dictionary<Guid, bool> SteamPending { get; set; } = new();
 
     /// With Wi-Fi sync on, the PC syncs with the folder it serves the iPhone; otherwise the chosen folder, or iCloud Drive's.
     [System.Text.Json.Serialization.JsonIgnore]

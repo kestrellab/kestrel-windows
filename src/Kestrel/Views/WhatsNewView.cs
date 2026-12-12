@@ -15,8 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Hourglass, "Play time across devices",
-            "With Cloud Sync on, a game's page adds up the time you played it on your iPhone and this PC. Time in the pause menu no longer counts."),
+        (Icons.Controller, "Your games in Steam",
+            "Add to Steam, on a game's page, puts the game in your Steam library with its cover. It's added while Steam is closed."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

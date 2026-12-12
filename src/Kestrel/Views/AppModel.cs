@@ -131,6 +131,51 @@ public sealed class AppModel
         if (ready != null) BringReady(ready);
     }
 
+    private Avalonia.Threading.DispatcherTimer? _steamTimer;
+
+    /// Adds a game to Steam's library or takes it out: now when Steam is closed, otherwise once it is.
+    public void ToggleSteam(Game game)
+    {
+        if (!Settings.SteamPending.Remove(game.Id)) Settings.SteamPending[game.Id] = !SteamShortcuts.Has(game.Id);
+        Settings.Save();
+        if (!Settings.SteamPending.ContainsKey(game.Id)) Window.ShowToast("Left as it was in Steam");
+        else if (SteamShortcuts.Running)
+            Window.ShowToast($"Exit Steam (Steam menu › Exit) and {game.DisplayTitle} is {(Settings.SteamPending[game.Id] ? "added to" : "removed from")} it by itself");
+        UpdateSteam();
+    }
+
+    /// What is waiting for Steam to close, and entries that start a build that is gone.
+    private void UpdateSteam()
+    {
+        if (Settings.SteamPending.Count == 0 && !SteamShortcuts.Stale()) { _steamTimer?.Stop(); return; }
+        if (SteamShortcuts.Running)
+        {
+            if (_steamTimer == null)
+            {
+                _steamTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+                _steamTimer.Tick += (_, _) => { if (_playing == null && !SteamShortcuts.Running) UpdateSteam(); };
+            }
+            _steamTimer.Start();
+            return;
+        }
+        _steamTimer?.Stop();
+        var pending = new Dictionary<Guid, bool>(Settings.SteamPending);
+        var add = Library.Games.Where(g => pending.GetValueOrDefault(g.Id)).ToList();
+        try
+        {
+            SteamShortcuts.Apply(add, pending.Where(p => !p.Value).Select(p => p.Key).ToList(), Library.Games, Environment.ProcessPath!);
+            if (pending.Count > 0)
+                Window.ShowToast(add.Count == 0 ? "Removed from Steam" : $"Added {(add.Count == 1 ? add[0].DisplayTitle : add.Count + " games")} to Steam. Open Steam to see {(add.Count == 1 ? "it" : "them")}.");
+        }
+        catch (Exception error)
+        {
+            Models.Log.Write("steam: " + error);
+            if (pending.Count > 0) Window.ShowToast("Couldn't change Steam's library: " + error.Message);
+        }
+        Settings.SteamPending.Clear();
+        Settings.Save();
+    }
+
     /// Play history from Cloud Sync. This PC's own time only ever grows (it comes back when a game is added again); the
     /// other devices' time is replaced; last played is the latest of all.
     private void ApplyPlay(Dictionary<Guid, Sync.PlayUpdate> updates)
@@ -298,6 +343,7 @@ public sealed class AppModel
         Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = CheckForUpdatesAsync(quiet: true), TimeSpan.FromSeconds(5));
         // Year, genre and players for games not looked up yet (the iPhone's fillMissingFacts).
         Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = Library.FillMissingFactsAsync(), TimeSpan.FromSeconds(30));
+        Avalonia.Threading.DispatcherTimer.RunOnce(UpdateSteam, TimeSpan.FromSeconds(8));
         // An Xbox 360 install disc listed as a game by an older version: installed into Xenia, and taken off the list.
         Avalonia.Threading.DispatcherTimer.RunOnce(async () =>
         {
