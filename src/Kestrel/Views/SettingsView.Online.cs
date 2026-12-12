@@ -53,7 +53,7 @@ public sealed partial class SettingsView
         Control Typed(string title, string shown, string label, string initial, Func<string, string?> take) => Row(title, Chevron(shown), async () =>
         {
             if (await TextPrompt.AskAsync(_app.Window, title, label, initial) is not string text) return;
-            if (take(text.Trim()) is string wrong) { _app.Window.ShowToast(wrong, 3); return; }
+            if (take(text.Trim()) is string wrong) { _app.Window.ShowToast(wrong); return; }
             OnlinePlay.Save();
             Build();
         });
@@ -128,7 +128,7 @@ public sealed partial class SettingsView
             {
                 now.SwitchPassphrase = OnlinePlay.NewPassphrase();
                 OnlinePlay.Save();
-                _app.Window.ShowToast("Give your friends the new passphrase", 3);
+                _app.Window.ShowToast("Give your friends the new passphrase");
                 Build();
             }, Icons.Key)));
     }
