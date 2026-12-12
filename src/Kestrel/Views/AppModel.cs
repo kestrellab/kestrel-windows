@@ -564,6 +564,10 @@ public sealed class AppModel
             added += count;
             unknown.AddRange(notGames);
         }
+        // Files that don't say which console they're for: the player knows.
+        var (placed, skipped) = await AskConsolesAsync(unknown);
+        added += placed;
+        unknown = unknown.Except(skipped).Where(file => !Library.KnownPaths.Contains(file, StringComparer.OrdinalIgnoreCase)).ToList();
         Library.NotifyChanged();
         var extras = await Task.Run(() =>
         {
@@ -574,9 +578,9 @@ public sealed class AppModel
         });
         var parts = new List<string>();
         if (gameFiles.Count > 0 || folders.Count > 0)
-            parts.Add(added == 0 ? (folders.Count > 0 ? "no new games" : "already in your library") : added == 1 ? "added 1 game" : $"added {added} games");
+            parts.Add(added == 0 ? (folders.Count > 0 ? "no new games" : skipped.Count + unknown.Count > 0 ? "no games added" : "already in your library") : added == 1 ? "added 1 game" : $"added {added} games");
         if (addOnCount > 0) parts.Add(addOnCount == 1 ? "kept the update or DLC with its game" : $"kept {addOnCount} updates and DLC with their games");
-        if (unknown.Count == 1) parts.Add($"can't tell which console {unknown[0]} is for");
+        if (unknown.Count == 1) parts.Add($"nothing here plays {Path.GetFileName(unknown[0])}");
         else if (unknown.Count > 1) parts.Add($"{unknown.Count} files not recognised");
         parts.AddRange(packNotes);
         parts.AddRange(Library.Ps3InstallProblems);
@@ -591,6 +595,60 @@ public sealed class AppModel
         FetchCovers();
         FindNewManuals();
         foreach (var package in unlicensed) await InstallVitaWithZrifAsync(package);
+    }
+
+    /// The consoles that open a file, the likeliest first and the rest by name.
+    private static List<GameSystem> ConsolesFor(string file)
+    {
+        var possible = RomIdentifier.PossibleSystems(file);
+        return possible.Take(1).Concat(possible.Skip(1).OrderBy(s => s.Name(), StringComparer.CurrentCultureIgnoreCase)).ToList();
+    }
+
+    /// Asks which console each file is for, once for all the files of a type. Returns how many were added, and the files
+    /// the player chose to leave out; a file nothing here opens is in neither.
+    private async Task<(int added, List<string> skipped)> AskConsolesAsync(IReadOnlyList<string> files)
+    {
+        var added = 0;
+        var skipped = new List<string>();
+        foreach (var type in files.GroupBy(f => Path.GetExtension(f).ToLowerInvariant()))
+        {
+            var waiting = new Queue<List<string>>();
+            waiting.Enqueue(type.ToList());
+            while (waiting.Count > 0)
+            {
+                var group = waiting.Dequeue();
+                var consoles = await Task.Run(() => ConsolesFor(group[0]));
+                if (consoles.Count == 0) continue;
+                var many = group.Count > 1;
+                var extra = new List<string>();
+                if (many) extra.Add("Ask for each file");
+                extra.Add(many ? "Don't add these files" : "Don't add this file");
+                var picked = await PadList.ChooseAsync(Window, many ? $"Which console are these {group.Count} {type.Key} files for?" : "Which console is this for?",
+                    consoles.Select(c => c.Name()).Concat(extra).ToList(), note: many ? string.Join(", ", group.Take(4).Select(Path.GetFileName)) + (group.Count > 4 ? "…" : "") : Path.GetFileName(group[0]));
+                if (picked >= 0 && picked < consoles.Count)
+                    added += await Task.Run(() => group.Count(file => Library.AddFileAs(file, consoles[picked])));
+                else if (many && picked == consoles.Count)
+                    foreach (var file in group) waiting.Enqueue(new List<string> { file });
+                else skipped.AddRange(group);
+            }
+        }
+        return (added, skipped);
+    }
+
+    /// Puts a game under another console that opens its file, when it was filed under the wrong one. The file stays.
+    public async Task<bool> ChangeConsoleAsync(Game game)
+    {
+        if (Playing == game.Id) { Window.ShowToast("Close the game first"); return false; }
+        var consoles = await Task.Run(() => ConsolesFor(game.Path));
+        if (!consoles.Any(c => c != game.System)) { Window.ShowToast($"Only {game.System.Name()} opens this file here"); return false; }
+        var picked = await PadList.ChooseAsync(Window, "Which console is this for?", consoles.Select(c => c.Name()).ToList(), consoles.IndexOf(game.System), Path.GetFileName(game.Path));
+        if (picked < 0 || consoles[picked] == game.System || Playing == game.Id) return false;
+        game.System = consoles[picked];
+        game.FactsChecked = false;
+        Library.NotifyChanged();
+        FetchCovers();
+        Window.ShowToast("Moved to " + game.System.Name());
+        return true;
     }
 
     /// Installs a PS Vita package with a zRIF the player types (their own licence, from their console): Settings ›

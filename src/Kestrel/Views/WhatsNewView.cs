@@ -15,10 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "TV mode",
-            "Settings › Display › TV mode fills the screen and draws everything larger, for playing from the sofa."),
-        (Icons.Keyboard, "No keyboard or mouse needed",
-            "With a controller, text boxes open an on-screen keyboard, and files and folders are chosen from a list. Up from the first row reaches the buttons along the top, and X (Square) opens a game's menu."),
+        (Icons.Document, "Choose the console",
+            "Adding a file that could be for several consoles now asks which one. Change console on a game's page moves one that was filed wrongly."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

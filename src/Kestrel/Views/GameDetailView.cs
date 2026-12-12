@@ -228,6 +228,9 @@ public sealed class GameDetailView : IPage
                 }, 18, 1.03).Pad(5, 5, 5, 5));
             }
             cells.Children.Add(Focusable(Cell("Year, genre, developer", Icons.Info), () => _ = EditFactsAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            // Not for a game kept as a folder (PS3, PS Vita): those are always what they are.
+            if (File.Exists(game.Path) && game.System is not (GameSystem.ps3 or GameSystem.vita))
+                cells.Children.Add(Focusable(Cell("Change console", Icons.Controller), () => _ = ChangeConsoleAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(CoverArt.PathFor(game) != null
                 ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
@@ -435,6 +438,11 @@ public sealed class GameDetailView : IPage
         if (paths.Count == 0) return;
         await _app.ImportAsync(paths);
         Rebuild();
+    }
+
+    private async Task ChangeConsoleAsync()
+    {
+        if (await _app.ChangeConsoleAsync(_game)) _app.Window.ShowSheet(new GameDetailView(_app, _game));
     }
 
     private async Task AddManualAsync()

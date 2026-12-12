@@ -36,7 +36,8 @@ public sealed class PadList : Window
         _count.HorizontalAlignment = HorizontalAlignment.Right;
         _count.VerticalAlignment = VerticalAlignment.Center;
         var foot = new Grid();
-        foot.Children.Add(PadKeyboard.Hints((PadAction.confirm, "Choose"), (PadAction.back, "Back"), (PadAction.tabs, "Page"), (PadAction.menu, "Cancel")));
+        if (!ControllerManager.UsingPad) foot.Children.Add(KTheme.Body("Click or Enter to choose · a letter to jump · Esc to go back", 12, opacity: 0.55));
+        else foot.Children.Add(PadKeyboard.Hints((PadAction.confirm, "Choose"), (PadAction.back, "Back"), (PadAction.tabs, "Page"), (PadAction.menu, "Cancel")));
         foot.Children.Add(_count);
         Content = TvScale.Dialog(new Border
         {
@@ -45,7 +46,17 @@ public sealed class PadList : Window
         }, owner);
         ControllerManager.Current?.Push("list", Handle, capturesMenu: true, modal: true);
         Closed += (_, _) => { ControllerManager.Current?.Pop("list"); PadKeyboard.DialogClosed(); };
-        KeyDown += (_, e) => { if (ControllerManager.Current?.KeyDown(e.Key) == true) e.Handled = true; };
+        KeyDown += (_, e) =>
+        {
+            // In a long list a letter goes to the next line that starts with it.
+            if (e.Key is >= Key.A and <= Key.Z && _lines.Count > Rows)
+            {
+                for (var i = 1; i <= _lines.Count; i++)
+                    if (_lines[(_at + i) % _lines.Count].Text.StartsWith(e.Key.ToString(), StringComparison.OrdinalIgnoreCase)) { _at = (_at + i) % _lines.Count; Draw(); break; }
+                e.Handled = true;
+            }
+            else if (ControllerManager.Current?.KeyDown(e.Key) == true) e.Handled = true;
+        };
         KeyUp += (_, e) => ControllerManager.Current?.KeyUp(e.Key);
         PointerWheelChanged += (_, e) => Move(e.Delta.Y > 0 ? -1 : 1);
     }
@@ -123,11 +134,11 @@ public sealed class PadList : Window
     // MARK: Choices and menus
 
     /// One of `choices`, or -1.
-    public static async Task<int> ChooseAsync(Window owner, string title, IReadOnlyList<string> choices, int selected = -1)
+    public static async Task<int> ChooseAsync(Window owner, string title, IReadOnlyList<string> choices, int selected = -1, string note = "")
     {
         var picked = -1;
         var list = new PadList(owner);
-        list.ShowLines(title, "", choices.Select((text, i) => new Line(text, null, i == selected ? Icons.Check : null, () => { picked = i; list.Close(); })).ToList(),
+        list.ShowLines(title, note, choices.Select((text, i) => new Line(text, null, i == selected ? Icons.Check : null, () => { picked = i; list.Close(); })).ToList(),
             null, Math.Max(0, selected));
         await list.ShowDialog(owner);
         return picked;

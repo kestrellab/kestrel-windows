@@ -444,7 +444,17 @@ public sealed class LibraryStore
     /// Why PS Vita packages in the last AddFiles couldn't be installed (Vita3K missing, no licence, a package it refused), for the toast.
     public List<string> VitaInstallProblems { get; private set; } = new();
 
-    /// Adds files the player picked one by one. Returns how many were added and the names Kestrel Lab couldn't place.
+    /// Adds a file as a game for the console the player picked for it (AddFiles couldn't tell).
+    public bool AddFileAs(string file, GameSystem system)
+    {
+        if (!File.Exists(file)) return false;
+        var path = Sync.CloudFiles.InICloudDrive(file) ? Sync.CloudFiles.TakeFromICloud(file, system.Name()) : file;
+        if (KnownPaths.Contains(path, StringComparer.OrdinalIgnoreCase)) return false;
+        Games.Add(new Game { Title = ConsoleFolders.TitleFor(file, system), System = system, Path = path, SizeBytes = new FileInfo(path).Length });
+        return true;
+    }
+
+    /// Adds files the player picked one by one. Returns how many were added and the files Kestrel Lab couldn't place.
     public (int added, List<string> unknown) AddFiles(IEnumerable<string> files)
     {
         var known = new HashSet<string>(KnownPaths, StringComparer.OrdinalIgnoreCase);
@@ -474,7 +484,7 @@ public sealed class LibraryStore
             if (Emulation.VitaPackages.Handles(file)) { vitaPackages.Add(file); continue; }
             if (RomIdentifier.Classify(file) is not GameSystem system)
             {
-                unknown.Add(Path.GetFileName(file));
+                unknown.Add(file);
                 continue;
             }
             // iCloud Drive can only live on C:: a game from it is copied into the data folder and its iCloud copy freed.
