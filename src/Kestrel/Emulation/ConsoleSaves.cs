@@ -55,8 +55,22 @@ public static class ConsoleSaves
         GameSystem.vita => ExternalEmulator.VitaTitleId(game.Path),
         GameSystem.wiiu => WiiUTitleId(game.Path),
         GameSystem.ps3 => Ps3TitleId(game.Path),
+        GameSystem.wii or GameSystem.gamecube when game.Path.EndsWith(".wbfs", StringComparison.OrdinalIgnoreCase) => WbfsId(game.Path) ?? TexturePacks.GameId(game),
         _ => TexturePacks.GameId(game),
     };
+
+    /// A WBFS file keeps a copy of the disc's header one HD sector in (its size is 1 << byte 8): the ID starts it.
+    private static string? WbfsId(string path)
+    {
+        using var file = File.OpenRead(path);
+        var head = new byte[12];
+        if (file.Read(head, 0, 12) < 12 || !head.AsSpan(0, 4).SequenceEqual("WBFS"u8) || head[8] is < 9 or > 16) return null;
+        file.Position = 1L << head[8];
+        var id = new byte[6];
+        if (file.Read(id, 0, 6) < 6) return null;
+        var text = Encoding.ASCII.GetString(id);
+        return text.All(char.IsAsciiLetterOrDigit) ? text : null;
+    }
 
     private static IEnumerable<string> ByGameId(Game game)
     {
