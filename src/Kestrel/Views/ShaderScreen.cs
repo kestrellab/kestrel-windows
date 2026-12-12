@@ -102,7 +102,7 @@ public sealed class ShaderScreen : Control
             // capture); there the plain picture underneath shows.
             if (lease.GrContext == null) { Note("software canvas; plain picture"); return; }
             var canvas = lease.SkCanvas;
-            Note("drawing on the graphics card");
+            Note("drawing on the graphics card, " + canvas.TotalMatrix.ScaleX.ToString("0.##") + "x");
             var image = frame.Image;
             using var source = image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp);
             var uniforms = new SKRuntimeEffectUniforms(effect)
@@ -115,7 +115,9 @@ public sealed class ShaderScreen : Control
             };
             var children = new SKRuntimeEffectChildren(effect) { ["image"] = source };
             using var shader = effect.ToShader(true, uniforms, children);
+            if (shader == null) { Note("the shader couldn't be made"); return; }
             using var paint = new SKPaint { Shader = shader };
+            if (Environment.GetEnvironmentVariable("KESTREL_SHADER") == "red") { paint.Shader = null; paint.Color = SKColors.Red; }
             canvas.DrawRect(SKRect.Create(0, 0, (float)bounds.Width, (float)bounds.Height), paint);
         }
     }
