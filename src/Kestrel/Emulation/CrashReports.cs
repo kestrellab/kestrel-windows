@@ -73,7 +73,7 @@ public sealed class CrashReport
             lines.Add("");
             lines.Add("Game: " + GameTitle);
             lines.Add("Console: " + Console);
-            foreach (var field in Game.Concat(Engine)) lines.Add($"{field.Label}: {field.Value}");
+            foreach (var item in Game.Concat(Engine)) lines.Add($"{item.Label}: {item.Value}");
             lines.Add("");
             lines.Add("Message: " + Message);
             if (!string.IsNullOrEmpty(Details)) { lines.Add("Details:"); lines.Add(Details); }
@@ -82,7 +82,7 @@ public sealed class CrashReport
                 if (fields.Count == 0) return;
                 lines.Add("");
                 lines.Add($"— {title} —");
-                foreach (var field in fields) lines.Add($"{field.Label}: {field.Value}");
+                foreach (var item in fields) lines.Add($"{item.Label}: {item.Value}");
             }
             Section("PC", Device);
             Section("Game settings", Settings);
