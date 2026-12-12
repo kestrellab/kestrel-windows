@@ -15,10 +15,14 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Wii motion for any player",
-            "Choose which player's controller gives motion and aiming: pause a Wii game and look in Game settings, once Motion controls is on."),
-        (Icons.Sliders, "Game settings fit the screen",
-            "The list in a paused game now scrolls, so its last rows can be reached in a small window."),
+        (Icons.Controller, "Arcade games know themselves",
+            "Arcade sets are recognised by their ROMs and get their real titles, even when the zip is renamed. A game's page says which files it still needs."),
+        (Icons.Key, "Neo Geo, arcade and NAOMI system files",
+            "Settings › System files now takes the Neo Geo's BIOS, arcade BIOS and device sets, and arcade discs. NAOMI disc games find their disc."),
+        (Icons.Music, "Your own menu music",
+            "Add up to three of your songs in Settings › Display › Menu music."),
+        (Icons.Info, "Cheats that freeze a game",
+            "If a game froze with cheats on, Kestrel Lab offers to turn them off the next time you play it."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

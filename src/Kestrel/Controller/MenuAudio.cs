@@ -27,13 +27,41 @@ public sealed unsafe class MenuAudio
     private float[]? _loop;
     private double _loopAt;
     private int _trackGeneration;
+    /// The player's own song (48 kHz stereo) when one is chosen, its place, and the frame it goes back to from its end.
+    private short[]? _song;
+    private int _songAt, _songFrom;
+
+    /// The MenuTrack setting: one of Kestrel Lab's tracks by name, or one of the player's songs (UserMusic).
+    public void SetTrack(string choice)
+    {
+        if (UserMusic.Find(choice) is not UserSong song)
+        {
+            SetTrack(Enum.TryParse<MenuTrack>(choice, out var track) ? track : MenuTrack.glass);
+            return;
+        }
+        var generation = Interlocked.Increment(ref _trackGeneration);
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                var (samples, from) = UserMusic.Load(song);
+                lock (_lock)
+                {
+                    if (generation != _trackGeneration) return;
+                    (_song, _songAt, _songFrom, _loop) = (samples, 0, from, null);
+                }
+                MusicChanged();
+            }
+            catch (Exception error) { Models.Log.Write($"menu music: {song.Name}: {error.Message}"); }
+        });
+    }
 
     /// Settings › Display › Menu music: changes the track. A loop is written on a worker thread (a second or two), the
     /// live chord carrying on until it's ready.
     public void SetTrack(MenuTrack track)
     {
         var generation = Interlocked.Increment(ref _trackGeneration);
-        if (track == MenuTrack.glass) { lock (_lock) _loop = null; return; }
+        if (track == MenuTrack.glass) { lock (_lock) { _loop = null; _song = null; } return; }
         ThreadPool.QueueUserWorkItem(_ =>
         {
             var loop = MenuMusicSynth.Render(track);
@@ -41,6 +69,7 @@ public sealed unsafe class MenuAudio
             {
                 if (generation != _trackGeneration) return;
                 _loop = loop;
+                _song = null;
                 _loopAt = 0;
             }
             MusicChanged();
@@ -122,7 +151,15 @@ public sealed unsafe class MenuAudio
                 for (var i = 0; i < Chunk; i++)
                 {
                     var sample = 0.0;
-                    if (music > 0 && _loop is { Length: > 1 } loop)
+                    double left = 0, right = 0;
+                    if (music > 0 && _song is { Length: > 3 } song)
+                    {
+                        if (_songAt * 2 + 1 >= song.Length) _songAt = _songFrom;
+                        left = song[_songAt * 2] * music / 32768;
+                        right = song[_songAt * 2 + 1] * music / 32768;
+                        _songAt++;
+                    }
+                    else if (music > 0 && _loop is { Length: > 1 } loop)
                     {
                         // The iPhone plays its loops at the music level as they are (normalised when written).
                         var index = (int)_loopAt;
@@ -147,7 +184,8 @@ public sealed unsafe class MenuAudio
                         _blipRemaining--;
                     }
                     _time += 1.0 / Rate;
-                    samples[i * 2] = samples[i * 2 + 1] = (short)Math.Clamp(sample * 32767, short.MinValue, short.MaxValue);
+                    samples[i * 2] = (short)Math.Clamp((sample + left) * 32767, short.MinValue, short.MaxValue);
+                    samples[i * 2 + 1] = (short)Math.Clamp((sample + right) * 32767, short.MinValue, short.MaxValue);
                 }
             }
             fixed (short* data = samples) Sdl.SDL_QueueAudio(_device, data, (uint)(samples.Length * 2));

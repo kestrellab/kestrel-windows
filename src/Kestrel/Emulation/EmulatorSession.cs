@@ -468,6 +468,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     {
         GameSystem.intellivision, GameSystem.colecoVision, GameSystem.pcfx, GameSystem.odyssey2, GameSystem.channelF,
         GameSystem.superCassetteVision, GameSystem.cdi, GameSystem.creatiVision, GameSystem.cd32,
+        GameSystem.neoGeo, GameSystem.neoGeoCD,
     };
 
     /// What a game still needs before it can start: a console's BIOS, a computer's ROMs for this game (and the model its
@@ -519,7 +520,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 Engines.Prepare(coreName);
                 var systemFolder = Computers.SystemFolder(coreName) ?? Engines.SystemFolder(coreName, saves);
                 var content = game.System == GameSystem.n3ds && N3dsDecryption.Ready(game) is string decrypted ? decrypted
-                    : game.System.IsRomSet() ? game.Path : Archives.Playable(game);
+                    : game.System.IsRomSet() ? ArcadeSets.LaunchFile(game) : Archives.Playable(game);
                 // Options that follow the game file (a computer's model, PUAE's Kickstart) under the game's own.
                 var options = Computers.FileOptions(game.System, coreName, content);
                 foreach (var (key, value) in GamePreferences.For(game.Id).CoreOptions(game)) options[key] = value;
@@ -548,7 +549,12 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 if (playlist != null && !core.Opens("m3u")) { Log.Write($"discs: {coreName} takes no playlist, so only the first disc is in"); playlist = null; }
                 // The DS's save goes with the game between melonDS and melonDS DS: the newer copy is put where this core reads it.
                 if (game.System == GameSystem.nds) session._dsLegacySave = BridgeDsSave(game, coreName, content);
-                core.Start(playlist ?? content);
+                try { core.Start(playlist ?? content); }
+                catch (InvalidOperationException error) when (game.System.IsRomSet() || game.System is GameSystem.neoGeo or GameSystem.neoGeoCD)
+                {
+                    // MAME, Flycast and Geolith only say no: what the set is missing says why.
+                    throw new InvalidOperationException(game.System.IsRomSet() ? ArcadeSets.LoadProblem(game) : NeoGeoBios.LoadProblem(game.System == GameSystem.neoGeoCD), error);
+                }
                 SaveStateStore.Playing(game.Id, coreName, game.System, core.Version);
                 session.RefreshFastSpeed();
                 DiscordPresence.Playing(game);
@@ -568,7 +574,11 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // A DOS game is identified by the zip the player added. In hardcore no cheats go in.
                 session._achievements = Achievements.GameStarted(game, game.System == GameSystem.dos ? game.Path : content,
                     core.MemoryDataFunction, core.MemorySizeFunction);
-                if (GameCheats.Supports(game.System) && !Achievements.BlocksAssists && !online.IsOn) core.InstallCheats(game.System, GameCheats.For(game.Id));
+                if (GameCheats.Supports(game.System) && !Achievements.BlocksAssists && !online.IsOn)
+                {
+                    core.InstallCheats(game.System, GameCheats.For(game.Id));
+                    CheatFreeze.Playing(game.Id, GameCheats.For(game.Id));
+                }
                 session.LoadBattery();
                 if (pad.AudioAvailable) session._audioDevice = Sdl.OpenOutput(OutputRate, 1024);
                 ready.SetResult(session);
@@ -576,6 +586,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
             catch (Exception error)
             {
                 Log.Write($"start {game.Path}: {error}");
+                CheatFreeze.Ended(game.Id);
                 if (session?._achievements == true) { try { Achievements.GameStopped(); } catch (Exception) { } }
                 try { session?.Core.Dispose(); } catch (Exception) { }
                 ready.SetException(error);
@@ -1027,6 +1038,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         try { Core.Dispose(); } catch (Exception error) { Log.Write("core: " + error.Message); }
         // Closed (normally, or after an error that was reported): not a crash at the next start.
         CrashReports.GameClosed();
+        CheatFreeze.Ended(Game.Id);
         // Only a session still stuck is kept (its memory, rewind included, goes with it otherwise).
         Interlocked.CompareExchange(ref _last, null, this);
     }
@@ -1042,6 +1054,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         watchdog.Stalled += stall =>
         {
             if (stall == EmulationWatchdog.Stall.noFrames) CrashReports.GameFroze(watchdog.Snapshot);
+            CheatFreeze.Stalled(Game.Id);
             Stalled?.Invoke(stall);
         };
         watchdog.Recovered += seconds =>
@@ -1317,7 +1330,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         var copy = cheats.ToList();
         // Online: no cheats (the note the player agreed to says so; servers ban for them).
         if (IsOnline) return Task.FromResult(false);
-        return Invoke(() => { Core.InstallCheats(Game.System, copy); return true; });
+        return Invoke(() => { Core.InstallCheats(Game.System, copy); CheatFreeze.Playing(Game.Id, copy); return true; });
     }
 
     /// The running game's disc ID (GameCube/Wii) or title ID (3DS), as its core reports them, for finding cheats.

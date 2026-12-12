@@ -64,6 +64,23 @@ public static class Archives
         catch (Exception) { return null; }
     }
 
+    /// Every file in the archive with its CRC-32, as the archive records them (nothing is unpacked). Null when it can't
+    /// be read.
+    public static List<(string name, uint crc)>? Checksums(string archive)
+    {
+        try
+        {
+            if (IsSevenZip(archive))
+            {
+                using var seven = SevenZipArchive.OpenArchive(archive);
+                return seven.Entries.Where(entry => !entry.IsDirectory && entry.Key != null).Select(entry => (entry.Key!, (uint)entry.Crc)).ToList();
+            }
+            using var zip = ZipFile.OpenRead(archive);
+            return zip.Entries.Where(entry => !entry.FullName.EndsWith('/')).Select(entry => (entry.FullName, entry.Crc32)).ToList();
+        }
+        catch (Exception) { return null; }
+    }
+
     public static (string entry, GameSystem system, string ext)? GameInside(string archive)
     {
         try

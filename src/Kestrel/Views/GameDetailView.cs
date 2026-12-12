@@ -299,6 +299,19 @@ public sealed class GameDetailView : IPage
         }
 
         var notice = playable ? null : KTheme.Body(CoreCatalog.Unplayable(game.System), 13, opacity: 0.65);
+        // An arcade set without all its ROMs, its parent or its disc: said here, read off the window's thread.
+        if (game.System == GameSystem.arcade && notice == null)
+        {
+            var missing = notice = KTheme.Body("", 13, opacity: 0.75);
+            missing.TextWrapping = TextWrapping.Wrap;
+            missing.IsVisible = false;
+            _ = Task.Run(() => ArcadeSets.Missing(game)).ContinueWith(task => Dispatcher.UIThread.Post(() =>
+            {
+                if (task.Status != TaskStatus.RanToCompletion || task.Result is not string text) return;
+                missing.Text = text;
+                missing.IsVisible = true;
+            }));
+        }
         var right = UI.VStack(12, titleBlock, chips, play, notice, cells);
         right.MaxWidth = 520;
         right.VerticalAlignment = VerticalAlignment.Center;

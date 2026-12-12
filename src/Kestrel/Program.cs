@@ -155,6 +155,9 @@ public static class Program
         if (args.Length > 1 && args[0] == "--steam-check") return Kestrel.Models.SteamShortcuts.Check(args[1]);
         // `KestrelLab.exe --update-check <report.txt>`: the newest release downloaded and checked, not installed.
         if (args.Length > 1 && args[0] == "--update-check") return Kestrel.Models.UpdateCheck.Check(args[1]);
+        if (args.Length > 1 && args[0] == "--music-check") return Kestrel.Controller.UserMusic.SelfCheck(args[1], args.Skip(2));
+        // `KestrelLab.exe --arcade-check <report.txt>`: arcade, NAOMI and Neo Geo files recognised and laid out (ArcadeCheck).
+        if (args.Length > 1 && args[0] == "--arcade-check") return Kestrel.Models.ArcadeCheck.Run(args[1]);
         if (args.Length > 1 && args[0] == "--sync-check")
         {
             // `KestrelLab.exe --sync-check <report.txt>`: a made-up save synced between made-up devices, one of which is

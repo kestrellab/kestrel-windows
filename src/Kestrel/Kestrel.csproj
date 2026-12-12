@@ -36,6 +36,8 @@
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
     <!-- Online play: the Nintendo Wi-Fi server list and WiiLink WFC's codes for Wii discs (OnlinePlay). -->
+    <!-- MAME's game list: the sets the arcade core runs, and the names of every other (ArcadeSets). -->
+    <EmbeddedResource Include="Models\Arcade\*.*" LogicalName="Kestrel.Models.Arcade.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Emulation\Online\*.json" LogicalName="Kestrel.Emulation.Online.%(Filename)%(Extension)" />
   </ItemGroup>
 

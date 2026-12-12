@@ -200,10 +200,14 @@ public static class RomIdentifier
             case "iso": return SniffDisc(path);
             case "rvz": case "wia": return SniffWia(path);
             case "cue": return SniffCue(path, strict);
-            case "chd": return SniffChd(path);
+            // A disc an arcade game needs is kept with its set (ArcadeSets), not listed.
+            case "chd": return ArcadeSets.IsDisc(path) ? null : SniffChd(path);
             case "m3u": return SniffPlaylist(path, strict);
             case "bin": return SniffBin(path, strict);
             case "zip" or "7z":
+                // Arcade sets first, by their ROMs: a board's chips can be named like a cartridge game's file.
+                if (ArcadeSets.SystemFor(path, strict) is GameSystem arcade) return arcade;
+                if (ArcadeSets.IsSupportFile(path)) return null;
                 if (Archives.GameInside(path) is { } inside) return !(strict && Ambiguous.Contains(inside.ext)) ? inside.system : null;
                 // A ZIP of a DOS game's folder (DOSGames.isGame), only from a folder the player chose: a whole-drive scan
                 // would take every zipped program for one.

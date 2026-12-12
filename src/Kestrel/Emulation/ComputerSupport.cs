@@ -359,6 +359,7 @@ public static class Computers
         var ext = Extension(file);
         switch (core)
         {
+            case "geolith_libretro": return NeoGeoBios.Options(system);
             case "puae_libretro" when system == GameSystem.cd32:
                 // A CD32 disc starts on a CD32 (PUAE's preset: Kickstart 3.1 with its extended ROM, the CD32 pad), never
                 // AROS, which can't run CD32 games.

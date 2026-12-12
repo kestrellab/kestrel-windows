@@ -333,8 +333,9 @@ public sealed partial class AppModel
     {
         Window = window;
         ApplyMotionSettings();
+        ArcadeSets.Library = () => Library.Games.ToList().Where(game => game.System.IsRomSet()).Select(game => game.Path).ToList();
         Audio = new MenuAudio(() => Settings.SoundLevel, () => Settings.MusicLevel);
-        Audio.SetTrack(Enum.TryParse<MenuTrack>(Settings.MenuTrack, out var track) ? track : MenuTrack.glass);
+        Audio.SetTrack(Settings.MenuTrack);
         Audio.MusicChanged();
         Pad.OnCommand = command =>
         {
@@ -587,6 +588,9 @@ public sealed partial class AppModel
             added += count;
             unknown.AddRange(notGames);
         }
+        // An arcade set the core here doesn't have: said, rather than asking which console it's for.
+        foreach (var file in unknown.ToList())
+            if (await Task.Run(() => ArcadeSets.NotIncluded(file)) is string absent) { packNotes.Add(absent); unknown.Remove(file); }
         // Files that don't say which console they're for: the player knows.
         var (placed, skipped) = await AskConsolesAsync(unknown);
         added += placed;
@@ -1261,6 +1265,10 @@ public sealed partial class AppModel
             Window.ShowToast(CoreCatalog.Unplayable(game.System));
             return;
         }
+        // It froze or crashed last time with cheats on: asked once.
+        if (CheatFreeze.Take(game.Id) is { } incident
+            && await TextPrompt.ConfirmAsync(Window, CheatFreeze.Title(incident), CheatFreeze.Message(incident), "Turn them off", "Keep them on"))
+            CheatFreeze.TurnOff(incident, game.Id);
         Window.CloseSheet();
         // An encrypted 3DS game is decrypted once, into the data folder, before it starts (as on iPhone).
         if (game.System == GameSystem.n3ds && N3dsDecryption.Available)

@@ -115,6 +115,12 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         "Needed for Super Cassette Vision games: the 4 KB internal ROM of your own console's uPD7801G (upd7801g.s01).", Required: true);
     public static readonly SystemFile Cd32Roms = new("cd32ROMs", GameSystem.cd32, "Kickstart (kick40060.CD32, .ext)",
         "Needed for Amiga CD32 games: the CD32's Kickstart 3.1 (kick40060.CD32) and its extended ROM (kick40060.CD32.ext), each 512 KB, from your own CD32. AROS can't run CD32 games.", Required: true);
+    public static readonly SystemFile ArcadeBios = new("arcadeBIOS", GameSystem.arcade, "BIOS, device sets and discs",
+        "Only for games that need one: neogeo.zip for Neo Geo games, qsound_hle.zip for CPS2, namco51.zip and others for some classics. MAME 0.289 sets, zipped. Disc images (.chd) for CPS3 and laserdisc games go here too, named as MAME names them.");
+    public static readonly SystemFile NeoGeoBios = new("neoGeoBIOS", GameSystem.neoGeo, "BIOS (aes.zip or neogeo.zip)",
+        "Needed for Neo Geo games: MAME's BIOS sets, zipped, from your own system. aes.zip runs games as the home console, neogeo.zip as the arcade MVS (Select inserts a coin). A neogeo.zip added for Arcade is used here too.", Required: true);
+    public static readonly SystemFile NeoGeoCdBios = new("neoGeoCDBIOS", GameSystem.neoGeoCD, "BIOS (neocdz.zip)",
+        "Needed for Neo Geo CD games: neocdz.zip from your own Neo Geo CDZ (MAME's BIOS set). neocd.zip, the front and top loaders' BIOS, can be added too.", Required: true);
     public static readonly SystemFile NaomiBios = new("naomiBIOS", GameSystem.naomi, "BIOS sets and GD-ROM discs",
         "Needed for NAOMI and Atomiswave games: MAME's BIOS sets from your own board, zipped: naomi.zip (naomi2.zip for NAOMI 2 games, hod2bios.zip, f355bios.zip, airlbios.zip for those games) and awbios.zip for the Atomiswave. GD-ROM games also need their disc image, named as MAME names it (gdl-0001.chd).", Required: true);
     public static readonly SystemFile CdiBios = new("cdiBIOS", GameSystem.cdi, "BIOS (cdi200.rom, cdi220b.rom, vmpega.rom)",
@@ -130,6 +136,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         IntellivisionBios, ColecoBios, Atari5200Bios, Atari7800Bios, PcfxBios, PokemonMiniBios,
         MsxBios, AmigaKickstart, C64Roms, Vic20Roms, C128Roms, Plus4Roms, PetRoms, SpectrumRoms, Atari8bitRoms, AtariSTTos, MacRom, X1Rom,
         Pc98Bios, AppleIIRoms,
+        ArcadeBios, NeoGeoBios, NeoGeoCdBios,
         Odyssey2Bios, ChannelFBios, ScvBios, Cd32Roms, NaomiBios, CdiBios, CreatiVisionBios,
         FmTownsRoms, BbcMicroRoms, X16Rom, P2000tRoms, BkRoms, EnterpriseRoms, Ti83Rom,
     };
@@ -143,6 +150,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     /// Kinds the player adds several files of at once (SystemFile.allowsMultiple).
     public bool AllowsMultiple => Id is "dsBIOS" or "dcBIOS" or "ps2BIOS" or "n3dsSeeds" or "ps1BIOS" or "saturnBIOS" or "pceCD"
         or "intellivisionBIOS" or "msxBIOS" or "amigaKickstart" or "c64ROMs" or "odyssey2BIOS" or "channelFBIOS" or "cd32ROMs" or "naomiBIOS" or "cdiBIOS"
+        or "arcadeBIOS" or "neoGeoBIOS" or "neoGeoCDBIOS"
         or "vic20ROMs" or "c128ROMs" or "plus4ROMs" or "petROMs" or "spectrumROMs" or "atari8bitROMs" or "pc98BIOS" or "appleIIROMs"
         or "fmTownsROMs" or "bbcMicroROMs" or "p2000tROMs" or "bkROMs" or "enterpriseROMs";
 
@@ -224,6 +232,8 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 "lynxBIOS" => In(Root, n => n.Equals("lynxboot.img", StringComparison.OrdinalIgnoreCase)),
                 "pceCD" => In(Root, n => PceCards.Contains(n.ToLowerInvariant())),
                 "saturnBIOS" => In(Root, n => SaturnNames.Contains(n.ToLowerInvariant())),
+                // The arcade's neogeo.zip serves the Neo Geo too.
+                "neoGeoBIOS" => LaterInstalled().Select(Path.GetFileName).OfType<string>().Concat(Models.NeoGeoBios.HasShared ? new[] { "neogeo.zip" } : Array.Empty<string>()).Distinct(),
                 _ => LaterInstalled().Select(Path.GetFileName).OfType<string>(),
             }).ToList();
         }
@@ -422,9 +432,9 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     private static readonly LaterRom Drive1541 = Rom(Drives, "dos1541-325302-01+901229-05.bin", 16384, "325302", "901229", "1541");
 
     /// The NAOMI and Atomiswave boards' BIOS sets, by MAME's names, which Flycast opens from System/dc (NaomiSets.biosNames).
-    private static readonly string[] NaomiBiosNames = { "naomi", "naomi2", "naomigd", "hod2bios", "f355dlx", "f355bios", "airlbios", "awbios" };
+    private static string[] NaomiBiosNames => ArcadeSets.NaomiBiosNames;
     /// Where the player's GD-ROM disc images go, by MAME's names (NaomiSets.disksFolder).
-    private static string NaomiDisks => Path.Combine(AppPaths.Root, "NAOMI", "disks");
+    private static string NaomiDisks => ArcadeSets.NaomiDiscs;
 
     /// The Kickstarts PUAE opens from the System folder, with their sizes and CRC-32 (Computers.kickstarts).
     private static readonly (string name, long size, uint crc)[] Kickstarts =
@@ -586,6 +596,8 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
 
     private IEnumerable<string> LaterInstalled()
     {
+        if (Id == "arcadeBIOS") return ArcadeSets.Installed();
+        if (Id is "neoGeoBIOS" or "neoGeoCDBIOS") return Models.NeoGeoBios.Installed(cd: Id == "neoGeoCDBIOS");
         if (Id == "naomiBIOS")
         {
             var bios = NaomiBiosNames.SelectMany(name => new[] { name + ".zip", name + ".7z" }).Select(name => Path.Combine(DreamcastFolder, name));
@@ -606,6 +618,14 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         var roms = LaterRoms;
         switch (Id)
         {
+            case "arcadeBIOS": return ArcadeSets.Install(path);
+            case "neoGeoBIOS" or "neoGeoCDBIOS":
+            {
+                var cd = Id == "neoGeoCDBIOS";
+                if (Models.NeoGeoBios.NameOf(path, cd) is string known) return Copy(path, Root, known);
+                throw new InvalidDataException($"{name} isn't a Neo Geo BIOS Kestrel Lab knows. Use MAME's BIOS sets, zipped: "
+                    + (cd ? "neocdz.zip (Neo Geo CDZ) or neocd.zip (front or top loader)." : "aes.zip (home console), neogeo.zip (arcade) or irrmaze.zip."));
+            }
             case "naomiBIOS":
             {
                 // MAME's BIOS set names, zipped; GD-ROM discs by MAME's disc names (NaomiSets.install).
@@ -757,6 +777,12 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             var lower = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
             var size = new FileInfo(path).Length;
             if (RecogniseLater(Path.GetFileName(path).ToLowerInvariant(), size) is SystemFile later) return later;
+            // Arcade BIOS and device sets, the Neo Geo's BIOS zips, and discs arcade games need (a disc already in its
+            // set's folder beside the set is left there).
+            if (Models.NeoGeoBios.NameOf(path, cd: true, byContents: false) != null) return NeoGeoCdBios;
+            if (ArcadeSets.IsSupportFile(path)) return ArcadeBios;
+            if (Models.NeoGeoBios.NameOf(path, cd: false, byContents: false) != null) return NeoGeoBios;
+            if (ArcadeSets.IsDisc(path)) return ArcadeSets.IsDiscInPlace(path) ? null : ArcadeBios;
             if (ext == ".img" && lower == "lynxboot") return size == 512 ? LynxBios : null;
             if (ext == ".txt" && lower == "aes_keys" && size < 1 << 20) return N3dsKeys;
             // PS Vita updates (PSVUPDAT, and the font package PSP2UPDAT) by name: they are as large as the PS3's.

@@ -251,22 +251,33 @@ public sealed partial class SettingsView : IPage
             Margin = new Thickness(16, 14), Children = { handheldPreview, tvPreview },
         };
         var tracks = Enum.GetValues<MenuTrack>();
-        var track = new ComboBox { ItemsSource = tracks.Select(t => t.Title()).ToArray(), MinWidth = 140,
-            SelectedIndex = Math.Max(0, Array.IndexOf(tracks, Enum.TryParse<MenuTrack>(settings.MenuTrack, out var savedTrack) ? savedTrack : MenuTrack.glass)) };
-        var trackNote = KTheme.Body(tracks[Math.Max(0, track.SelectedIndex)].Summary(), 13).With(t => t.Opacity = 0.6);
+        // Kestrel Lab's tracks, then the player's own songs.
+        var songs = UserMusic.All();
+        var ownSong = songs.FindIndex(song => song.Choice == settings.MenuTrack);
+        var trackCount = tracks.Length + songs.Count;
+        string TrackSummary(int index) => index < tracks.Length ? tracks[Math.Max(0, index)].Summary() : "Your own song.";
+        var track = new ComboBox { ItemsSource = tracks.Select(t => t.Title()).Concat(songs.Select(song => song.Name)).ToArray(), MinWidth = 140, MaxWidth = 260,
+            SelectedIndex = ownSong >= 0 ? tracks.Length + ownSong : Math.Max(0, Array.IndexOf(tracks, Enum.TryParse<MenuTrack>(settings.MenuTrack, out var savedTrack) ? savedTrack : MenuTrack.glass)) };
+        var trackNote = KTheme.Body(TrackSummary(track.SelectedIndex), 13).With(t => t.Opacity = 0.6);
         track.SelectionChanged += (_, _) =>
         {
-            var picked = tracks[Math.Max(0, track.SelectedIndex)];
-            settings.MenuTrack = picked.ToString();
+            var index = Math.Max(0, track.SelectedIndex);
+            settings.MenuTrack = index < tracks.Length ? tracks[index].ToString() : songs[index - tracks.Length].Choice;
             settings.Save();
-            trackNote.Text = picked.Summary();
-            _app.Audio.SetTrack(picked);
+            trackNote.Text = TrackSummary(index);
+            _app.Audio.SetTrack(settings.MenuTrack);
             if (settings.MusicLevel <= 0) _app.Window.ShowToast("Turn the music up in the quick menu to hear it");
         };
+        var musicRows = new List<Control>
+        {
+            Row("Track", track, () => track.SelectedIndex = (track.SelectedIndex + 1) % trackCount, Icons.Music),
+            trackNote.Pad(16, 0, 16, 8),
+        };
+        if (songs.Count < UserMusic.Limit) musicRows.Add(Row("Add a song of your own…", null, () => _ = AddSongAsync(), Icons.Plus));
+        foreach (var song in songs) musicRows.Add(Row($"Remove {song.Name}", null, () => RemoveSong(song), Icons.Close));
         if (Shows("Display")) form.Children.Add(Section("Menu music",
-            "Music for the menus, made by Kestrel Lab itself as on iPhone. It's quiet while a game plays. The level is in the quick menu.",
-            Row("Track", track, () => track.SelectedIndex = (track.SelectedIndex + 1) % tracks.Length, Icons.Music),
-            trackNote.Pad(16, 0, 16, 8)));
+            $"Music for the menus: Kestrel Lab's own, or up to {UserMusic.Limit} of your songs (MP3, M4A, WAV, WMA or FLAC), copied into the data folder. It's quiet while a game plays. The level is in the quick menu.",
+            musicRows.ToArray()));
         if (Shows("Display")) form.Children.Add(Section("Screen effects",
             "How the picture of older consoles looks: an LCD grid like a handheld's screen, a CRT like a tube TV, or scanlines. The pictures above show each choice. A game can choose its own in Game settings while it's paused. Later consoles draw at high resolution and aren't offered one. Bezels: a PNG frame around the picture, from your own files in the Bezels folder, named after a game or its console.",
             previews,
@@ -907,7 +918,7 @@ public sealed partial class SettingsView : IPage
     /// The iPhone's System files page: what each console can use, whether it's added, and Add / Replace / Remove.
     private void BuildSystemFiles(StackPanel form)
     {
-        form.Children.Add(KTheme.Body("Kestrel Lab never includes or downloads these files. Dump them from consoles you own, then add them here. PlayStation 3, Switch, Saturn, PC Engine CD, NAOMI and most computers' games need theirs; consoles marked Optional or Recommended run without.", 13, opacity: 0.65)
+        form.Children.Add(KTheme.Body("Kestrel Lab never includes or downloads these files. Dump them from consoles you own, then add them here. PlayStation 3, Switch, Saturn, PC Engine CD, Neo Geo, NAOMI and most computers' games need theirs; consoles marked Optional or Recommended run without.", 13, opacity: 0.65)
             .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(4, 0, 4, 4); }));
         string? previous = null;
         foreach (var file in SystemFile.All)
@@ -934,6 +945,39 @@ public sealed partial class SettingsView : IPage
                 (n.system == GameSystem.gamecube ? "GameCube and Wii" : n.system.Name()) + ": " + n.note, 13, opacity: 0.75)
             .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(16, 10); })).ToArray()));
         form.Children.Add(Section(null, null, Row("Open the System folder", Chevron(""), () => OpenFolder(AppPaths.SystemFiles), Icons.Folder)));
+    }
+
+    private async System.Threading.Tasks.Task AddSongAsync()
+    {
+        var picked = await Pick.FilesAsync(_app.Window, new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = "Add a song for the menus",
+            FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("Songs") { Patterns = UserMusic.Extensions.Select(ext => "*." + ext).ToArray() } },
+        });
+        if (picked.Select(p => p.TryGetLocalPath()).OfType<string>().FirstOrDefault() is not string path) return;
+        try
+        {
+            var song = await System.Threading.Tasks.Task.Run(() => UserMusic.Add(path));
+            _app.Settings.MenuTrack = song.Choice;
+            _app.Settings.Save();
+            _app.Audio.SetTrack(song.Choice);
+            _app.Window.ShowToast(_app.Settings.MusicLevel > 0 ? $"{song.Name} is the menu music now" : $"Added {song.Name}. Turn the music up in the quick menu to hear it");
+        }
+        catch (Exception error) { _app.Window.ShowToast(error.Message); }
+        Build();
+    }
+
+    private void RemoveSong(UserSong song)
+    {
+        UserMusic.Remove(song);
+        if (_app.Settings.MenuTrack == song.Choice)
+        {
+            _app.Settings.MenuTrack = nameof(MenuTrack.glass);
+            _app.Settings.Save();
+            _app.Audio.SetTrack(MenuTrack.glass);
+        }
+        _app.Window.ShowToast($"Removed {song.Name}");
+        Build();
     }
 
     private async System.Threading.Tasks.Task JoinOnlineAsync()

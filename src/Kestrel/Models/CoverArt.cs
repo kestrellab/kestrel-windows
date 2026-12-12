@@ -363,7 +363,8 @@ public static class CoverArt
 
     private static async Task<byte[]?> FromDatabaseAsync(Game game, string repository, CancellationToken cancel)
     {
-        var original = Path.GetFileNameWithoutExtension(game.Path);
+        // Arcade pictures are filed under MAME's whole title, not the set's name.
+        var original = ArcadeSets.FullTitle(game.Path, game.System) ?? Path.GetFileNameWithoutExtension(game.Path);
         // The database replaces these characters in file names.
         var direct = string.Concat(original.Select(c => "&*/:`<>?\\|\"".Contains(c) ? '_' : c));
         var data = await DownloadAsync(repository, direct, cancel);

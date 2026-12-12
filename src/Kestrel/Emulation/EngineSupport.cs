@@ -190,7 +190,7 @@ public static class Engines
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CreateHardLinkW(string newFileName, string existingFileName, IntPtr securityAttributes);
+    internal static extern bool CreateHardLinkW(string newFileName, string existingFileName, IntPtr securityAttributes);
 
     // MARK: Load problems
 

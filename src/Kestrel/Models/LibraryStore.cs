@@ -194,7 +194,8 @@ public sealed class AppSettings
     public string PspAdHocAddress { get; set; } = "";
     /// This PC's PSP network address (12 hex digits), made once so two players never share one.
     public string? PspMacAddress { get; set; }
-    /// The menu music track (the iPhone's menuMusic.track): glass, deep, warm, arcade, lofi, ambient or synthwave.
+    /// The menu music track (the iPhone's menuMusic.track): glass, deep, warm, arcade, lofi, ambient or synthwave;
+    /// or "user:" and a song of the player's own (UserMusic).
     public string MenuTrack { get; set; } = "glass";
     public bool KeepAwake { get; set; } = true;
     /// Wii motion from a DSU ("cemuhook") server: a phone app, DS4Windows, BetterJoy. Used only by games set to DSU.

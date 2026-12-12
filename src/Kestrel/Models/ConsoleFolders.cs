@@ -54,6 +54,7 @@ public static class ConsoleFolders
                 return Game.CleanTitle(Path.GetDirectoryName(path)!);
             if (Path.GetExtension(path).Length == 0 && XboxPackageTitle(path) is string name) return name;
         }
+        if (ArcadeSets.Title(path, system) is string arcade) return arcade;
         if (EngineFolder(path, system) is string folder) return Game.CleanTitle(folder);
         return Game.CleanTitle(path);
     }

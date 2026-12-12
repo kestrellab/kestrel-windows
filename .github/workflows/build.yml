@@ -1075,6 +1075,15 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--online-check', "$PWD/online.txt" -Wait -PassThru
           if (Test-Path online.txt) { Get-Content online.txt } else { "no report (exit code $($p.ExitCode))" }
           if ($p.ExitCode -ne 0) { "::warning::Online play check failed"; exit 1 }
+      # Arcade, NAOMI and Neo Geo: made-up sets recognised, what they miss, and where their BIOS and discs go.
+      - name: Arcade sets check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/arcade-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--arcade-check', "$PWD/arcade.txt" -Wait -PassThru
+          if (Test-Path arcade.txt) { Get-Content arcade.txt } else { "no report (exit code $($p.ExitCode))" }
+          if ($p.ExitCode -ne 0) { "::warning::Arcade sets check failed"; exit 1 }
       # 3DS updates and DLC (B10): made-up .cia files told apart by title ID, and the core's installer called.
       - name: 3DS updates and DLC check (report only)
         continue-on-error: true
