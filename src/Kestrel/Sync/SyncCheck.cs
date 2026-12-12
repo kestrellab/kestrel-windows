@@ -1,0 +1,97 @@
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using Kestrel.Models;
+
+namespace Kestrel.Sync;
+
+/// `KestrelLab.exe --sync-check <report.txt>` (CI): two made-up phones and this PC sync one made-up game's save through a
+/// folder, then one phone is forgotten. Its data folder must be a throwaway one (KESTREL_DATA_FOLDER).
+public static class SyncCheck
+{
+    public static int Run(string report)
+    {
+        var lines = new List<string>();
+        var failed = false;
+        void Expect(bool ok, string what) { lines.Add((ok ? "ok    " : "FAIL  ") + what); failed |= !ok; }
+        var work = Path.Combine(AppPaths.Root, "sync-check-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            if (Environment.GetEnvironmentVariable("KESTREL_DATA_FOLDER") is not { Length: > 0 }) throw new InvalidOperationException("needs KESTREL_DATA_FOLDER");
+            var root = Path.Combine(work, SyncLibrary.FolderName);
+            Directory.CreateDirectory(root);
+            Guid pc = Guid.NewGuid(), keeps = Guid.NewGuid(), leaves = Guid.NewGuid();
+
+            var rom = Path.Combine(work, "Made up.nes");
+            File.WriteAllText(rom, "a made-up game");
+            var romBlob = SyncEngine.Hash(rom);
+            var game = new Game { Title = "Made up", System = GameSystem.nes, Path = rom, SizeBytes = romBlob.Size };
+            var key = SyncLibrary.SingleFileKey("nes", romBlob.Hash);
+            var entry = new SyncedGame("Made up", "nes", "Made up.nes", new() { ["Made up.nes"] = romBlob }, null);
+
+            SyncBlob Save(string text)
+            {
+                var temp = Path.Combine(work, "save.tmp");
+                File.WriteAllText(temp, text);
+                var blob = SyncEngine.Hash(temp);
+                var place = Path.Combine(root, "Saves", "NES", "Made up", $"Save [{blob.Hash}].sav");
+                Directory.CreateDirectory(Path.GetDirectoryName(place)!);
+                File.Move(temp, place, overwrite: true);
+                return blob;
+            }
+            string ListOf(Guid device) => Path.Combine(root, "Devices", $"Phone [{device.ToString().ToUpperInvariant()}]", "catalog.json");
+            void Write(Guid device, ulong generation, SaveRevision save, Dictionary<string, ulong>? forgotten = null)
+            {
+                var catalog = new SyncCatalog(SyncLibrary.CurrentFormat, generation, device, new() { [key] = entry }, new() { [key] = new() { ["battery"] = save } })
+                { Forgotten = forgotten ?? new() };
+                Directory.CreateDirectory(Path.GetDirectoryName(ListOf(device))!);
+                File.WriteAllBytes(ListOf(device), SyncWire.Catalog(catalog));
+            }
+            SyncEngine.Result Sync() => new SyncEngine(work, pc, "PC", CancellationToken.None).Run(new[] { game }, new HashSet<Guid>(), null, _ => { });
+            SyncCatalog? Mine()
+            {
+                var file = SyncLibrary.CatalogFiles(root).Where(f => f.id == pc).Select(f => f.path).FirstOrDefault();
+                return file == null ? null : SyncLibrary.ParseCatalog(JsonDocument.Parse(File.ReadAllBytes(file)).RootElement);
+            }
+            var battery = Path.Combine(AppPaths.Saves, game.Id.ToString().ToUpperInvariant() + ".sav");
+            string Here() => File.Exists(battery) ? File.ReadAllText(battery) : "";
+
+            var old = new SaveRevision(Guid.NewGuid(), keeps, "Phone", new() { [keeps] = 1 }, DateTime.UtcNow.AddDays(-2), new() { ["sav"] = Save("older save") });
+            var newer = new SaveRevision(Guid.NewGuid(), leaves, "Phone", new() { [keeps] = 1, [leaves] = 1 }, DateTime.UtcNow.AddDays(-1), new() { ["sav"] = Save("newer save") });
+            Write(keeps, 1, old);
+            Write(leaves, 5, newer);
+            Sync();
+            Expect(Here() == "newer save", "the newest save is installed");
+
+            File.Delete(ListOf(leaves));
+            var waited = false;
+            try { Sync(); } catch (SyncException) { waited = true; }
+            Expect(waited, "a missing list nobody forgot is still waited for");
+            Write(keeps, 2, old, new() { [leaves.ToString().ToUpperInvariant()] = 4 });
+            waited = false;
+            try { Sync(); } catch (SyncException) { waited = true; }
+            Expect(waited, "a list newer than the one forgotten is still waited for");
+
+            Write(keeps, 3, old, new() { [leaves.ToString().ToUpperInvariant()] = 5 });
+            var result = Sync();
+            Expect(Here() == "newer save", "forgetting a phone keeps the newest save, not the older one still listed");
+            Expect(result.Conflicts.Count == 0 && result.Restored == 0, "no conflict, nothing replaced");
+            var mine = Mine();
+            Expect(mine != null && mine.Saves.TryGetValue(key, out var slots) && slots.TryGetValue("battery", out var listed)
+                && listed.Files["sav"] == newer.Files["sav"] && listed.Clock.GetValueOrDefault(leaves) == 1 && listed.Clock.GetValueOrDefault(pc) == 1, "this PC lists that save again");
+            result = Sync();
+            Expect(result.Uploaded == 0 && Mine()?.Generation == mine?.Generation, "the next sync has nothing to do");
+
+            var again = SyncLibrary.ParseCatalog(JsonDocument.Parse(SyncWire.Catalog(new SyncCatalog(2, 1, pc, new(), new()) { Forgotten = new() { ["X"] = 7 } })).RootElement);
+            Expect(again.Forgotten.GetValueOrDefault("X") == 7, "forgotten devices in this PC's own list are kept");
+            Expect(!Encoding.UTF8.GetString(SyncWire.Catalog(new SyncCatalog(2, 1, pc, new(), new()))).Contains("forgotten"), "nothing is written when none were");
+            var name = SyncLayout.Save("nes", new string('漢', 200), "battery", "sav", string.Concat(Enumerable.Repeat("👩‍👩‍👧‍👦", 60)), DateTime.UtcNow, romBlob.Hash);
+            Expect(name.Split('/').All(part => Encoding.UTF8.GetByteCount(part) <= 255) && !name.Contains('�'), "long titles and device names fit in 255 bytes");
+        }
+        catch (Exception error) { lines.Add("FAIL  " + error); failed = true; }
+        finally { try { Directory.Delete(work, recursive: true); } catch (Exception) { } }
+        lines.Add(failed ? "FAIL" : "PASS");
+        File.WriteAllLines(report, lines);
+        return failed ? 1 : 0;
+    }
+}

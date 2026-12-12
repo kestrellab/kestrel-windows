@@ -232,6 +232,18 @@ public sealed class SyncEngine
             if (catalog.Writer != id) throw new SyncException("The cloud catalog has the wrong device name.");
             if (!_catalogs.TryGetValue(id, out var seen) || catalog.Generation > seen.Generation) _catalogs[id] = catalog;
         }
+        // A list that is gone because the player forgot that device (on a phone) isn't waited for. Pass keeps the saves
+        // that only that list named.
+        var forgotten = new Dictionary<Guid, ulong>();
+        foreach (var (text, last) in _catalogs.Values.SelectMany(c => c.Forgotten))
+            if (Guid.TryParse(text, out var device)) forgotten[device] = Math.Max(last, forgotten.TryGetValue(device, out var other) ? other : 0);
+        foreach (var (device, last) in forgotten)
+        {
+            if (!_journal.Generations.TryGetValue(device, out var known) || known > last
+                || (_catalogs.TryGetValue(device, out var still) ? still.Generation : 0) >= known) continue;
+            _journal.Generations.Remove(device);
+            Log.Write("sync: a forgotten device's list is gone: " + Upper(device));
+        }
         foreach (var (id, generation) in _journal.Generations)
             if ((_catalogs.TryGetValue(id, out var catalog) ? catalog.Generation : 0) < generation)
                 throw new SyncException("The cloud folder is still catching up with a previous sync. Try again shortly.");
@@ -613,7 +625,12 @@ public sealed class SyncEngine
                 if (published != null && Same(published.Files, current.Blobs) && current.Blobs.Values.Any(Missing))
                     Upload(current.Blobs, current.Paths, Naming);
                 var alreadyPublished = published != null && Same(published.Files, current.Blobs) && !(basis != null && Includes(basis, published));
-                if (!Same(current.Blobs, basis?.Files) && Valid(name, current.Blobs) && (current.Blobs.Count > 0 || basis != null)
+                // The save here came from a device whose list is gone (it was forgotten), and no list left knows of it: it is
+                // listed again as following that version, or an older save still in the folder would replace it.
+                var known = JoinedClock(versions);
+                var unlisted = basis != null && !(versions.Count == 0 && current.Blobs.Count == 0)
+                    && basis.Clock.Any(pair => (known.TryGetValue(pair.Key, out var tick) ? tick : 0) < pair.Value);
+                if ((unlisted || !Same(current.Blobs, basis?.Files)) && Valid(name, current.Blobs) && (current.Blobs.Count > 0 || basis != null)
                     && !alreadyPublished && !versions.Any(v => Same(v.Files, current.Blobs)))
                 {
                     status("Uploading " + SlotTitle(name) + " of " + game.Title);
@@ -989,6 +1006,12 @@ public static class SyncWire
                 }
                 w.WriteEndObject();
             }
+            if (catalog.Forgotten.Count > 0)
+            {
+                w.WriteStartObject("forgotten");
+                foreach (var (device, last) in catalog.Forgotten.OrderBy(p => p.Key, StringComparer.Ordinal)) w.WriteNumber(device, last);
+                w.WriteEndObject();
+            }
             w.WriteEndObject();
         }
         return stream.ToArray();
@@ -1032,12 +1055,27 @@ public static class SyncLayout
 {
     public const string ReadMe = "Read me.txt";
 
-    public static string Clean(string text, string fallback = "Untitled")
+    /// At most 80 characters and `bytes` bytes of UTF-8: file systems on phones allow 255 bytes for a whole name.
+    public static string Clean(string text, string fallback = "Untitled", int bytes = 120)
     {
         var builder = new StringBuilder();
         foreach (var c in text) builder.Append("/\\:*?\"<>|".Contains(c) || char.IsControl(c) ? ' ' : c);
         var result = string.Join(' ', builder.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        if (result.Length > 80) result = result[..80];
+        // Whole characters only, as a reader sees them (an emoji can be several code units).
+        if (result.Length > 80 || Encoding.UTF8.GetByteCount(result) > bytes)
+        {
+            var kept = new StringBuilder();
+            int count = 0, used = 0;
+            var letters = System.Globalization.StringInfo.GetTextElementEnumerator(result);
+            while (letters.MoveNext())
+            {
+                var letter = letters.GetTextElement();
+                used += Encoding.UTF8.GetByteCount(letter);
+                if (++count > 80 || used > bytes) break;
+                kept.Append(letter);
+            }
+            result = kept.ToString();
+        }
         result = result.Trim('.', ' ');
         if (result.Length == 0) return fallback;
         var reserved = new[] { "CON", "PRN", "AUX", "NUL" }.Concat(Enumerable.Range(1, 9).SelectMany(i => new[] { "COM" + i, "LPT" + i }));
@@ -1071,8 +1109,8 @@ public static class SyncLayout
     {
         var ext = file switch { "sav" => ".sav", "state" => ".state", "png" => ".png", _ => "" };
         var stamp = (date == DateTime.MinValue ? DateTime.UtcNow : date).ToLocalTime().ToString("yyyy-MM-dd HH.mm", System.Globalization.CultureInfo.InvariantCulture);
-        return "Saves/" + Console(system) + "/" + Clean(title) + "/" + Clean(SyncEngine.SlotTitle(slot), "Save") + " - "
-            + Clean(device, "Device") + " - " + stamp + " [" + hash + "]" + ext;
+        return "Saves/" + Console(system) + "/" + Clean(title) + "/" + Clean(SyncEngine.SlotTitle(slot), "Save", 72) + " - "
+            + Clean(device, "Device", 56) + " - " + stamp + " [" + hash + "]" + ext;
     }
 
     public const string ReadMeText = """

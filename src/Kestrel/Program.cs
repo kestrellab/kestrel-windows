@@ -102,6 +102,12 @@ public static class Program
             // without the network (GameVerification, the package check).
             return Kestrel.Models.GameVerification.SelfCheck(args[1]);
         }
+        if (args.Length > 1 && args[0] == "--sync-check")
+        {
+            // `KestrelLab.exe --sync-check <report.txt>`: a made-up save synced between made-up devices, one of which is
+            // then forgotten (SyncEngine, the package check). Needs KESTREL_DATA_FOLDER set to a throwaway folder.
+            return Kestrel.Sync.SyncCheck.Run(args[1]);
+        }
         if (args.Length > 3 && args[0] == "--verify-file")
         {
             // `KestrelLab.exe --verify-file <game> <system> <report.txt>`: checks one game file against its No-Intro or

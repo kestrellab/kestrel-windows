@@ -45,6 +45,10 @@ public sealed record SyncCatalog(int Format, ulong Generation, Guid Writer, Dict
     /// BIOS, texture packs and manuals the device has ("bios", "textures", "manuals" -> path -> blob; docs/sync-format.md).
     public Dictionary<string, Dictionary<string, SyncBlob>> Extras { get; init; } = new();
 
+    /// Devices the player forgot (upper-case ID) and their lists' last generation: those lists are gone on purpose, so
+    /// nobody waits for them. Written by the device that forgot them; optional.
+    public Dictionary<string, ulong> Forgotten { get; init; } = new();
+
     public const string ConsoleKey = "console-saves";
 }
 
@@ -302,8 +306,12 @@ public sealed class SyncLibrary
         if (json.TryGetProperty("extras", out var extrasJson) && extrasJson.ValueKind == JsonValueKind.Object)
             foreach (var kind in extrasJson.EnumerateObject())
                 if (kind.Value.ValueKind == JsonValueKind.Object) extras[kind.Name] = ParseFiles(kind.Value);
+        var forgotten = new Dictionary<string, ulong>();
+        if (json.TryGetProperty("forgotten", out var gone) && gone.ValueKind == JsonValueKind.Object)
+            foreach (var device in gone.EnumerateObject())
+                if (device.Value.ValueKind == JsonValueKind.Number && device.Value.TryGetUInt64(out var last)) forgotten[device.Name] = last;
         return new SyncCatalog(json.GetProperty("format").GetInt32(), json.GetProperty("generation").GetUInt64(),
-            json.GetProperty("writer").GetGuid(), games, saves) { Extras = extras };
+            json.GetProperty("writer").GetGuid(), games, saves) { Extras = extras, Forgotten = forgotten };
     }
 
     private static SyncedGame ParseGame(JsonElement json) => new(

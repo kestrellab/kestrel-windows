@@ -122,6 +122,20 @@ Swift's default `JSONEncoder`:
 - `writer` must match the UUID in the file name.
 - Unknown top-level fields are skipped by older readers; unknown entries inside `saves` are rejected by them.
 
+### Forgotten devices (optional)
+
+```json
+"forgotten": { "<DEVICE UUID, upper case>": 41 }
+```
+
+- Top-level, optional, format stays 2. Written into its own catalog by the device where the player chose Forget; the
+  number is the last generation of the list it deleted. A device that rewrites its catalog keeps the entries it has.
+- A reader merges every catalog's `forgotten`, the highest number for each device. A list that is missing (or older) and
+  whose remembered generation is at or below that number isn't waited for: its journal entry is dropped.
+- The newest save may then be named by no list. When the remaining versions' joined clock doesn't cover the clock of the
+  version last seen in place, the local save is recorded again with that version as its parent, though its files are
+  unchanged; otherwise an older save still listed would replace it.
+
 ### Extras: BIOS, texture packs and manuals (optional)
 
 ```json
