@@ -32,6 +32,9 @@ public sealed class DeltaRewindHistory
 
     public int Count { get { lock (_lock) return _older.Count + (_head == null ? 0 : 1); } }
     public long BytesUsed { get { lock (_lock) return _bytesUsed + (_head?.Length ?? 0); } }
+    /// Checkpoints the budget holds at the changes' recent size (0 before the first).
+    public double Holds { get { lock (_lock) return _changeSize > 0 ? Budget / _changeSize : 0; } }
+    private double _changeSize;
     /// The changes' packing time and size, summed since the last Stats call (for KESTREL_PERF).
     private double _packSeconds;
     private long _packBytes;
@@ -62,6 +65,7 @@ public sealed class DeltaRewindHistory
                 _spare = _head;
                 _packSeconds += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds;
                 _packBytes += packed.Length;
+                _changeSize = _changeSize == 0 ? packed.Length : _changeSize * 0.9 + packed.Length * 0.1;
                 _packCount++;
             }
             _head = state;
@@ -101,6 +105,7 @@ public sealed class DeltaRewindHistory
             _head = null;
             _bytesUsed = 0;
             _spare = null;
+            _changeSize = 0;
             Unavailable = false;
         }
     }

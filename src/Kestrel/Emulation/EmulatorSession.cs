@@ -587,7 +587,13 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
                 frameStart = _clock.Elapsed.TotalSeconds;
                 continue;
             }
-            if (IsRewinding) IsRewinding = false;
+            if (IsRewinding)
+            {
+                IsRewinding = false;
+                if (_rewoundSteps > 0 && Environment.GetEnvironmentVariable("KESTREL_PERF") == "1")
+                    Log.Write($"rewind: back {_rewoundFrom - _frame} frames in {_rewoundSteps} steps");
+                _rewoundSteps = 0;
+            }
 
             // Fast-forward runs several frames per pass and keeps only the last one's sound, so the sound card still
             // sets the pace and the speed is the number of frames.
@@ -804,6 +810,8 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
     }
 
     private int _largeFailures;
+    private int _rewoundSteps;
+    private long _rewoundFrom;
 
     /// A checkpoint for the large-state consoles, once due: when the frame has `slack` seconds left for it, or
     /// regardless a whole interval late (or while fast-forwarding, which isn't paced). The interval keeps saving to
@@ -837,7 +845,9 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
         }
         _largeFailures = 0;
         _largeCost = _largeTaken++ == 0 ? cost : _largeCost * 0.8 + cost * 0.2;
-        _largeInterval = Math.Clamp((int)Math.Ceiling(_largeCost * fps * 20), RewindHistory.Interval, (int)(fps * 2));
+        // Also far enough apart that the budget holds about a minute (GameCube's changes run to megabytes).
+        var forMinute = _large.Holds > 0 ? 60 * fps / _large.Holds : 0;
+        _largeInterval = Math.Clamp((int)Math.Ceiling(Math.Max(_largeCost * fps * 20, forMinute)), RewindHistory.Interval, (int)(fps * 2));
         _largeDue = _frame + _largeInterval;
         var frame = _frame;
         _historyWork = _historyWork.ContinueWith(_ => _large.Append(state, frame), TaskScheduler.Default);
@@ -888,7 +898,8 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
         {
             var point = _large.TakeBack(_frame, long.MaxValue);
             if (point == null) { Thread.Sleep(5); return; }
-            if (!Core.Unserialize(point.State)) return;
+            if (!Core.Unserialize(point.State)) { Log.Write($"rewind: the core didn't take the checkpoint of frame {point.Frame}"); return; }
+            if (_rewoundSteps++ == 0) _rewoundFrom = _frame;
             _frame = point.Frame;
             _largeDue = 0;
         }
