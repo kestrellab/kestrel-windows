@@ -96,6 +96,8 @@ public static class AppPaths
     public static string SettingsFile => Path.Combine(Root, "settings.json");
     /// Battery saves: Saves\<game id>.sav, as on iOS.
     public static string Saves => Ensure(Path.Combine(Root, "Saves"));
+    /// Where F9 recordings go unless Settings names another folder (AppSettings.RecordingFolder).
+    public static string Recordings => Ensure(Path.Combine(Root, "Recordings"));
     /// Save states: States\<game id>\manual-<n>.state and .png, as on iOS.
     public static string States => Ensure(Path.Combine(Root, "States"));
     /// The player's own BIOS and firmware files for cores that need them. Kestrel Lab never supplies or fetches them.
@@ -171,6 +173,8 @@ public sealed class AppSettings
     /// Settings › Playing › Smooth frame pacing: games keep time with the monitor's refresh when their frame rate fits
     /// it, else with an even clock, instead of the sound card's bursts (EmulatorSession, DisplayClock). Off by default.
     public bool FollowDisplay { get; set; }
+    /// Settings › Recordings folder (F9 videos); null: AppPaths.Recordings, in the data folder (not Videos, on C:).
+    public string? RecordingFolder { get; set; }
     /// Settings › Playing › Performance profile (the iPhone's performanceProfile): "quality", "balanced" or "performance".
     public string PerformanceProfile { get; set; } = "balanced";
     /// Settings › Playing › Run-ahead (the iPhone's runAhead.frames): 0 off, 1 or 2 frames, for the consoles that can.

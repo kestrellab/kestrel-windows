@@ -76,6 +76,7 @@ public sealed class PlayerWindow : Window
     {
         _app = app;
         _session = session;
+        session.RecordingEnded += OnRecordingEnded;
         Title = $"{session.Game.DisplayTitle} - Kestrel Lab";
         Icon = app.Window.Icon;
         Background = Brushes.Black;
@@ -336,14 +337,14 @@ public sealed class PlayerWindow : Window
         catch (Exception error) { ShowToast("Couldn't save the screenshot"); Log.Write("screenshot: " + error.Message); }
     }
 
-    /// F9: starts or ends a recording of the game (picture and sound) as an MP4 in Videos\Kestrel Lab.
+    /// F9: starts or ends a recording of the game (picture and sound) as an MP4 in the recordings folder.
     private async void ToggleRecording()
     {
         if (_session.Recording)
         {
             ShowToast("Saving the video…");
             var path = await _session.StopRecordingAsync();
-            ShowToast(path != null ? "Video saved to Videos\\Kestrel Lab" : "Couldn't save the video");
+            ShowToast(path != null ? "Video saved to " + Path.GetFileName(Path.GetDirectoryName(path)) : "Couldn't save the video");
             return;
         }
         try
@@ -351,8 +352,11 @@ public sealed class PlayerWindow : Window
             await _session.StartRecordingAsync();
             ShowToast("Recording · F9 to stop");
         }
-        catch (Exception error) { ShowToast("Couldn't start recording"); Log.Write("record: " + error.Message); }
+        catch (Exception error) { ShowToast("Couldn't start recording: " + error.Message); Log.Write("record: " + error.Message); }
     }
+
+    private void OnRecordingEnded(string? path, string why) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        ShowToast(path != null ? $"Recording stopped ({why}); the video is saved" : $"Recording stopped ({why})"));
 
     private int _playedSeconds;
     private bool _autoSaving;

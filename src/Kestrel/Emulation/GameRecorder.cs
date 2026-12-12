@@ -26,6 +26,19 @@ public sealed unsafe class GameRecorder : IDisposable
     private volatile bool _failed;
     private long _framesQueued, _framesDropped;
 
+    /// Space a recording needs to start, and below which it stops by itself (keeping what it recorded).
+    private const long StartSpace = 2L << 30, StopSpace = 1L << 30;
+
+    /// The drive ran low on space: the recording wants ending (StopAsync), which keeps the video.
+    public bool StoppedItself => _lowSpace;
+    private volatile bool _lowSpace;
+
+    private static long FreeSpace(string path)
+    {
+        try { return new System.IO.DriveInfo(System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(path))!).AvailableFreeSpace; }
+        catch (Exception) { return long.MaxValue; }
+    }
+
     private sealed record Item(uint[]? Pixels, int Width, int Height, short[]? Sound, int Count, double Rate);
 
     private const int AudioRate = 48000;
@@ -42,7 +55,8 @@ public sealed unsafe class GameRecorder : IDisposable
     /// Starts a recording of pictures like this one (width × height shown at `aspect`), at the game's frame rate.
     public static GameRecorder Start(string path, int width, int height, float aspect, double fps)
     {
-        if (width <= 0 || height <= 0) throw new InvalidOperationException("There's no picture to record yet.");
+        if (width <= 0 || height <= 0) throw new InvalidOperationException("there's no picture to record yet");
+        if (FreeSpace(path) < StartSpace) throw new InvalidOperationException($"{System.IO.Path.GetPathRoot(path)} has less than 2 GB free");
         var scale = Math.Max(1, 1080 / height);
         var outHeight = Math.Min(2160, height * scale);
         var shape = aspect > 0 ? aspect : width / (double)height;
@@ -249,6 +263,11 @@ public sealed unsafe class GameRecorder : IDisposable
                 _spare.Add(pixels);
             }
             if (item.Width > 0) frames++; // a skipped picture still takes its place in time
+            if (frames % 120 == 0 && !_lowSpace && FreeSpace(Path) < StopSpace)
+            {
+                Log.Write("record: the drive is almost full; stopping, the video so far is kept");
+                _lowSpace = true;
+            }
 
             if (item.Sound is { } sound && item.Count >= 2 && item.Rate > 0)
             {

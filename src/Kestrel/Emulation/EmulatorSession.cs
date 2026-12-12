@@ -641,6 +641,11 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
             }
             if (Core.PendingAudio > input.Length) input = new short[Core.PendingAudio];
             count = Core.TakeAudio(input);
+            if (_recorder is { StoppedItself: true } full)
+            {
+                _recorder = null;
+                full.StopAsync().ContinueWith(done => RecordingEnded?.Invoke(done.Result, "the drive is almost full"));
+            }
             if (_recorder is { } recorder)
             {
                 // Recording: a GPU core shown straight in the window reads its picture back each frame (only now).
@@ -991,14 +996,20 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
     public bool Recording => _recorder != null;
     public DateTime? RecordingStarted => _recorder?.Started;
 
-    /// Starts recording the game to an MP4 in Videos\Kestrel Lab: its path, or an exception with the reason.
+    /// A recording that ended by itself (the drive ran low on space): the video's path (kept) and why. Raised on a
+    /// worker thread.
+    public event Action<string?, string>? RecordingEnded;
+
+    /// Starts recording the game to an MP4 in the recordings folder (Settings; else Recordings in the data folder):
+    /// its path, or an exception with the reason (no picture yet, or the drive is almost full).
     public Task<string> StartRecordingAsync() => Invoke(() =>
     {
         if (_recorder is { } running) return running.Path;
         Core.CaptureGpuFrame();
         int width, height;
         lock (Core.FrameLock) { width = Core.FrameWidth; height = Core.FrameHeight; }
-        var folder = AppPaths.Ensure(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Kestrel Lab"));
+        var chosen = AppSettings.Shared?.RecordingFolder;
+        var folder = string.IsNullOrWhiteSpace(chosen) ? AppPaths.Recordings : AppPaths.Ensure(chosen);
         var name = string.Concat(Game.DisplayTitle.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
         var path = Path.Combine(folder, $"{name} {DateTime.Now:yyyy-MM-dd HH.mm.ss}.mp4");
         var fps = Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
