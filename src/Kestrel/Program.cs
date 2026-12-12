@@ -102,6 +102,12 @@ public static class Program
             // without the network (GameVerification, the package check).
             return Kestrel.Models.GameVerification.SelfCheck(args[1]);
         }
+        if (args.Length > 1 && args[0] == "--vault-check")
+        {
+            // `KestrelLab.exe --vault-check <report.txt>`: made-up saves kept and put back by the save history (the
+            // package check). Needs KESTREL_DATA_FOLDER set to a throwaway folder.
+            return Kestrel.Models.SaveVault.SelfCheck(args[1]);
+        }
         if (args.Length > 1 && args[0] == "--sync-check")
         {
             // `KestrelLab.exe --sync-check <report.txt>`: a made-up save synced between made-up devices, one of which is

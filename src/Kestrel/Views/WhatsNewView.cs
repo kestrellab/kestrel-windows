@@ -15,18 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Video, "Record your games",
-            "Press F9 while playing, or choose Record in the pause menu, to save a video with sound. Screenshot is in the pause menu too."),
-        (Icons.History, "Undo load, and resume where you left off",
-            "Undo load in the pause menu goes back to the moment before you loaded a save. Settings › Playing › Resume where you left off starts each game at its newest save."),
-        (Icons.Drive, "Tidy your saves",
-            "In Load state, mark several saves with Space, X or a right-click and delete them together. Settings chooses how many automatic saves to keep."),
-        (Icons.Sliders, "Window and whole-number size",
-            "F11 switches a game between full screen and a window. Game settings has Whole-number size for even pixels on older consoles."),
-        (Icons.Play, "Desktop shortcuts",
-            "A game's page can put a shortcut on your desktop that opens straight into it."),
-        (Icons.Search, "Search in Settings",
-            "Type in the box at the top of Settings, or press Ctrl+F there, to find any setting."),
+        (Icons.History, "Save history",
+            "Each time you close a game, a copy of its own save is kept. The game's page has Save history: go back to an earlier save, name the ones that matter, or delete them."),
+        (Icons.Rewind, "Rewind on more consoles",
+            "Nintendo 64, GameCube, Wii, PSP, Dreamcast and Saturn games rewind now. Hold Backspace, or use the pause menu."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

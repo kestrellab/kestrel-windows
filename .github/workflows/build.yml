@@ -995,6 +995,15 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--verify-check', "$PWD/verify-check.txt" -Wait -PassThru
           if (Test-Path verify-check.txt) { Get-Content verify-check.txt } else { "no report" }
           if ($p.ExitCode -ne 0) { "::warning::Verified games check failed"; exit 1 }
+      # Save history: made-up saves kept after a session, put back, named and tidied.
+      - name: Save history check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/vault-check-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--vault-check', "$PWD/vault-check.txt" -Wait -PassThru
+          if (Test-Path vault-check.txt) { Get-Content vault-check.txt } else { "no report" }
+          if ($p.ExitCode -ne 0) { "::warning::Save history check failed"; exit 1 }
       # Cloud Sync: a made-up save between made-up devices, one of which is then forgotten (the newest save stays).
       - name: Cloud Sync check (report only)
         continue-on-error: true

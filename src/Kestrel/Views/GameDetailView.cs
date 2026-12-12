@@ -160,6 +160,8 @@ public sealed class GameDetailView : IPage
             cells.Children.Add(Focusable(Cell(_confirmImport ? "Replace the save? Choose the file" : card ? "Import memory card" : "Import save", Icons.LoadState),
                 () => _ = ImportSaveAsync(hasSave), 18, 1.03).Pad(5, 5, 5, 5));
         }
+        var versions = SaveVault.Versions(game.Id).Count;
+        cells.Children.Add(Focusable(Cell(versions == 0 ? "Save history" : $"Save history · {versions}", Icons.History), () => _app.Window.ShowSheet(new SaveHistoryView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
         // RetroAchievements (the iPhone's game page row): what the game had the last time it was played signed in.
         if (Emulation.Achievements.Available && Emulation.Achievements.ConsoleId(game.System) != null)
         {
@@ -500,7 +502,7 @@ public sealed class GameDetailView : IPage
         try
         {
             if (SaveImport.Problem(_game, path) is string problem) { _app.Window.ShowToast(problem); return; }
-            await Task.Run(() => SaveImport.Replace(_game, path));
+            await Task.Run(() => { SaveVault.KeepBefore(_game, "Before importing"); SaveImport.Replace(_game, path); });
             _app.Window.ShowToast("Imported. The game uses it the next time it starts.");
             Rebuild();
         }

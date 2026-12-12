@@ -439,6 +439,15 @@ public sealed partial class SettingsView : IPage
                 settings.Save();
                 Build();
             }, Icons.SaveState)));
+        if (Shows("Playing")) form.Children.Add(Section(null,
+            "A copy of a game's own save is kept each time you close it, so you can go back to an earlier one from the game's page. This is how many are kept for each game; ones you name are always kept.",
+            Row("Save history", Chevron(settings.SaveVersionsKept > 0 ? settings.SaveVersionsKept.ToString() : "Off"), () =>
+            {
+                var choices = AppSettings.SaveVersionsKeptChoices;
+                settings.SaveVersionsKept = choices[(Array.IndexOf(choices, settings.SaveVersionsKept) + 1) % choices.Length];
+                settings.Save();
+                Build();
+            }, Icons.History)));
 
         if (Shows("Library"))
         {

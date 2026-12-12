@@ -961,6 +961,7 @@ public sealed class AppModel
         player.Closed += (_, _) =>
         {
             game.PlaySeconds += (DateTime.UtcNow - started).TotalSeconds;
+            KeepSaves(game, started);
             Library.NotifyChanged();
             _playing = null;
             if (_restartWith is { } pending && pending.session == session)
@@ -987,6 +988,13 @@ public sealed class AppModel
         // The game window is up and showing the same screen: the launch window goes a moment later.
         Avalonia.Threading.DispatcherTimer.RunOnce(launch.Close, TimeSpan.FromMilliseconds(250));
     }
+
+    /// The game's saves into its history (SaveVault), once it has written the last of them.
+    private static void KeepSaves(Game game, DateTime started) => _ = System.Threading.Tasks.Task.Run(async () =>
+    {
+        await System.Threading.Tasks.Task.Delay(800);
+        SaveVault.KeepAfterPlaying(game, started);
+    });
 
     /// Full screen like the game's window, with the game's loading screen (cover, console, the hopping mark).
     private Window LaunchWindow(Game game) => new()
@@ -1034,6 +1042,7 @@ public sealed class AppModel
         {
             var seconds = (DateTime.UtcNow - started).TotalSeconds;
             game.PlaySeconds += seconds;
+            KeepSaves(game, started);
             Library.NotifyChanged();
             _playing = null;
             Audio.GamePlaying = false;

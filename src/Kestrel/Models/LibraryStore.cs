@@ -212,6 +212,9 @@ public sealed class AppSettings
     /// Automatic saves kept for each game (SaveStateStore.AutoLimit).
     public int AutoSavesKept { get; set; } = 40;
     public static readonly int[] AutoSavesKeptChoices = { 10, 20, 40, 100 };
+    /// Versions of a game's own save kept as it's closed (SaveVault); 0 is off. Named ones aren't counted.
+    public int SaveVersionsKept { get; set; } = 20;
+    public static readonly int[] SaveVersionsKeptChoices = { 0, 10, 20, 50 };
     /// A game goes on from its newest save state when it starts, and is saved as it's left.
     public bool ResumeGames { get; set; }
     /// Games open in a window instead of full screen (F11 changes it while playing).
