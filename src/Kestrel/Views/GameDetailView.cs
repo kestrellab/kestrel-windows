@@ -159,7 +159,13 @@ public sealed class GameDetailView : IPage
         var external = Emulation.ExternalEmulator.For(game.System);
         cells.Children.Add(Focusable(Cell(external != null ? $"{external.Name} folder" : "Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));
-        if (external == null)
+        if (StoresSaves(game.System))
+        {
+            // Kept in the console's own storage: exported together as a ZIP, for this game on another PC.
+            cells.Children.Add(Focusable(Cell("Export saves", Icons.SaveState), () => _ = ExportStorageAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            cells.Children.Add(Focusable(Cell("Import saves", Icons.LoadState), () => _ = ImportStorageAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+        }
+        else if (external == null)
         {
             // The in-game save as a file to keep or move, as on the iPhone's Save files: the PlayStation's is its memory card.
             var card = game.System == GameSystem.ps1;
@@ -513,6 +519,46 @@ public sealed class GameDetailView : IPage
             if (SaveImport.Problem(_game, path) is string problem) { _app.Window.ShowToast(problem); return; }
             await Task.Run(() => { SaveVault.KeepBefore(_game, "Before importing"); SaveImport.Replace(_game, path); });
             _app.Window.ShowToast("Imported. The game uses it the next time it starts.");
+            Rebuild();
+        }
+        catch (Exception error) { _app.Window.ShowToast("Couldn't import: " + error.Message); }
+    }
+
+    /// Consoles whose saves are in their own storage, found by the game's ID (ConsoleSaves).
+    private static bool StoresSaves(GameSystem system) => system is GameSystem.gamecube or GameSystem.wii or GameSystem.psp
+        or GameSystem.vita or GameSystem.wiiu or GameSystem.ps3 or GameSystem.nintendoSwitch;
+
+    private async Task ExportStorageAsync()
+    {
+        try
+        {
+            if (!await Task.Run(() => Emulation.ConsoleSaves.UnitsOf(_game).Count > 0)) { _app.Window.ShowToast("No saves on this PC for this game yet"); return; }
+            var file = await _app.Window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = $"Saves of {_game.DisplayTitle}",
+                SuggestedFileName = Path.GetFileNameWithoutExtension(_game.Path) + " saves.zip",
+            });
+            if (file?.TryGetLocalPath() is not string path) return;
+            var count = await Task.Run(() => Emulation.ConsoleSaves.Export(_game, path));
+            _app.Window.ShowToast(count > 0 ? "Saved " + Path.GetFileName(path) : "No saves on this PC for this game yet");
+        }
+        catch (Exception error) { _app.Window.ShowToast("Couldn't export: " + error.Message); }
+    }
+
+    /// Puts an exported ZIP's saves in place (or a GameCube .gci). The ones here are kept in Save history first.
+    private async Task ImportStorageAsync()
+    {
+        if (_app.Playing == _game.Id) { _app.Window.ShowToast("Close the game first: it would write over the imported save"); return; }
+        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"Saves for {_game.DisplayTitle}" });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
+        if (_app.Playing == _game.Id) { _app.Window.ShowToast("Close the game first: it would write over the imported save"); return; }
+        try
+        {
+            if (_game.System == GameSystem.gamecube && SaveImport.IsGci(path))
+                await Task.Run(() => { SaveVault.KeepBefore(_game, "Before importing"); SaveImport.Replace(_game, path); });
+            else if (!Emulation.ConsoleSaves.IsExport(path)) { _app.Window.ShowToast("That isn't a ZIP made with Export saves"); return; }
+            else await Task.Run(() => Emulation.ConsoleSaves.Import(_game, path));
+            _app.Window.ShowToast("Imported. Any save that was here is in Save history.");
             Rebuild();
         }
         catch (Exception error) { _app.Window.ShowToast("Couldn't import: " + error.Message); }
