@@ -80,7 +80,11 @@ public static class CompressedPackages
         var magic = new byte[4];
         file.ReadExactly(magic);
         List<(string name, long offset, long size)> raw;
-        if (magic.AsSpan().SequenceEqual("PFS0"u8)) raw = ReadPartition(file, 0, 0x18, out _);
+        if (magic.AsSpan().SequenceEqual("PFS0"u8))
+        {
+            raw = ReadPartition(file, 0, 0x18, out var data);
+            raw = raw.Select(e => (e.name, data + e.offset, e.size)).ToList();
+        }
         else
         {
             var head = Read(file, 0x100, 0x40);
