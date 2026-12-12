@@ -464,6 +464,7 @@ public sealed class LibraryStore
         var ps3Packages = new List<string>();
         var xboxContent = new List<string>();
         var vitaPackages = new List<string>();
+        var n3dsAddOns = new List<string>();
         foreach (var file in files)
         {
             if (!File.Exists(file)) continue;
@@ -472,6 +473,13 @@ public sealed class LibraryStore
             if (Emulation.XboxContent.Handles(file))
             {
                 xboxContent.Add(file);
+                Games.RemoveAll(g => string.Equals(g.Path, file, StringComparison.OrdinalIgnoreCase));
+                continue;
+            }
+            // A 3DS update or DLC goes into the 3DS core's SD card for its game, likewise.
+            if (Emulation.N3dsContent.IsAddOn(file))
+            {
+                n3dsAddOns.Add(file);
                 Games.RemoveAll(g => string.Equals(g.Path, file, StringComparison.OrdinalIgnoreCase));
                 continue;
             }
@@ -517,6 +525,12 @@ public sealed class LibraryStore
             var installed = Emulation.XboxContent.Install(xboxContent);
             AddOnsAdded += installed.Installed;
             Ps3InstallProblems.AddRange(installed.Problems);
+        }
+        if (n3dsAddOns.Count > 0)
+        {
+            var installed = Emulation.N3dsContent.Install(n3dsAddOns);
+            AddOnsAdded += installed.Installed;
+            Ps3InstallProblems.AddRange(installed.Problems.Select(problem => problem.TrimEnd('.')));
         }
         VitaInstallProblems = new List<string>();
         if (vitaPackages.Count > 0)

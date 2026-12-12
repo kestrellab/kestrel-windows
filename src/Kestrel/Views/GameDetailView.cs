@@ -270,7 +270,7 @@ public sealed class GameDetailView : IPage
             else if (Emulation.DiscShrink.For(game).Plan is { } shrink)
                 cells.Children.Add(Focusable(Cell($"Shrink to {shrink.Name}", Icons.Drive), () => _ = _app.ShrinkAsync(game), 18, 1.03).Pad(5, 5, 5, 5));
             // Consoles whose updates, DLC and saves are files of their own: they go where the emulator looks.
-            if (game.System is GameSystem.xbox360 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.ps3 or GameSystem.wiiu)
+            if (game.System is GameSystem.xbox360 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.ps3 or GameSystem.wiiu or GameSystem.n3ds)
                 cells.Children.Add(Focusable(Cell(game.System == GameSystem.xbox360 ? "Add updates, DLC or saves" : "Add updates or DLC", Icons.Plus),
                     () => _ = AddContentAsync(), 18, 1.03).Pad(5, 5, 5, 5));
 

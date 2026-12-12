@@ -17,6 +17,8 @@ public sealed class WhatsNewView : IPage
     {
         (Icons.Rewind, "Rewind with pictures",
             "Rewind in the pause menu shows the last minute or so as a strip of pictures. Pick a moment and play from there; Undo load takes you back."),
+        (Icons.Plus, "3DS updates and DLC",
+            "Add a 3DS game's update or DLC (.cia) like any file, or use Add updates or DLC on its page, and it's installed for that game."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

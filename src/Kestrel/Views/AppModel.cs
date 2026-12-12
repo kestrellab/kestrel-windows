@@ -560,11 +560,15 @@ public sealed class AppModel
             added += Library.Add(await Task.Run(() => Library.FindNew(folder, known)));
             // Xbox 360 title updates and DLC in the folder go to Xenia with the files.
             files.AddRange(await Task.Run(() => Emulation.XboxContent.FindIn(folder)));
+            // 3DS updates and DLC likewise, into the 3DS core's SD card.
+            files.AddRange(await Task.Run(() => FilesIn(folder).Where(Emulation.N3dsContent.IsAddOn).ToList()));
         }
         // Games first, so saves and manuals in the same drop find the games they belong to.
         var gameFiles = files.Where(path => SystemFile.Recognise(path) == null && !Manuals.IsManual(path) && !SaveImport.Handles(path)).ToList();
         if (gameFiles.Any(Emulation.Ps3Packages.IsPackage))
             Window.ShowToast("Installing the PS3 package with RPCS3… this can take a few minutes");
+        else if (gameFiles.Any(Emulation.N3dsContent.IsAddOn))
+            Window.ShowToast("Installing the 3DS update or DLC… a large one can take a few minutes");
         else if (gameFiles.Any(Emulation.XboxContent.IsInstallDisc))
             Window.ShowToast("Installing the Xbox 360 install disc for Xenia… this can take a few minutes");
         if (gameFiles.Count > 0)
