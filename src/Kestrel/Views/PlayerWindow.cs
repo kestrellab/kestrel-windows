@@ -24,7 +24,7 @@ public sealed class PlayerWindow : Window
     private TextBox? _cheatName, _cheatCode;
     /// A controller's way around the typed cheat's form.
     private PadWalk? _formWalk;
-    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, wholePixels, picture, fullScreen, graphics, core, coreOptions, controls, motion, motionPlayer, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, noInterlacing, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, wholePixels, picture, fullScreen, graphics, core, coreOptions, controls, motion, motionPlayer, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     /// Game settings › Controller layout: what each button does on this console, changeable while playing.
@@ -1533,6 +1533,7 @@ public sealed class PlayerWindow : Window
         if (GameLanguages.Supports(system)) _settingRows.Add(SettingRow.language);
         if (GamePreferences.Resolutions(_session.Game, _prefs) != null) _settingRows.Add(SettingRow.resolution);
         if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
+        if (GamePreferences.OnPcsx2(_session.Game, _prefs)) _settingRows.AddRange(new[] { SettingRow.widescreen, SettingRow.noInterlacing });
         if (system == GameSystem.wii) _settingRows.AddRange(new[] { SettingRow.wiiController, SettingRow.wiiMotionPlus, SettingRow.wiiSwing });
         if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
         if (TexturePacks.Option(system) != null) _settingRows.Add(SettingRow.hdTextures);
@@ -1574,6 +1575,7 @@ public sealed class PlayerWindow : Window
         SettingRow.fullScreen => "Full screen",
         SettingRow.resolution => "Internal resolution",
         SettingRow.widescreen => "Widescreen",
+        SettingRow.noInterlacing => "Sharper picture (no interlacing)",
         SettingRow.wiiController => "Wii controller",
         SettingRow.wiiMotionPlus => "MotionPlus",
         SettingRow.wiiSwing => "Swing with the right stick",
@@ -1607,6 +1609,7 @@ public sealed class PlayerWindow : Window
             SettingRow.resolution => GamePreferences.Resolutions(system) is { } r
                 ? GamePreferences.ResolutionTitle(system, _prefs.Resolution.Length > 0 ? _prefs.Resolution : r.standard) : "",
             SettingRow.widescreen => OnOff(_prefs.Widescreen),
+            SettingRow.noInterlacing => OnOff(_prefs.NoInterlacing),
             SettingRow.wiiController => _prefs.WiiController is { } chosen ? chosen.Title()
                 : "Suggested: " + WiiControls.Suggested(_session.Game.MediaId).Title(),
             SettingRow.wiiMotionPlus => OnOff(_prefs.MotionPlusFor()) + (_prefs.WiiMotionPlus == null ? " (default)" : ""),
@@ -1672,7 +1675,15 @@ public sealed class PlayerWindow : Window
                 var now = Array.IndexOf(choices, _prefs.Effect);
                 _prefs.Effect = choices[(now + step + choices.Length) % choices.Length];
                 break;
-            case SettingRow.widescreen: _prefs.Widescreen = !_prefs.Widescreen; break;
+            case SettingRow.widescreen:
+                _prefs.Widescreen = !_prefs.Widescreen;
+                // PCSX2 applies its patches as the game starts; Dolphin's hack takes effect at once.
+                if (system == GameSystem.ps2) ShowToast("Restart the game to see it. Not every game has a widescreen patch", 3);
+                break;
+            case SettingRow.noInterlacing:
+                _prefs.NoInterlacing = !_prefs.NoInterlacing;
+                ShowToast("Restart the game to see it. Not every game has this patch", 3);
+                break;
             case SettingRow.wiiController:
             {
                 // Each controller, then back to the game's suggestion.

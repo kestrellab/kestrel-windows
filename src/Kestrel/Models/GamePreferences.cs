@@ -29,8 +29,12 @@ public sealed class GamePreferences
     public bool WholePixels { get; set; }
     /// A value from Resolutions(system); empty is Kestrel Lab's default for the console.
     public string Resolution { get; set; } = "";
-    /// GameCube and Wii: Dolphin's widescreen hack.
+    /// GameCube and Wii: Dolphin's widescreen hack. PS2 on PCSX2: the core's own widescreen patch for the game, where
+    /// its list has one (read when the game starts).
     public bool Widescreen { get; set; }
+    /// PS2 on PCSX2: the core's own patches that take the interlacing out of a game's picture, where its list has one
+    /// (the iPhone's "Sharper picture"). On by default, as the core has it; read when the game starts.
+    public bool NoInterlacing { get; set; } = true;
     /// DS: the touch screen on top.
     public bool DsSwapScreens { get; set; }
     /// HD texture packs load when the game has one (TexturePacks); this turns them off without removing the pack.
@@ -110,6 +114,10 @@ public sealed class GamePreferences
         Resolutions(game.System) is { } resolution && Emulation.CoreChoice.For(game, preferences) is var core
             && (core == null || core == Emulation.CoreCatalog.CoreName(game.System)) ? resolution : null;
 
+    /// A PS2 game playing on PCSX2 (not moved to Play!), whose own patch list gives widescreen and no interlacing.
+    public static bool OnPcsx2(Game game, GamePreferences? preferences) =>
+        game.System == GameSystem.ps2 && (Emulation.CoreChoice.For(game, preferences) ?? Emulation.CoreCatalog.CoreName(GameSystem.ps2)) == "pcsx2_libretro";
+
     /// Settings › Playing › Performance profile (the iPhone's performanceProfile) for a game without a resolution of its
     /// own: Performance is the console's native resolution, Quality one step above Kestrel Lab's usual; Balanced (null)
     /// sets nothing.
@@ -136,7 +144,7 @@ public sealed class GamePreferences
     public static HashSet<string> ManagedKeys(GameSystem system)
     {
         var keys = new HashSet<string> { "dolphin_widescreen_hack", "melonds_screen_layout", "desmume_screens_layout",
-            Emulation.WiiControls.SwingOption, "dolphin_wiimote_continuous_scanning" };
+            Emulation.WiiControls.SwingOption, "dolphin_wiimote_continuous_scanning", "pcsx2_widescreen_hint", "pcsx2_nointerlacing_hint" };
         if (GameLanguages.For(system) is { } language) keys.Add(language.Key);
         if (Resolutions(system) is { } resolution) keys.Add(resolution.key);
         if (TexturePacks.Option(system) is string texture) keys.Add(texture);
@@ -154,6 +162,11 @@ public sealed class GamePreferences
         else if (Resolutions(system) is { } profiled && ProfileResolution(profiled, AppSettings.Shared?.PerformanceProfile) is string picked)
             options[profiled.key] = picked;
         if (system is GameSystem.gamecube or GameSystem.wii && Widescreen) options["dolphin_widescreen_hack"] = "enabled";
+        if (OnPcsx2(game, this))
+        {
+            options["pcsx2_widescreen_hint"] = Widescreen ? "enabled (16:9)" : "disabled";
+            options["pcsx2_nointerlacing_hint"] = NoInterlacing ? "enabled" : "disabled";
+        }
         if (system == GameSystem.wii)
         {
             options[Emulation.WiiControls.SwingOption] = Emulation.WiiControls.SwingValue(StickSwingFor());
