@@ -75,8 +75,8 @@ step. "Emu" steps are the emulators session's (cores, Emulation/*, hosted emulat
 | Q7 | Discord "now playing". **Done 2026-12-11** (application 1581065741187293307; tested: Discord accepted the connection and the activity) | Emu (App: the switch) | Opt-in, through Discord's local pipe; game and console, no file names |
 | Q8 | Desktop and Steam shortcuts | App | A shortcut that starts the game (`--play`), and an entry for Steam |
 | B1 | TV mode | App | An on-screen keyboard for every text box, controller file pickers, a big-screen home: no mouse or keyboard needed |
-| B2 | One in-game menu for every emulator | Emu | The pause menu (save, load, screenshot, settings, quit) over Xenia, RPCS3, Cemu, Vita3K, Ryujinx and Lichii |
-| B3 | Controls set once for every emulator | Emu | The player's mapping written into each hosted emulator's own config before it starts |
+| B2 | One in-game menu for every emulator. **Done 2026-12-11** (tested on Lichii with Mario Kart World: the card's Screenshot tile saves the paused picture; RPCS3 savestates wait for a PS3 game to test) | Emu | The pause menu (save, load, screenshot, settings, quit) over Xenia, RPCS3, Cemu, Vita3K, Ryujinx and Lichii |
+| B3 | Controls set once for every emulator. **Lichii done 2026-12-11** (tested: east and south swapped reached Lichii as 0=1,1=0); Ryujinx already follows the mapping; RPCS3, Cemu, Vita3K and Xenia wait for games to test | Emu | The player's mapping written into each hosted emulator's own config before it starts |
 | B4 | Save vault | App (Emu: hosted save paths) | Backups when a game closes, named versions, one-click restore, hosted emulators' saves included |
 | B5 | Verified games. **Done 2026-12-11** (Models/GameVerification.cs; tested on the owner's games: Super Mario Bros. and Road Rash 64 verified, Choplifter! verified as 7800, a .chd reported as unchecked) | Emu (App: the badge) | Checksums against No-Intro and Redump; a "verified" mark and a note on bad dumps |
 | B6 | One entry per game | App (Emu: shared memory card) | Multi-disc games as one entry with one memory card; regions and revisions grouped as versions |
@@ -85,7 +85,7 @@ step. "Emu" steps are the emulators session's (cores, Emulation/*, hosted emulat
 | B9 | Browse by genre, year and developer | App | From the metadata already fetched |
 | B10 | Updates and DLC for hosted emulators | App | In progress (Add updates or DLC) |
 | B11 | Convert to RVZ and CHD | Emu | Shrink disc images in place, from the game page |
-| B12 | Frame pacing | Emu | Follow the display (VSync, VRR) as an option; measure stutter; HDR later |
+| B12 | Frame pacing. **Done 2026-12-11** (tested on Super Mario Bros. at 144 Hz: late frames 31 per 5 s with sound pacing, 0 with Smooth frame pacing, longest gap 17 ms; App: the Settings switch) | Emu | Follow the display (VSync, VRR) as an option; measure stutter; HDR later |
 | B13 | Kid and kiosk modes | App | Hide settings, lock the library |
 | P1 | Languages | App | The iPhone's 9 languages (1,393 strings) |
 | P2 | Crash reports and a watchdog | Emu (App: the report screen) | A frozen game is caught and ended with its save kept |
