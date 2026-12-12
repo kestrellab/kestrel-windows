@@ -39,6 +39,8 @@ public sealed class SpotlightBackdrop : Grid
     {
         _games = games;
         _lower = -1;
+        // Looked for again: its cover may have been found since.
+        foreach (var id in _washes.Where(w => w.Value == null).Select(w => w.Key).ToList()) _washes.Remove(id);
     }
 
     /// The deck's position, in games: the game below it shows, the next fading in over it.

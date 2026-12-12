@@ -116,10 +116,17 @@ public sealed class JumpBackDeck : Canvas
         return (_style == DeckStyle.cinema ? 250 : 236) * k;
     }
 
+    private string _pictures = "";
+    private static string Stamp(string? picture) => picture != null && File.Exists(picture) ? $"+{File.GetLastWriteTimeUtc(picture).Ticks}" : "-";
+
     public void SetGames(IReadOnlyList<Game> games, int? select = null)
     {
-        var same = games.Count == _games.Count && games.Select(g => g.Id).SequenceEqual(_games.Select(g => g.Id));
+        // A cover found or chosen since is shown too.
+        var pictures = string.Join("|", games.Select(g => $"{g.Id}{Stamp(CoverArt.PathFor(g))}{Stamp(CoverArt.WidePath(g))}"));
+        var same = pictures == _pictures;
+        _pictures = pictures;
         _games = games;
+        if (!same) _heroes.Clear();
         if (!same) Rebuild();
         var at = Math.Clamp(select ?? Current, 0, Math.Max(0, games.Count - 1));
         _position = _target = at;
@@ -619,9 +626,11 @@ public sealed class JumpBackDeck : Canvas
                 {
                     // Darker only under the words: the cover keeps its own colours.
                     card.BookWidth = open;
-                    var from = Math.Max(0, Math.Min(cover, open - words - 32));
+                    // Beside a whole cover the shade starts at its edge; over a picture that fills the book it comes in softly.
+                    var soft = cover < open ? 18 : 130;
+                    var from = Math.Max(0, Math.Min(cover, open - words - 14 - soft));
                     card.SpineShade.Background = KTheme.Linear(new RelativePoint(0, 0.5, RelativeUnit.Relative), new RelativePoint(1, 0.5, RelativeUnit.Relative),
-                        (Colors.Transparent, from / open), (Colors.Black.Opacity(0.55), Math.Min(1, (from + 18) / open)));
+                        (Colors.Transparent, from / open), (Colors.Black.Opacity(0.55), Math.Min(1, (from + soft) / open)));
                 }
                 card.SpineShade.Width = open;
                 card.SpineShade.Height = h;
