@@ -17,6 +17,8 @@ public sealed class WhatsNewView : IPage
     {
         (Icons.Controller, "Console tiles",
             "The consoles in your Library are glass tiles with how many games each holds, and the theme glows softly behind them."),
+        (Icons.Cloud, "Space per console in Cloud Sync",
+            "Each console shows how much space all of its games and system files would take, before you choose."),
         (Icons.StarFill, "Hidden names stay hidden",
             "Hide game names now works with every game tile style, Own glow included."),
     };

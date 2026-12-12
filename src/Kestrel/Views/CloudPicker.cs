@@ -99,7 +99,7 @@ public sealed partial class SettingsView
         var files = _cloudFiles.GroupBy(f => f.System).ToDictionary(g => g.Key, g => g.ToList());
         var consoles = games.Keys.Union(files.Keys).OrderBy(s => s == SyncConsoles.Other).ThenBy(SyncConsoles.Label, StringComparer.OrdinalIgnoreCase).ToList();
         form.Children.Add(Section("Consoles",
-            "Open a console to mark its system files and games. What you mark stays marked while you look at the others; Add brings everything at once. Nothing already on this PC is replaced.",
+            "Each console shows the space everything not on this PC yet would take. Open one to mark its system files and games. What you mark stays marked while you look at the others; Add brings everything at once. Nothing already on this PC is replaced.",
             consoles.Count == 0 ? new[] { Labeled("Your other devices haven't synced anything here yet", "") } : consoles.Select(system =>
             {
                 var itsGames = games.GetValueOrDefault(system) ?? new();
@@ -109,6 +109,7 @@ public sealed partial class SettingsView
                 if (marked > 0) parts.Add(marked + " marked");
                 if (itsGames.Count > 0) parts.Add(Counted(itsGames.Count, "game", "games"));
                 if (itsFiles.Count > 0) parts.Add(Counted(itsFiles.Count, "system file", "system files"));
+                parts.Add(SpaceFor(itsGames, itsFiles));
                 return Row(SyncConsoles.Label(system), Chevron(string.Join(" · ", parts)), () => GoTo(CloudFromPrefix + system), Icons.Controller);
             }).ToArray()));
         var all = new ToggleSwitch { IsChecked = _app.Settings.SyncAllSystemFiles, OnContent = null, OffContent = null };
@@ -116,6 +117,13 @@ public sealed partial class SettingsView
         form.Children.Add(Section(null,
             "Off: BIOS, keys and firmware come only when you mark them. On: every sync brings all of them that this PC is missing.",
             Row("Bring all system files by themselves", all, () => all.IsChecked = !(all.IsChecked == true), Icons.Key)));
+    }
+
+    /// The room everything of a console's that isn't on this PC yet would take.
+    private string SpaceFor(IEnumerable<KeyValuePair<string, SyncedGame>> games, IEnumerable<SyncConsoles.Item> files)
+    {
+        var bytes = games.Where(g => !_cloudHere.Contains(g.Key)).Sum(g => g.Value.Files.Values.Sum(f => f.Size)) + files.Where(f => !f.Here).Sum(f => f.Size);
+        return bytes > 0 ? Game.FormatBytes(bytes) : "All on this PC";
     }
 
     private void BuildCloudFromConsole(StackPanel form, string system)
@@ -129,7 +137,7 @@ public sealed partial class SettingsView
         if (freeFiles.Count + freeGames.Count > 1)
         {
             var all = freeFiles.All(_app.CloudPickedFiles.Contains) && freeGames.All(_app.CloudPickedGames.Contains);
-            form.Children.Add(Section(null, null, Row(all ? "Unmark all" : "Mark all", Chevron(Counted(freeFiles.Count + freeGames.Count, "item", "items")), () =>
+            form.Children.Add(Section(null, null, Row(all ? "Unmark all" : "Mark all", Chevron(Counted(freeFiles.Count + freeGames.Count, "item", "items") + " · " + SpaceFor(games.Where(g => CanMark(g.Key, g.Value)), files.Where(f => f.Arrived))), () =>
             {
                 // Asked again: marks made since the page was drawn count.
                 if (freeFiles.All(_app.CloudPickedFiles.Contains) && freeGames.All(_app.CloudPickedGames.Contains))
@@ -222,7 +230,7 @@ public sealed partial class SettingsView
             games.Count == 0 ? new[] { Labeled("No games that can be sent", "") } : games.Select(group =>
             {
                 var sending = group.Count(g => chosen.Contains(g.Id));
-                return Row(group.Key.Name(), Chevron((sending > 0 ? sending + " marked · " : "") + Counted(group.Count(), "game", "games")),
+                return Row(group.Key.Name(), Chevron((sending > 0 ? sending + " marked · " : "") + Counted(group.Count(), "game", "games") + " · " + Game.FormatBytes(group.Sum(g => g.SizeBytes))),
                     () => GoTo(CloudToPrefix + group.Key.RawValue()), Icons.Controller);
             }).ToArray()));
     }
@@ -234,7 +242,7 @@ public sealed partial class SettingsView
         if (games.Count > 1)
         {
             var all = games.All(g => chosen.Contains(g.Id));
-            form.Children.Add(Section(null, null, Row(all ? "Unmark all" : "Mark all", Chevron(Counted(games.Count, "game", "games")), () =>
+            form.Children.Add(Section(null, null, Row(all ? "Unmark all" : "Mark all", Chevron(Counted(games.Count, "game", "games") + " · " + Game.FormatBytes(games.Sum(g => g.SizeBytes))), () =>
             {
                 var ids = games.Select(g => g.Id).ToHashSet();
                 var unmark = ids.All(chosen.Contains);
