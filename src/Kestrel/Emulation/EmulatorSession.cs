@@ -1044,7 +1044,11 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
             if (stall == EmulationWatchdog.Stall.noFrames) CrashReports.GameFroze(watchdog.Snapshot);
             Stalled?.Invoke(stall);
         };
-        watchdog.Recovered += seconds => Recovered?.Invoke(seconds);
+        watchdog.Recovered += seconds =>
+        {
+            CrashReports.GameFroze(null);
+            Recovered?.Invoke(seconds);
+        };
         Watchdog = watchdog;
         // Testing only (with KESTREL_TEST_SCRIPT): KESTREL_TEST_FREEZE="after,seconds" holds the game's thread, as a
         // frozen core would, `seconds` long from `after` seconds in.

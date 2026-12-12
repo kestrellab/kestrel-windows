@@ -118,7 +118,7 @@ public static class CrashReports
     public static string Folder => AppPaths.Ensure(Path.Combine(AppPaths.Root, "Crash Reports"));
     private static string RunningFile => Path.Combine(AppPaths.Logs, "running.json");
     private static readonly object Gate = new();
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// A report was added (on the thread that added it).
     public static event Action<CrashReport>? Added;
@@ -210,15 +210,16 @@ public static class CrashReports
     {
         var running = new Running
         {
-            GameId = game.Id, Title = game.DisplayTitle, System = game.System, Path = game.Path, SizeBytes = game.SizeBytes,
+            GameId = game.Id, Title = game.DisplayTitle, System = game.System, Path = game.Path, SizeBytes = SizeOf(game),
             MediaId = game.MediaId, Core = core, CoreVersion = coreVersion, Started = DateTime.Now, ProcessId = Environment.ProcessId,
             Online = online, CheatsOn = SafeCheats(game.Id),
         };
         WriteRunning(running);
     }
 
-    /// The watchdog saw the game frozen: noted in the record, so an app ended in Task Manager says so next time.
-    public static void GameFroze(string what)
+    /// The watchdog saw the game frozen (null: it moves again): noted in the record, so an app ended in Task Manager
+    /// says so next time.
+    public static void GameFroze(string? what)
     {
         lock (Gate)
         {
@@ -311,7 +312,8 @@ public static class CrashReports
         };
         report.Game.Add(new("File", Clean(name, game)));
         report.Game.Add(new("Extension", ext.Length > 0 ? ext.ToLowerInvariant() : "none"));
-        report.Game.Add(new("Size", $"{game.SizeBytes / 1048576.0:0.#} MB ({game.SizeBytes} bytes)"));
+        var size = SizeOf(game);
+        report.Game.Add(new("Size", $"{size / 1048576.0:0.#} MB ({size} bytes)"));
         if (!string.IsNullOrEmpty(game.MediaId)) report.Game.Add(new("Disc or title ID", game.MediaId));
         report.Engine.Add(new("Core", string.IsNullOrEmpty(coreVersion) ? core : $"{core} ({coreVersion})"));
         report.Engine.Add(new("Kestrel Lab", AppVersion.Display + (AppVersion.Commit is string commit ? $", {commit}" : "")));
@@ -334,6 +336,13 @@ public static class CrashReports
         if (LogSince(started, until) is { Length: > 0 } log)
             report.Logs.Add(new($"Kestrel Lab's log while the game ran (last {LogLines} lines at most)", Clean(log, game)));
         return report;
+    }
+
+    /// The library's size, or the file's own (a game opened straight from a file has none).
+    private static long SizeOf(Game game)
+    {
+        if (game.SizeBytes > 0) return game.SizeBytes;
+        try { return File.Exists(game.Path) ? new FileInfo(game.Path).Length : 0; } catch (Exception) { return 0; }
     }
 
     private static int SafeCheats(Guid game)
