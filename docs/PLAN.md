@@ -66,14 +66,14 @@ step. "Emu" steps are the emulators session's (cores, Emulation/*, hosted emulat
 | R1–R5 | Data safety. **Done 2026-12-11** (9552cd3) | App | .bak for library, settings, collections and controls; app-wide error handlers; scan adds on the UI thread; log rotation; README and PLAN brought up to date |
 | R6 | Save states record their core. **Done 2026-12-11** (tested: saved on Mesen, refused on FCEUmm with the sentence, loaded on Mesen again) | Emu | The core's name and version in each state; loading one from another core is refused with a sentence, not a crash |
 | R7 | Verified updates | App | When updates install themselves: a signature or hash check on what is downloaded |
-| Q1 | Save state polish | App (Emu: undo buffer) | Undo the last load or save, resume where you left off at launch, a slot count to choose, delete several at once |
-| Q2 | Integer scaling and a window | App | Whole-number scaling as a picture choice; a windowed/full screen toggle for the player |
+| Q1 | Save state polish. **Done 2026-12-12** (tested on Super Mario Bros.) | App (Emu: undo buffer) | Undo the last load or save, resume where you left off at launch, a slot count to choose, delete several at once |
+| Q2 | Integer scaling and a window. **Done 2026-12-12** (F11, Game settings › Whole-number size) | App | Whole-number scaling as a picture choice; a windowed/full screen toggle for the player |
 | Q3 | Fast-forward speed per game. **Done 2026-12-11** (tested: Settings 8x gave 455 fps, the game's own 3x gave 180 fps on Super Mario Bros.) | Emu (App: the row) | 2x to 8x, per game with a Settings default |
-| Q4 | Confirm leaving a game | App | As on the iPhone, when leaving with a controller |
+| Q4 | Confirm leaving a game. **Done 2026-12-12** | App | As on the iPhone, when leaving with a controller |
 | Q5 | Play time and recently played | App | Time per game on its page, a recently played row |
-| Q6 | Search in Settings | App | Type to find any setting |
+| Q6 | Search in Settings. **Done 2026-12-12** | App | Type to find any setting |
 | Q7 | Discord "now playing". **Done 2026-12-11** (application 1581065741187293307; tested: Discord accepted the connection and the activity) | Emu (App: the switch) | Opt-in, through Discord's local pipe; game and console, no file names |
-| Q8 | Desktop and Steam shortcuts | App | A shortcut that starts the game (`--play`), and an entry for Steam |
+| Q8 | Desktop and Steam shortcuts. **Desktop done 2026-12-12**; Steam left | App | A shortcut that starts the game (`--play`), and an entry for Steam |
 | B1 | TV mode | App | An on-screen keyboard for every text box, controller file pickers, a big-screen home: no mouse or keyboard needed |
 | B2 | One in-game menu for every emulator. **Done 2026-12-11** (tested on Lichii with Mario Kart World: the card's Screenshot tile saves the paused picture; RPCS3 savestates wait for a PS3 game to test) | Emu | The pause menu (save, load, screenshot, settings, quit) over Xenia, RPCS3, Cemu, Vita3K, Ryujinx and Lichii |
 | B3 | Controls set once for every emulator. **Lichii done 2026-12-11** (tested: east and south swapped reached Lichii as 0=1,1=0); Ryujinx already follows the mapping; RPCS3, Cemu, Vita3K and Xenia wait for games to test | Emu | The player's mapping written into each hosted emulator's own config before it starts |
