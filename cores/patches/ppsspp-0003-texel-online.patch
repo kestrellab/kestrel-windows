@@ -1,0 +1,45 @@
+Kestrel Lab: ad hoc server chosen by the frontend (KESTREL_PPSSPP_ADHOC_SERVER), and the shipped adhoc-servers.json /
+infra-dns.json used instead of downloads. From the iPhone's ppsspp-0003; on Windows the variable is read with
+GetEnvironmentVariableA, since the core's static C runtime keeps its own copy of the environment.
+
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index 50e9903..53c85c8 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -1,4 +1,9 @@
+ #include "ppsspp_config.h"
++#ifdef _WIN32
++// Kestrel Lab: declared here so windows.h stays out of this file.
++extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char *name, char *buffer, unsigned long size);
++static unsigned long kestrel_GetEnvironmentVariableA(const char *name, char *buffer, unsigned long size) { return GetEnvironmentVariableA(name, buffer, size); }
++#endif
+ #include "libretro/LibretroVR.h"
+ #include <array>
+ #include <cstring>
+@@ -1089,6 +1094,26 @@ static void check_variables(CoreParameter &coreParam)
+    else
+       g_Config.sProAdhocServer = changeProAdhocServer;
+ 
++   // Kestrel Lab: the frontend names the ad hoc server itself (any host from PPSSPP's own server list, or the
++   // player's custom one) in KESTREL_PPSSPP_ADHOC_SERVER, since a core option can only offer a fixed list. Read from
++   // the live process environment (this core's own C runtime keeps a copy taken when it was loaded).
++   {
++      char server[256] = "";
++#ifdef _WIN32
++      unsigned long length = kestrel_GetEnvironmentVariableA("KESTREL_PPSSPP_ADHOC_SERVER", server, sizeof(server));
++      if (length >= sizeof(server)) server[0] = 0;
++#else
++      if (const char *value = getenv("KESTREL_PPSSPP_ADHOC_SERVER")) snprintf(server, sizeof(server), "%s", value);
++#endif
++      if (server[0])
++         g_Config.sProAdhocServer = server;
++   }
++   // Kestrel Lab: the server list (adhoc-servers.json, which says which servers relay) and the infrastructure DNS
++   // list (infra-dns.json) are read from the files shipped in the system folder's PPSSPP directory, never downloaded
++   // (without the list every server ran peer to peer, without relay).
++   g_Config.sAdhocServerListUrl = "";
++   g_Config.bDontDownloadInfraJson = true;
++
+    g_Config.bTexHardwareScaling = g_Config.sTextureShaderName != "Off";
+ 
+    if (gpu && (g_Config.iTexScalingType != iTexScalingType_prev
