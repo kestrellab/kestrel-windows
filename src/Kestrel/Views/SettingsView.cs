@@ -15,7 +15,7 @@ namespace Kestrel.Views;
 
 /// Settings, laid out as the iOS Form: grouped sections with a header and a footer, in the iOS wording where the
 /// setting is the same and Windows wording where it isn't (library folders instead of imported copies).
-public sealed class SettingsView : IPage
+public sealed partial class SettingsView : IPage
 {
     private readonly AppModel _app;
     private readonly Border _root;
@@ -126,6 +126,7 @@ public sealed class SettingsView : IPage
         if (_detail == "Open-source licenses") BuildLicenses(form);
         else if (_detail == "Cloud Sync") BuildCloudSync(form);
         else if (_detail == AddGamesPage) BuildAddGames(form);
+        else if (_detail == HomeDesignPage) BuildHomeDesign(form);
         else if (_detail == ControlsPage) BuildControls(form);
         else if (_detail == SystemFilesPage) BuildSystemFiles(form);
         else if (_detail == ManualsPage) BuildManuals(form);
@@ -162,28 +163,6 @@ public sealed class SettingsView : IPage
             settings.Save();
             _app.Window.ShowHome();
         };
-        var shape = new ComboBox { ItemsSource = new[] { "Portrait", "Landscape" }, SelectedIndex = settings.LandscapeTiles ? 1 : 0, MinWidth = 140 };
-        shape.SelectionChanged += (_, _) =>
-        {
-            var landscape = shape.SelectedIndex == 1;
-            if (landscape == settings.LandscapeTiles) return;
-            settings.LandscapeTiles = landscape;
-            settings.Save();
-            _app.Window.ShowHome();
-            _app.Library.NotifyChanged();
-            if (landscape) _app.FetchCovers();
-        };
-        var styles = Enum.GetValues<TileStyle>();
-        var tileStyle = new ComboBox { ItemsSource = styles.Select(s => s.Title()).ToArray(), MinWidth = 140,
-            SelectedIndex = Array.IndexOf(styles, TileStyles.Parse(settings.TileStyle)) };
-        tileStyle.SelectionChanged += (_, _) =>
-        {
-            if (tileStyle.SelectedIndex < 0) return;
-            settings.TileStyle = styles[tileStyle.SelectedIndex].ToString();
-            settings.Save();
-            _app.Window.ShowHome();
-            _app.Library.NotifyChanged();
-        };
         var artModes = new[] { ("automatic", "Automatic"), ("box", "Box art"), ("wide", "Wide art") };
         var pageArt = new ComboBox { ItemsSource = artModes.Select(m => m.Item2).ToArray(), MinWidth = 140,
             SelectedIndex = Math.Max(0, Array.FindIndex(artModes, m => m.Item1 == settings.DetailArtMode)) };
@@ -196,13 +175,12 @@ public sealed class SettingsView : IPage
             if (settings.DetailArt != "box") _app.FetchCovers();
         };
         if (Shows("Display")) form.Children.Add(Section(null,
-            "Home layout: Library is Jump back in above your games; Console grid is a tab for each console with big tiles. A controller, the mouse and the keyboard work in both. Tile shape: Portrait shows box covers; Landscape shows wide game art from SteamGridDB (a game without any shows its cover). Game page artwork: the cover or the wide art that leads a game's page; Automatic shows the wide art when the game has a full wide picture and the box art when it doesn't. Tile style: Plain is the art alone; Card stock puts each game on a dark card; Own glow lights each tile in its game's colours; Game case gives a bevelled frame; Dark shelf sets the grid on a darker panel. Every style but Plain names the game under its tile. Hiding names shows covers only.",
+            "Home layout: Library is Jump back in above your games; Console grid is a tab for each console with big tiles. A controller, the mouse and the keyboard work in both. Home design has the colour theme, the game tiles and Jump back in, with a preview of your home screen before you apply them. Game page artwork: the cover or the wide art that leads a game's page; Automatic shows the wide art when the game has a full wide picture and the box art when it doesn't. Hiding names shows covers only.",
             Row("Home layout", layout, () => _app.CycleLayout()),
-            Row("Tile shape", shape, () => shape.SelectedIndex = 1 - shape.SelectedIndex),
-            Row("Tile style", tileStyle, () => tileStyle.SelectedIndex = (tileStyle.SelectedIndex + 1) % styles.Length),
+            Row("Home design", Chevron(KTheme.Palette.Label()), () => { _detail = HomeDesignPage; _focus = 0; Build(); }, Icons.StarFill),
             Row("Game page artwork", pageArt, () => pageArt.SelectedIndex = (pageArt.SelectedIndex + 1) % artModes.Length),
             Row("Hide game names in the grid", hideNames, () => hideNames.IsChecked = !(hideNames.IsChecked == true))));
-        if (Shows("Display")) BuildAppearance(form);
+        if (Shows("Display")) BuildAppIcon(form);
 
         // Each picker's sample picture shows its effect as it changes (iOS: the preview above the effect lists).
         var (handheldPreview, handheldOverlay) = EffectPreview("Handhelds", "EffectSampleHandheld.png", 160, 144, GameSystem.gba, settings.HandheldEffect);
@@ -1029,6 +1007,7 @@ public sealed class SettingsView : IPage
     private void GoBack()
     {
         StopCapture();
+        if (_detail == HomeDesignPage) DropDraft();
         if (_detail == null || _detail == _openedOn) _app.Window.CloseSheet();
         else { _detail = DetailSystem != null ? ControlsPage : null; _focus = 0; Build(); }
     }
@@ -1094,9 +1073,8 @@ public sealed class SettingsView : IPage
 
     private static readonly string[] AppIcons = { "Classic", "Neon", "Dusk", "Crimson", "Sakura", "Emerald", "Arctic", "Onyx", "Daybreak" };
 
-    private void BuildAppearance(StackPanel form)
+    private void BuildColourTheme(StackPanel form)
     {
-        var settings = _app.Settings;
         var palettes = Enum.GetValues<ThemePalette>();
         var grid = new UniformGrid { Columns = 3, Margin = new Thickness(8) };
         foreach (var palette in palettes)
@@ -1127,7 +1105,12 @@ public sealed class SettingsView : IPage
         var next = palettes[(Array.IndexOf(palettes, KTheme.Palette) + 1) % palettes.Length];
         form.Children.Add(Section("Colour theme", "Colours for the whole app, as on the iPhone. Saved on this PC only.",
             grid, Row("Theme", Chevron(KTheme.Palette.Label()), () => SetPalette(next), Icons.StarFill)));
+    }
 
+    /// The window's icon (Settings › Display).
+    private void BuildAppIcon(StackPanel form)
+    {
+        var settings = _app.Settings;
         var follows = new ToggleSwitch { IsChecked = settings.IconFollowsTheme, OnContent = null, OffContent = null };
         follows.IsCheckedChanged += (_, _) =>
         {
@@ -1171,7 +1154,6 @@ public sealed class SettingsView : IPage
     private void SetPalette(ThemePalette palette)
     {
         _app.Settings.ColorTheme = palette.ToString();
-        _app.Settings.Save();
         _app.Window.ApplyTheme();
         Build();
     }
