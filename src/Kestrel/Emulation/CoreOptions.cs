@@ -93,6 +93,9 @@ public static class CoreOptions
         // Saturn (Yabause): with no Saturn BIOS in System files it starts its built-in stand-in BIOS by itself.
         ["yabause_force_hle_bios"] = "disabled",
 
+        // Arcade (MAME): games made for an upright screen are turned by MAME itself; its usual choice leaves that to the
+        // host, which would show them lying on their side.
+        ["mame_rotation_mode"] = "internal",
         // Home computers (iOS Computers.optionDefaults and secondSetOptionDefaults). Each core's keys are its own, so these
         // reach no other core. What a player would hit by accident is off: the cores' own on-screen keyboards, status
         // bars and hotkeys; tapes and disks start by themselves. Options that follow the game file are

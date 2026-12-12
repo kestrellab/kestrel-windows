@@ -27,6 +27,7 @@ public sealed class MainWindow : Window
     private readonly TextBlock _toastText;
     private DispatcherTimer? _toastTimer;
     private IPage? _home;
+    private bool _taskbarDue;
     private ConsoleGridView? _grid;
     private HomeView? _touch;
     private IPage? _sheet;
@@ -90,6 +91,10 @@ public sealed class MainWindow : Window
         Model.Library.Changed += () =>
         {
             _home?.Refresh();
+            if (_taskbarDue) return;
+            // Several changes in a row are one new taskbar menu, after the window has drawn.
+            _taskbarDue = true;
+            DispatcherTimer.RunOnce(() => { _taskbarDue = false; JumpList.Update(Model.Settings, Model.Library); }, TimeSpan.FromSeconds(2));
         };
         var started = false;
         Opened += async (_, _) =>
@@ -102,6 +107,7 @@ public sealed class MainWindow : Window
             Emulation.CrashReports.Added += _ => Dispatcher.UIThread.Post(Model.OfferCrashReport);
             Model.OfferCrashReport();
             if (Model.Locked) Model.ApplyKidMode(); else Model.ApplyWindowMode();
+            if (!Model.Locked) DispatcherTimer.RunOnce(() => JumpList.Update(Model.Settings, Model.Library), TimeSpan.FromSeconds(3));
             // The welcome tour for a first start, What's New after an update (it records the version silently on a
             // fresh install, so it is asked either way).
             var whatsNew = WhatsNewView.ShouldShow(Model);
@@ -115,17 +121,9 @@ public sealed class MainWindow : Window
                 ShowSheet(settings);
                 foreach (var step in steps.Skip(steps.Length == 1 ? 1 : 0)) settings.Navigate(step);
             }
-            if (Program.PlayOnStart is string file)
-            {
-                // A game already in the library is played as itself, with its covers, saves, settings and cheats (whatever
-                // its console: a file alone doesn't always say).
-                var known = Model.Library.Games.FirstOrDefault(g => string.Equals(Path.GetFullPath(g.Path), file, StringComparison.OrdinalIgnoreCase));
-                if (!File.Exists(file) && !Directory.Exists(file)) ShowToast("That game's file isn't there. Is its drive connected?");
-                else if (known != null) await Model.PlayAsync(known);
-                else if (RomIdentifier.Classify(file) is GameSystem system)
-                    await Model.PlayAsync(new Game { Title = ConsoleFolders.TitleFor(file, system), System = system, Path = file });
-                else ShowToast("Kestrel Lab can't tell which console that file is for. Add it to the library first.");
-            }
+            // From here on a second start is answered here (a shortcut, the taskbar menu).
+            SingleInstance.Handler = request => _ = Model.TakeOverAsync(request);
+            if (Program.PlayOnStart is string file) await Model.PlayFileAsync(file);
             await Model.RescanAsync();
             Model.TidyDriveScanOnce();
             // The test script drives the main window unless a game was started (the player runs it then).

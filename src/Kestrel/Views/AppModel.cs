@@ -1101,6 +1101,47 @@ public sealed partial class AppModel
         if (_joining is { } stuck) { _joining = null; await stuck.session.DeclineAsync("the game didn't start on their PC"); }
     }
 
+    /// A game file from a shortcut, the taskbar menu or another program (--play).
+    public async Task PlayFileAsync(string file)
+    {
+        // A game already in the library is played as itself, with its covers, saves, settings and cheats (whatever its
+        // console: a file alone doesn't always say).
+        var known = Known(file);
+        if (!File.Exists(file) && !Directory.Exists(file)) Window.ShowToast("That game's file isn't there. Is its drive connected?");
+        else if (known != null) await PlayAsync(known);
+        else if (RomIdentifier.Classify(file) is GameSystem system)
+            await PlayAsync(new Game { Title = ConsoleFolders.TitleFor(file, system), System = system, Path = file });
+        else Window.ShowToast("Kestrel Lab can't tell which console that file is for. Add it to the library first.");
+    }
+
+    private Game? Known(string file) =>
+        Library.Games.FirstOrDefault(g => string.Equals(Path.GetFullPath(g.Path), file, StringComparison.OrdinalIgnoreCase));
+
+    /// Kestrel Lab was started again while this one is open (SingleInstance): come to the front, with the game asked for.
+    public async Task TakeOverAsync(SingleInstance.Request request)
+    {
+        Log.Write("second start: " + (request.Play == null ? "shown" : "asked for a game") + (Playing != null ? ", one is being played" : ""));
+        var windows = (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Windows;
+        if (Playing != null || _launching)
+        {
+            // One game at a time. The game (or its loading screen) comes forward and goes on.
+            var front = windows?.FirstOrDefault(w => w.IsVisible && w is PlayerWindow or HostedPlayerWindow) ?? windows?.FirstOrDefault(w => w.IsVisible && w != Window) ?? Window;
+            if (front.WindowState == WindowState.Minimized) front.WindowState = Settings.WindowedGames ? WindowState.Normal : WindowState.FullScreen;
+            front.Activate();
+            if (request.Play == null || Known(request.Play)?.Id == Playing) return;
+            const string busy = "Close this game first, then start the other one";
+            if (front is PlayerWindow player) player.ShowToast(busy, 3);
+            else if (front is HostedPlayerWindow hosted) hosted.ShowToast(busy);
+            return;
+        }
+        if (Window.WindowState == WindowState.Minimized) { Window.WindowState = WindowState.Normal; ApplyWindowMode(); }
+        Window.Activate();
+        // Another build (an older or newer folder) can't open beside this one.
+        if (!string.Equals(request.Exe, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+            Window.ShowToast($"Kestrel Lab {AppVersion.Display} is already open. Close it first to open {request.Version}.");
+        if (request.Play is string file) await PlayFileAsync(file);
+    }
+
     public async Task PlayAsync(Game game)
     {
         if (_launching) return;

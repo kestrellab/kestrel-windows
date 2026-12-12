@@ -221,6 +221,8 @@ public sealed class AppSettings
     public bool ResumeGames { get; set; }
     /// Games open in a window instead of full screen (F11 changes it while playing).
     public bool WindowedGames { get; set; }
+    /// The taskbar button's menu lists the games played last (JumpList).
+    public bool TaskbarRecent { get; set; } = true;
     /// TV mode: the library fills the screen and everything is drawn larger, for a controller from the sofa.
     public bool TvMode { get; set; }
     public static readonly int[] AutoSaveChoices = { 0, 10, 30, 60, 120 };

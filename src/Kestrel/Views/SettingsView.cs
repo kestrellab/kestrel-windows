@@ -457,6 +457,12 @@ public sealed partial class SettingsView : IPage
             "A game you have from several regions or in several revisions is shown once; its page switches between them. Each keeps its own saves.",
             Row("Group versions of a game", grouped, () => grouped.IsChecked = !(grouped.IsChecked == true))));
 
+        var taskbar = new ToggleSwitch { IsChecked = settings.TaskbarRecent, OnContent = null, OffContent = null };
+        taskbar.IsCheckedChanged += (_, _) => { settings.TaskbarRecent = taskbar.IsChecked == true; settings.Save(); JumpList.Update(settings, _app.Library); };
+        if (Shows("Library")) form.Children.Add(Section(null,
+            "Right-click Kestrel Lab's taskbar button for the games you played last.",
+            Row("Recent games in the taskbar menu", taskbar, () => taskbar.IsChecked = !(taskbar.IsChecked == true))));
+
         if (Shows("Library")) form.Children.Add(Section("Box art",
             "Covers are looked up by the game's name in the libretro-thumbnails collection on GitHub; only the name is sent. Your own picture wins: put a PNG or JPG with the same name beside the game, or in the Covers folder in the data folder.",
             Row("Find box art online", covers, () => covers.IsChecked = !(covers.IsChecked == true)),
@@ -764,10 +770,12 @@ public sealed partial class SettingsView : IPage
         if (adopted)
         {
             // Start again on the data found there.
+            SingleInstance.Release();
             if (Environment.ProcessPath is string exe) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false });
             (Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
             return;
         }
+        SingleInstance.Follow();
         // Write this session's library and settings to the folder now in use.
         _app.Settings.Save();
         _app.Library.Save();

@@ -18,7 +18,7 @@ public static class DesktopShortcut
         try
         {
             link.SetPath(exe);
-            link.SetArguments($"--play \"{Path.GetFullPath(game.Path)}\"");
+            link.SetArguments(PlayArguments(game));
             link.SetWorkingDirectory(Path.GetDirectoryName(exe)!);
             link.SetDescription("Play in Kestrel Lab");
             link.SetIconLocation(Icon(game) ?? exe, 0);
@@ -26,6 +26,38 @@ public static class DesktopShortcut
         }
         finally { Marshal.ReleaseComObject(link); }
         return path;
+    }
+
+    public static string PlayArguments(Game game) => $"--play \"{Path.GetFullPath(game.Path)}\"";
+
+    /// A link to a game that isn't a file, for the taskbar menu (JumpList), with the game's name as its title.
+    internal static object Link(Game game, string arguments)
+    {
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Kestrel Lab's own file wasn't found");
+        var shell = new ShellLink();
+        var link = (IShellLinkW)shell;
+        link.SetPath(exe);
+        link.SetArguments(arguments);
+        link.SetWorkingDirectory(Path.GetDirectoryName(exe)!);
+        link.SetDescription("Play in Kestrel Lab");
+        link.SetIconLocation(KeptIcon(game) ?? exe, 0);
+        var title = new PropertyKey { Format = new Guid("F29F85E0-4FF9-1068-AB91-08002B27B3D9"), Id = 2 };
+        var value = new PropertyText { Type = 31 /* VT_LPWSTR */, Text = Marshal.StringToCoTaskMemUni(game.DisplayTitle) };
+        try
+        {
+            var store = (IPropertyStore)shell;
+            store.SetValue(ref title, ref value);
+            store.Commit();
+        }
+        finally { Marshal.FreeCoTaskMem(value.Text); }
+        return shell;
+    }
+
+    /// The cover's icon made before, unless the cover is newer.
+    private static string? KeptIcon(Game game)
+    {
+        var file = Path.Combine(AppPaths.Root, "Shortcuts", game.Id.ToString().ToUpperInvariant() + ".ico");
+        return File.Exists(file) && CoverArt.PathFor(game) is string cover && File.GetLastWriteTimeUtc(file) >= File.GetLastWriteTimeUtc(cover) ? file : Icon(game);
     }
 
     /// The cover as a 256-pixel icon (a PNG inside an .ico); null without a cover.
@@ -59,7 +91,7 @@ public static class DesktopShortcut
     private class ShellLink { }
 
     [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
-    private interface IShellLinkW
+    internal interface IShellLinkW
     {
         void GetPath(IntPtr file, int size, IntPtr data, uint flags);
         void GetIDList(out IntPtr list);
@@ -79,6 +111,23 @@ public static class DesktopShortcut
         void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string text, uint reserved);
         void Resolve(IntPtr window, uint flags);
         void SetPath([MarshalAs(UnmanagedType.LPWStr)] string text);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PropertyKey { public Guid Format; public uint Id; }
+
+    /// A PROPVARIANT holding text (24 bytes on 64-bit Windows).
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PropertyText { public ushort Type, R1, R2, R3; public IntPtr Text, Rest; }
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99")]
+    private interface IPropertyStore
+    {
+        void GetCount(out uint count);
+        void GetAt(uint index, out PropertyKey key);
+        void GetValue(ref PropertyKey key, out PropertyText value);
+        void SetValue(ref PropertyKey key, ref PropertyText value);
+        void Commit();
     }
 
     [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("0000010b-0000-0000-C000-000000000046")]

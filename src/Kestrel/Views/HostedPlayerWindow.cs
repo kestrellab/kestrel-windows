@@ -654,7 +654,7 @@ public sealed class HostedPlayerWindow : Window
     }
 
     /// Toasts show only while the card is up or before the game draws (the game's window covers this one otherwise).
-    private void ShowToast(string message)
+    internal void ShowToast(string message)
     {
         if (TestScripts.Script != null) Log.Write("toast: " + message);
         _toastText.Text = message;

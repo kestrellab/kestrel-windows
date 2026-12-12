@@ -12,7 +12,7 @@ public sealed unsafe class LibretroCore : IDisposable
     // MARK: libretro.h
 
     private const uint EnvExperimental = 0x10000;
-    private const uint EnvGetCanDupe = 3, EnvSetMessage = 6, EnvShutdown = 7, EnvSetPerformanceLevel = 8, EnvGetSystemDirectory = 9,
+    private const uint EnvSetRotation = 1, EnvGetCanDupe = 3, EnvSetMessage = 6, EnvShutdown = 7, EnvSetPerformanceLevel = 8, EnvGetSystemDirectory = 9,
         EnvSetPixelFormat = 10, EnvSetInputDescriptors = 11, EnvGetVariable = 15, EnvSetVariables = 16, EnvGetVariableUpdate = 17,
         EnvSetSupportNoGame = 18, EnvGetLogInterface = 27, EnvGetSaveDirectory = 31, EnvSetSystemAvInfo = 32,
         EnvSetSubsystemInfo = 34, EnvSetControllerInfo = 35, EnvSetMemoryMaps = 36, EnvSetGeometry = 37, EnvGetLanguage = 39,
@@ -716,6 +716,12 @@ public sealed unsafe class LibretroCore : IDisposable
     {
         switch (command)
         {
+            case EnvSetRotation:
+                // Only Flycast (upright NAOMI and Atomiswave games) is turned here. The others turn their own picture
+                // when the host says no: WonderSwan itself, MAME with mame_rotation_mode.
+                if (_name != "flycast_libretro" || data == null) return false;
+                Rotation = (int)(*(uint*)data & 3);
+                return true;
             case EnvGetCanDupe:
                 if (data != null) *(byte*)data = 1;
                 return true;
@@ -998,11 +1004,40 @@ public sealed unsafe class LibretroCore : IDisposable
     /// Time spent copying GPU frames back for display (Stopwatch ticks), for the speed log.
     public long PictureCopyTicks;
 
+    /// Quarter turns counter-clockwise the core asks for (SET_ROTATION). A turned picture is read back and turned here
+    /// instead of going straight to the window; the aspect ratio the core reports is already the turned one.
+    public int Rotation { get; private set; }
+
+    /// Frame, turned by Rotation. Under FrameLock, after a frame was read into it.
+    private void TurnFrame()
+    {
+        if (Rotation == 0) return;
+        int width = FrameWidth, height = FrameHeight;
+        var source = Frame;
+        var turned = new uint[width * height];
+        for (var y = 0; y < height; y++)
+        {
+            var row = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                var to = Rotation switch
+                {
+                    1 => (width - 1 - x) * height + y,
+                    2 => (height - 1 - y) * width + width - 1 - x,
+                    _ => x * height + height - 1 - y,
+                };
+                turned[to] = source[row + x];
+            }
+        }
+        Frame = turned;
+        if (Rotation != 2) (FrameWidth, FrameHeight) = (height, width);
+    }
+
     private void ReadGpuFrame(int width, int height)
     {
         if (_vk != null) { ReadVulkanFrame(width, height); return; }
         if (_gl == null) return;
-        if (Presenter is { Active: true } presenter)
+        if (Rotation == 0 && Presenter is { Active: true } presenter)
         {
             var presented = System.Diagnostics.Stopwatch.GetTimestamp();
             var shown = presenter.Present(_gl, width, height);
@@ -1030,6 +1065,7 @@ public sealed unsafe class LibretroCore : IDisposable
             FrameHeight = height;
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             _gl.ReadFrame(Frame, width, height);
+            TurnFrame();
             PictureCopyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
             FrameSerial++;
         }
@@ -1092,6 +1128,7 @@ public sealed unsafe class LibretroCore : IDisposable
                 Frame = target;
                 FrameWidth = width;
                 FrameHeight = height;
+                TurnFrame();
                 FrameSerial++;
             }
         }

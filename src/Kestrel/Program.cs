@@ -192,6 +192,7 @@ public static class Program
         }
         if (args.Length > 1 && args[0] == "--play") PlayOnStart = Path.GetFullPath(args[1]);
         if (args.Length > 1 && args[0] == "--open") OpenOnStart = args[1];
+        if (!Models.SingleInstance.Claim(PlayOnStart)) return 0;
         try { Models.Log.Write("Kestrel Lab " + Models.AppVersion.Full); } catch (Exception) { }
         // RetroAchievements signs in with its saved token, if there is one; with none it loads nothing.
         Kestrel.Emulation.Achievements.Start();
@@ -245,6 +246,7 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new MainWindow();
+            desktop.Exit += (_, _) => Kestrel.Models.SingleInstance.Release();
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
         }
         base.OnFrameworkInitializationCompleted();

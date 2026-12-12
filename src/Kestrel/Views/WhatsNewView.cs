@@ -15,12 +15,12 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Cloud, "Safer Cloud Sync",
-            "A save you make while a sync is running is never replaced by an older one from another device."),
-        (Icons.Info, "Frozen games and crash reports",
-            "If a game freezes you can wait, or end it and keep its save. A report of what went wrong is kept in Settings › About; you choose whether to send it."),
-        (Icons.Wifi, "How to play online",
-            "Short guides for each console, in Settings › Playing › Online."),
+        (Icons.Info, "One Kestrel Lab at a time",
+            "Opening it again, or starting a game from a shortcut, uses the one that's already open, so two can't write over each other's saves."),
+        (Icons.Controller, "Recent games in the taskbar",
+            "Right-click Kestrel Lab's taskbar button to start a game you played lately. Turn it off in Settings › Library."),
+        (Icons.Video, "Upright arcade games",
+            "Arcade games made for an upright screen are no longer shown lying on their side."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

@@ -2181,7 +2181,7 @@ public sealed class PlayerWindow : Window
         finally { _timelineOpening = false; }
     }
 
-    private void ShowToast(string message, double seconds = 1.6)
+    internal void ShowToast(string message, double seconds = 1.6)
     {
         if (TestScript != null) Log.Write("toast: " + message);
         _toastText.Text = message;

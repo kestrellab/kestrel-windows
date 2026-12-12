@@ -479,6 +479,7 @@ public static class CrashReports
         try
         {
             var exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "KestrelLab.exe");
+            SingleInstance.Release();
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory });
             Log.Write("restart: a new Kestrel Lab was started; this one ends");
         }
