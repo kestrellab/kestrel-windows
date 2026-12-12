@@ -36,8 +36,21 @@ public sealed class GameDetailView : IPage
             BorderThickness = new Thickness(1),
             BoxShadow = KTheme.SheetShadow,
         };
+        // Shrink's progress: its own cell's words while it runs, the whole page when it starts or ends.
+        var shrinking = _app.Shrinking == game.Id;
+        void OnShrink()
+        {
+            var now = _app.Shrinking == _game.Id;
+            if (now != shrinking) { shrinking = now; Rebuild(); }
+            else if (now && _shrinkLabel != null) _shrinkLabel.Text = ShrinkText;
+        }
+        _root.AttachedToVisualTree += (_, _) => _app.ShrinkChanged += OnShrink;
+        _root.DetachedFromVisualTree += (_, _) => _app.ShrinkChanged -= OnShrink;
         Build();
     }
+
+    private TextBlock? _shrinkLabel;
+    private string ShrinkText => $"Shrinking… {_app.ShrinkProgress * 100:0}% (stop)";
 
     private void Build()
     {
@@ -199,6 +212,15 @@ public sealed class GameDetailView : IPage
         if (GameVerification.Covers(game.System))
             cells.Children.Add(Focusable(Cell(_verifying ? "Checking the file…" : verified == null ? "Verify game file" : "Check the file again", Icons.Check),
                 () => _ = VerifyAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+        // Disc images their console's core also reads compressed.
+        if (_app.Shrinking == game.Id)
+        {
+            var cell = Cell(ShrinkText, Icons.Drive);
+            _shrinkLabel = LabelOf(cell, ShrinkText);
+            cells.Children.Add(Focusable(cell, _app.StopShrinking, 18, 1.03).Pad(5, 5, 5, 5));
+        }
+        else if (Emulation.DiscShrink.For(game).Plan is { } shrink)
+            cells.Children.Add(Focusable(Cell($"Shrink to {shrink.Name}", Icons.Drive), () => _ = _app.ShrinkAsync(game), 18, 1.03).Pad(5, 5, 5, 5));
         // Consoles whose updates, DLC and saves are files of their own: they go where the emulator looks.
         if (game.System is GameSystem.xbox360 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.ps3)
             cells.Children.Add(Focusable(Cell(game.System == GameSystem.xbox360 ? "Add updates, DLC or saves" : "Add updates or DLC", Icons.Plus),
@@ -252,6 +274,16 @@ public sealed class GameDetailView : IPage
         _root.Child = background;
         SetFocus(_focus);
     }
+
+    /// The text block showing `text` somewhere inside a cell.
+    private static TextBlock? LabelOf(Control control, string text) => control switch
+    {
+        TextBlock block => block.Text == text ? block : null,
+        Panel panel => panel.Children.Select(c => LabelOf(c, text)).FirstOrDefault(found => found != null),
+        Decorator { Child: { } child } => LabelOf(child, text),
+        ContentControl { Content: Control content } => LabelOf(content, text),
+        _ => null,
+    };
 
     private void Rebuild()
     {

@@ -132,8 +132,19 @@ public sealed class MainWindow : Window
                     else if (step == "update" && await Models.UpdateCheck.CheckAsync() is { } release) await Model.InstallUpdateAsync(release);
                 });
         };
-        Closing += (_, _) => Model.Library.Save();
+        Closing += (_, e) =>
+        {
+            Model.Library.Save();
+            // A disc image being shrunk is stopped first, so its tool doesn't go on alone; then the window closes.
+            if (Model.Shrinking == null || _closingAfterShrink) return;
+            e.Cancel = true;
+            _closingAfterShrink = true;
+            Model.ShrinkChanged += () => { if (Model.Shrinking == null) Dispatcher.UIThread.Post(Close); };
+            Model.StopShrinking();
+        };
     }
+
+    private bool _closingAfterShrink;
 
     /// While set, the next key goes here instead of the menus (Settings > Controls, choosing a key).
     public Func<Key, bool>? KeyCapture;

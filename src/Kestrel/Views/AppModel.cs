@@ -804,6 +804,63 @@ public sealed class AppModel
         finally { _launching = false; }
     }
 
+    // MARK: Shrinking disc images (DiscShrink)
+
+    /// The game being shrunk (one at a time), how far it is, and the way to stop it. It goes on when the page closes.
+    public Guid? Shrinking { get; private set; }
+    public double ShrinkProgress { get; private set; }
+    public event Action? ShrinkChanged;
+    private CancellationTokenSource? _shrinkStop;
+
+    public void StopShrinking() => _shrinkStop?.Cancel();
+
+    public async Task ShrinkAsync(Game game)
+    {
+        if (Shrinking != null) { Window.ShowToast("Another game is being shrunk: wait for it, or stop it on its page"); return; }
+        if (Playing == game.Id) { Window.ShowToast("Close the game first"); return; }
+        var (plan, reason) = DiscShrink.For(game);
+        if (plan == null) { Window.ShowToast(reason); return; }
+        if (!await TextPrompt.ConfirmAsync(Window, $"Shrink {game.DisplayTitle}?",
+                $"Makes a smaller copy of the disc ({plan.Name}) that plays the same, checks it, and then moves the original ({Game.FormatBytes(plan.InputBytes)}) to the Recycle Bin. Saves and settings stay. It can take several minutes, and needs free space for the new file until it's done.",
+                "Shrink", "Cancel")) return;
+        // Asked again: the question may have stood open while another started, or this game did.
+        if (Shrinking != null || Playing == game.Id) return;
+        Shrinking = game.Id;
+        ShrinkProgress = 0;
+        _shrinkStop = new CancellationTokenSource();
+        ShrinkChanged?.Invoke();
+        var shown = DateTime.MinValue;
+        var progress = new Progress<double>(p =>
+        {
+            ShrinkProgress = p;
+            if (Shrinking == null || DateTime.UtcNow - shown < TimeSpan.FromSeconds(1)) return;
+            shown = DateTime.UtcNow;
+            ShrinkChanged?.Invoke();
+        });
+        var result = await DiscShrink.RunAsync(plan, progress, _shrinkStop.Token);
+        if (result.Ok && result.NewPath != null)
+        {
+            // A folder scan in between may have listed the new file as a game of its own: this one is it.
+            Library.Games.RemoveAll(g => g.Id != game.Id && string.Equals(g.Path, result.NewPath, StringComparison.OrdinalIgnoreCase));
+            game.Path = result.NewPath;
+            game.SizeBytes = result.After;
+            // Both describe the old file; they're worked out again for the new one.
+            game.Sha256 = null;
+            game.ContentKey = null;
+            // Kept when it couldn't go to the Recycle Bin: not a second game.
+            if (File.Exists(plan.Inputs[0]))
+            {
+                game.OtherCopies ??= new List<string>();
+                if (!game.OtherCopies.Contains(plan.Inputs[0], StringComparer.OrdinalIgnoreCase)) game.OtherCopies.Add(plan.Inputs[0]);
+            }
+        }
+        Shrinking = null;
+        _shrinkStop = null;
+        if (result.Ok) Library.NotifyChanged();
+        ShrinkChanged?.Invoke();
+        Window.ShowToast(result.Message);
+    }
+
     /// Offers to move games filed under the wrong console (a plain .bin taken for a Genesis game) to the one whose
     /// No-Intro list has them. Only the library entry changes; the file stays where it is. True when games were moved.
     public async Task<bool> OfferMovesAsync(IReadOnlyList<Game> games)
@@ -837,6 +894,7 @@ public sealed class AppModel
 
     private async Task PlayCoreAsync(Game game)
     {
+        if (Shrinking == game.Id) { Window.ShowToast("It's being shrunk: play it when that's done, or stop it on its page"); return; }
         if (ExternalEmulator.For(game.System) is { } emulator)
         {
             // Xenia asks once, in a box of its own, that its users respect its policy: Kestrel Lab asks it here instead,
