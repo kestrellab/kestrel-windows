@@ -97,6 +97,41 @@ public sealed class DeltaRewindHistory
         }
     }
 
+    /// The frames kept, for the rewind timeline.
+    public List<long> Frames()
+    {
+        lock (_lock)
+        {
+            var frames = _older.Select(c => c.Frame).ToList();
+            if (_head != null) frames.Add(_headFrame);
+            return frames;
+        }
+    }
+
+    /// The checkpoints newest first, rebuilt one after another beside the history, which stays as it is. A state is
+    /// only good until the next one is asked for. The game must be paused (nothing appended meanwhile).
+    public IEnumerable<(long Frame, Func<byte[]> State)> Newest()
+    {
+        List<Change> older;
+        byte[]? state;
+        long frame;
+        lock (_lock) (older, state, frame) = (_older.ToList(), _head, _headFrame);
+        if (state == null) yield break;
+        yield return (frame, () => state);
+        // Two buffers in turn: the one before is needed to undo the change; the history's own newest is never written.
+        byte[]? free = null;
+        for (var i = older.Count - 1; i >= 0; i--)
+        {
+            var change = older[i];
+            var earlier = free?.Length == change.Length ? free : GC.AllocateUninitializedArray<byte>(change.Length);
+            Inflate(change.Packed, earlier);
+            if (change.Xor) Xor(earlier, state);
+            free = i == older.Count - 1 ? null : state;
+            state = earlier;
+            yield return (change.Frame, () => earlier);
+        }
+    }
+
     public void Clear()
     {
         lock (_lock)
@@ -156,9 +191,14 @@ public sealed class DeltaRewindHistory
     private static byte[] Inflate(byte[] packed, int length)
     {
         var data = GC.AllocateUninitializedArray<byte>(length);
+        Inflate(packed, data);
+        return data;
+    }
+
+    private static void Inflate(byte[] packed, byte[] data)
+    {
         using var input = new MemoryStream(packed);
         using var inflate = new DeflateStream(input, CompressionMode.Decompress);
         inflate.ReadExactly(data);
-        return data;
     }
 }

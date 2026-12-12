@@ -15,10 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Document, "Choose the console",
-            "Adding a file that could be for several consoles now asks which one. Change console on a game's page moves one that was filed wrongly."),
-        (Icons.Plus, "Wii U updates and DLC",
-            "Add an unpacked update or DLC folder, or use Add updates or DLC on a Wii U game's page, and it's installed for Cemu."),
+        (Icons.Rewind, "Rewind with pictures",
+            "Rewind in the pause menu shows the last minute or so as a strip of pictures. Pick a moment and play from there; Undo load takes you back."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

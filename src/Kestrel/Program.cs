@@ -312,9 +312,11 @@ public static class SelfTest
                     kept.Add((byte[])saved.Clone());
                     large.Append(saved, frame * 10);
                 }
+                // The timeline's walk gives every state back too, newest first, and leaves the history as it was.
+                var walked = large.Newest().Select((p, n) => p.Frame == (4 - n) * 10 && p.State().AsSpan().SequenceEqual(kept[4 - n])).ToList();
                 var back = large.TakeBack(35, 25);
                 var further = large.TakeBack(back?.Frame ?? 0, 0);
-                var deltaOk = kept.Count == 5 && back is { Frame: 20 } && back.State.AsSpan().SequenceEqual(kept[2])
+                var deltaOk = kept.Count == 5 && walked.Count == 5 && walked.All(same => same) && back is { Frame: 20 } && back.State.AsSpan().SequenceEqual(kept[2])
                     && further is { Frame: 0 } && further.State.AsSpan().SequenceEqual(kept[0]) && large.Count == 0
                     && core.Unserialize(further.State);
                 report.Add($"rewind (large states): {(deltaOk ? "ok" : "failed")}");

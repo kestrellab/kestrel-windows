@@ -196,7 +196,7 @@ public static class CoreCatalog
 }
 
 /// One game running: the core on its own thread, paced by the sound card, with battery saves and save states.
-public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
+public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
 {
     private const int OutputRate = 48000;
     /// How much sound waits in the queue before the next frame runs: the latency, and what keeps the pace.
@@ -932,6 +932,8 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
         {
             try { job(); } catch (Exception error) { Log.Write("job: " + error.Message); }
         }
+        // Closed while the rewind timeline was open: the save memory must be the present's, not an earlier moment's.
+        try { LeaveTimeline(picture: false); } catch (Exception error) { Log.Write("rewind: " + error.Message); }
         try { SaveBattery(); } catch (Exception error) { Log.Write("battery: " + error.Message); }
         // With the core still loaded: RetroAchievements keeps the game's list and lets go of its memory.
         if (_achievements)
@@ -1097,7 +1099,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
         catch (IOException error) { Log.Write("battery: " + error.Message); }
     }
 
-    public Task<byte[]?> SaveStateAsync() => Invoke(() => { Core.CaptureGpuFrame(); return Core.Serialize(); });
+    public Task<byte[]?> SaveStateAsync() => Invoke(() => { if (_timelineNow != null) return _timelineNow; Core.CaptureGpuFrame(); return Core.Serialize(); });
 
     // MARK: Recording
 
@@ -1138,37 +1140,33 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
     /// Brings the core's picture up to date for a screenshot (GPU cores shown straight in the window don't keep it).
     public Task<bool> CaptureAsync() => Invoke(() => { Core.CaptureGpuFrame(); return true; });
 
-    /// Jumps back about `seconds` (the pause card's Rewind). False when there is nothing that far back.
-    public Task<bool> RewindAsync(double seconds) => Invoke(() =>
+    /// Goes back to the newest checkpoint at or before `target` (or the oldest kept). On the session's thread.
+    private bool GoBackTo(long target)
     {
-        if (!CanRewind) return false;
         _historyWork.Wait();
-        var fps = Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
-        var target = _frame - (long)(seconds * fps);
         if (LargeRewind)
         {
             var point = _large.TakeBack(_frame, target);
             if (point == null || !Core.Unserialize(point.State)) return false;
             _frame = point.Frame;
             _largeDue = 0;
-            Core.Run();
-            _frame++;
-            Core.TakeAudio(Span<short>.Empty);
-            return true;
         }
-        RewindHistory.Entry? chosen = null;
-        while (_history.TakeBefore(chosen?.Frame ?? _frame) is { } entry)
+        else
         {
-            chosen = entry;
-            if (entry.Frame <= target) break;
+            RewindHistory.Entry? chosen = null;
+            while (_history.TakeBefore(chosen?.Frame ?? _frame) is { } entry)
+            {
+                chosen = entry;
+                if (entry.Frame <= target) break;
+            }
+            if (chosen == null || !Core.Unserialize(chosen.RestoreData())) return false;
+            _frame = chosen.Frame;
         }
-        if (chosen == null || !Core.Unserialize(chosen.RestoreData())) return false;
-        _frame = chosen.Frame;
         Core.Run();
         _frame++;
         Core.TakeAudio(Span<short>.Empty);
         return true;
-    });
+    }
 
     public Task<bool> ApplyCheatsAsync(List<GameCheat> cheats)
     {

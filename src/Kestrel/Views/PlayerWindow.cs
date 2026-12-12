@@ -717,6 +717,12 @@ public sealed class PlayerWindow : Window
     {
         _actionViews.Clear();
         if (_placedBefore != null) { ShowAdjust(); return; }
+        if (_timeline != null)
+        {
+            _pauseLayer.Children.Clear();
+            _pauseLayer.Children.Add(_timeline.View);
+            return;
+        }
         if (_achievementList != null)
         {
             _pauseLayer.Children.Clear();
@@ -877,7 +883,7 @@ public sealed class PlayerWindow : Window
             var time = new UniformGrid { Columns = 2 };
             var speed = _session.Speed;
             time.Children.Add(ActionTile(PauseItem.speed, speed == 1 ? "Fast forward" : $"Fast forward · {speed}×", Icons.FastForward).Pad(0, 0, 3, 0));
-            var rewind = ActionTile(PauseItem.rewind, "Rewind 5 s", Icons.Rewind);
+            var rewind = ActionTile(PauseItem.rewind, "Rewind", Icons.Rewind);
             if (!_session.CanRewind) rewind.Opacity = 0.45;
             time.Children.Add(rewind.Pad(3, 0, 0, 0));
             Control? undoRow = _beforeLoad != null && !Achievements.BlocksAssists ? ActionRow(PauseItem.undoLoad, "Undo load", Icons.History).With(b =>
@@ -1918,6 +1924,7 @@ public sealed class PlayerWindow : Window
     {
         if (!_paused) return;
         if (_placedBefore != null) { HandleAdjust(command); return; }
+        if (_timeline != null) { _timeline.Handle(command); return; }
         if (_achievementList != null) { _achievementList.Handle(command); return; }
         if (_controlsOpen)
         {
@@ -2123,10 +2130,7 @@ public sealed class PlayerWindow : Window
                 BuildPauseCard();
                 break;
             case PauseItem.rewind:
-                if (!_session.CanRewind) return;
-                var back = await _session.RewindAsync(5);
-                ShowToast(back ? "Rewound" : "Nothing to rewind to yet");
-                if (back) Resume();
+                await OpenTimeline();
                 break;
             case PauseItem.load:
                 if (Achievements.BlocksAssists) { ShowToast("Save states can't be loaded in RetroAchievements hardcore"); return; }
@@ -2134,6 +2138,37 @@ public sealed class PlayerWindow : Window
                 OpenPicker();
                 break;
         }
+    }
+
+    /// The rewind timeline while it's open (it takes the whole window and the controller).
+    private RewindTimelineView? _timeline;
+    private bool _timelineOpening;
+
+    private async Task OpenTimeline()
+    {
+        if (!_session.CanRewind || _timelineOpening) return;
+        if (_session.Netplay != null) { ShowToast("Rewind is off while you play online"); return; }
+        _timelineOpening = true;
+        try
+        {
+            if (_gpu != null) await _session.CaptureAsync();
+            Bitmap? now = null;
+            if (Thumbnail() is { } png) using (var stream = new MemoryStream(png)) now = new Bitmap(stream);
+            _timeline = await RewindTimelineView.OpenAsync(_session, _screen.Aspect, now, async (ok, before, back) =>
+            {
+                _timeline = null;
+                if (before != null) _beforeLoad = before;
+                if (!ok) ShowToast("Couldn't go back to that moment");
+                else if (back > 0) ShowToast($"Back {back:0.#} seconds. Undo load in the menu returns you.", 3);
+                if (ok && back >= 0) Resume();
+                else BuildPauseCard();
+                await Task.CompletedTask;
+            });
+            if (_timeline == null) { ShowToast("Nothing to rewind to yet"); return; }
+            BuildPauseCard();
+        }
+        catch (Exception error) { Log.Write("rewind timeline: " + error.Message); ShowToast("Couldn't open Rewind"); }
+        finally { _timelineOpening = false; }
     }
 
     private void ShowToast(string message, double seconds = 1.6)

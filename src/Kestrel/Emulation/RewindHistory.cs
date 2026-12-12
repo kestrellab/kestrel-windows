@@ -76,6 +76,16 @@ public sealed class RewindHistory
         }
     }
 
+    /// The frames kept, and the checkpoints newest first, for the rewind timeline; nothing is removed.
+    public List<long> Frames() { lock (_lock) return _entries.Select(e => e.Frame).ToList(); }
+
+    public IEnumerable<(long Frame, Func<byte[]> State)> Newest()
+    {
+        List<Entry> entries;
+        lock (_lock) entries = _entries.ToList();
+        for (var i = entries.Count - 1; i >= 0; i--) yield return (entries[i].Frame, entries[i].RestoreData);
+    }
+
     public void Clear()
     {
         lock (_lock) { _entries.Clear(); _bytesUsed = 0; Unavailable = false; }
