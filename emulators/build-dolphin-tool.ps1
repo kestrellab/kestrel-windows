@@ -42,8 +42,11 @@ $options = @('-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_VERSIO
   '-DLIBRETRO=OFF', '-DENABLE_QT=OFF', '-DENABLE_NOGUI=OFF', '-DENABLE_CLI_TOOL=ON', '-DENABLE_TESTS=OFF',
   '-DUSE_DISCORD_PRESENCE=OFF', '-DENABLE_AUTOUPDATE=OFF', '-DENCODE_FRAMEDUMPS=OFF', '-DENABLE_ANALYTICS=OFF',
   '-DUSE_UPNP=OFF', '-DUSE_MGBA=OFF', '-DUSE_RETRO_ACHIEVEMENTS=OFF', '-DENABLE_LLVM=OFF')
-# [[clang::musttail]] is unknown to MSVC (warning C5030), and Dolphin builds with warnings as errors.
-$env:CXXFLAGS = '/wd5030'
+# [[clang::musttail]] is unknown to MSVC (warning C5030), and Dolphin builds with warnings as errors. The libretro
+# fork's D3D12 backend asks Common::is_uwp(), which only its libretro build defines: false here (a desktop program).
+New-Item -ItemType Directory -Force $work | Out-Null
+@('#pragma once', '#ifdef __cplusplus', 'namespace Common { inline bool is_uwp() { return false; } }', '#endif') | Set-Content "$work/kestrel-compat.h"
+$env:CXXFLAGS = "/wd5030 /FI$work/kestrel-compat.h"
 cmake -S $src -B $work @options
 if ($LASTEXITCODE -ne 0) { throw 'configure' }
 cmake --build $work --target dolphin-tool --parallel
