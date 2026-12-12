@@ -99,7 +99,7 @@ public static class SyncCheck
             result = Sync();
             Expect(Here() == "saved here during the sync" && result.Conflicts.Count == 1 && !result.Again, "the next pass records it and offers both versions");
             result = new SyncEngine(work, pc, "PC", CancellationToken.None).Run(new[] { game }, new HashSet<Guid>(),
-                new SyncChoice(result.Conflicts[0], result.Conflicts[0].Versions.First(v => v.Device != pc).Id), _ => { });
+                new SyncChoice(result.Conflicts[0], result.Conflicts[0].Versions.First(v => v.Writer != pc).Id), _ => { });
             Expect(Here() == "phone's next save" && result.Conflicts.Count == 0, "choosing the phone's version puts it in place");
 
             var name = SyncLayout.Save("nes", new string('漢', 200), "battery", "sav", string.Concat(Enumerable.Repeat("👩‍👩‍👧‍👦", 60)), DateTime.UtcNow, romBlob.Hash);
