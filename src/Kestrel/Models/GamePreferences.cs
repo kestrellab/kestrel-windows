@@ -20,6 +20,11 @@ public sealed class GamePreferences
     public ScreenEffect EffectFor(GameSystem system, AppSettings settings) =>
         !ScreenEffects.Supports(system) ? ScreenEffect.none : Effect ?? ScreenEffects.Default(system, settings);
     public bool SmoothPixels { get; set; }
+    /// Where the player moved the picture (a fraction of the space it is shown in) and how far they zoomed it from its
+    /// usual size: the iPhone's PicturePlacement.
+    public double PictureX { get; set; }
+    public double PictureY { get; set; }
+    public double PictureZoom { get; set; } = 1;
     /// The picture at a whole number of the console's own lines (consoles drawn by the processor only): even pixels, with a border.
     public bool WholePixels { get; set; }
     /// A value from Resolutions(system); empty is Kestrel Lab's default for the console.

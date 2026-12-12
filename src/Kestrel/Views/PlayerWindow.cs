@@ -22,7 +22,7 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, wholePixels, fullScreen, graphics, core, coreOptions, controls, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, wholePixels, picture, fullScreen, graphics, core, coreOptions, controls, motion, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     /// Game settings › Controller layout: what each button does on this console, changeable while playing.
@@ -559,6 +559,11 @@ public sealed class PlayerWindow : Window
         }
         if (_paused)
         {
+            if (_placedBefore != null && e.Key is Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract)
+            {
+                NudgeAdjust(0, 0, e.Key is Key.OemPlus or Key.Add ? AdjustZoomStep : 1 / AdjustZoomStep);
+                return;
+            }
             if (_picking != null && e.Key == Key.Delete) { DeletePicked(); return; }
             if (_picking != null && e.Key == Key.Space) { MarkPicked(); return; }
             if (_capturingKey is int button) { CaptureKey(button, e.Key); return; }
@@ -629,6 +634,7 @@ public sealed class PlayerWindow : Window
 
     private void Resume()
     {
+        if (_placedBefore != null) FinishAdjust(save: true);
         _paused = false;
         _pauseLayer.IsVisible = false;
         _app.Pad.ResetKeys();
@@ -708,6 +714,7 @@ public sealed class PlayerWindow : Window
     private void BuildPauseCard()
     {
         _actionViews.Clear();
+        if (_placedBefore != null) { ShowAdjust(); return; }
         if (_achievementList != null)
         {
             _pauseLayer.Children.Clear();
@@ -1477,7 +1484,7 @@ public sealed class PlayerWindow : Window
     private void OpenSettings()
     {
         var system = _session.Game.System;
-        _settingRows = new List<SettingRow> { SettingRow.controls, SettingRow.fullScreen, SettingRow.aspect, SettingRow.smooth };
+        _settingRows = new List<SettingRow> { SettingRow.controls, SettingRow.fullScreen, SettingRow.aspect, SettingRow.picture, SettingRow.smooth };
         if (_gpu == null) _settingRows.Add(SettingRow.wholePixels);
         if (ScreenEffects.Supports(system)) _settingRows.Add(SettingRow.effect);
         if (GameLanguages.Supports(system)) _settingRows.Add(SettingRow.language);
@@ -1517,6 +1524,7 @@ public sealed class PlayerWindow : Window
         SettingRow.aspect => "Aspect ratio",
         SettingRow.smooth => "Smooth pixels",
         SettingRow.wholePixels => "Whole-number size",
+        SettingRow.picture => "Adjust picture",
         SettingRow.fullScreen => "Full screen",
         SettingRow.resolution => "Internal resolution",
         SettingRow.widescreen => "Widescreen",
@@ -1544,6 +1552,7 @@ public sealed class PlayerWindow : Window
             SettingRow.aspect => GamePreferences.AspectTitle(_prefs.Aspect),
             SettingRow.smooth => OnOff(_prefs.SmoothPixels),
             SettingRow.wholePixels => OnOff(_prefs.WholePixels),
+            SettingRow.picture => Placement == (0, 0, 1) ? "Usual place" : $"Moved · {_prefs.PictureZoom * 100:0}%",
             SettingRow.fullScreen => OnOff(WindowState == WindowState.FullScreen),
             SettingRow.fastSpeed => $"{_prefs.FastForwardSpeedFor()}x" + (_prefs.FastForwardSpeed == null ? " (default)" : ""),
             SettingRow.runAhead => RunAheadTitle(_prefs.RunAhead ?? _app.Settings.RunAheadFrames) + (_prefs.RunAhead == null ? " (default)" : ""),
@@ -1586,6 +1595,7 @@ public sealed class PlayerWindow : Window
                 break;
             case SettingRow.smooth: _prefs.SmoothPixels = !_prefs.SmoothPixels; break;
             case SettingRow.wholePixels: _prefs.WholePixels = !_prefs.WholePixels; break;
+            case SettingRow.picture: BeginAdjust(); return;
             case SettingRow.fullScreen: ToggleFullScreen(); break;
             case SettingRow.core:
             {
@@ -1710,6 +1720,108 @@ public sealed class PlayerWindow : Window
         await _session.ApplyOptionsAsync(_prefs.CoreOptions(_session.Game));
     }
 
+    // MARK: Adjust picture (the iPhone's PictureAdjustOverlay): the game stays paused while the picture is moved and zoomed
+
+    private const double AdjustStep = 0.02, AdjustZoomStep = 1.06;
+    /// Where the picture was when Adjust picture opened; null while it's closed.
+    private (double X, double Y, double Zoom)? _placedBefore;
+    private TextBlock? _adjustZoom;
+
+    private (double X, double Y, double Zoom) Placement => (_prefs.PictureX, _prefs.PictureY, _prefs.PictureZoom);
+
+    private void BeginAdjust()
+    {
+        _placedBefore = Placement;
+        BuildPauseCard();
+    }
+
+    private void FinishAdjust(bool save)
+    {
+        if (_placedBefore is not { } before) return;
+        _placedBefore = null;
+        if (save) _prefs.Save(_session.Game.Id);
+        else Place(before.X, before.Y, before.Zoom);
+        BuildPauseCard();
+    }
+
+    /// Moves the picture there, keeping some of it on screen, and settling on the middle, the usual size and the size
+    /// that fills the window when close to them.
+    private void Place(double x, double y, double zoom)
+    {
+        zoom = Math.Clamp(zoom, 0.5, 3);
+        var fill = _screen.FillZoom;
+        if (Math.Abs(zoom - 1) < 0.02) zoom = 1;
+        else if (fill is > 1.01 and <= 3 && Math.Abs(zoom - fill) < 0.02 * fill) zoom = fill;
+        var reach = 0.4 + zoom / 2;
+        _prefs.PictureX = Math.Abs(x) < 0.005 ? 0 : Math.Clamp(x, -reach, reach);
+        _prefs.PictureY = Math.Abs(y) < 0.005 ? 0 : Math.Clamp(y, -reach, reach);
+        _prefs.PictureZoom = zoom;
+        _screen.Placement = Placement;
+        if (_adjustZoom != null) _adjustZoom.Text = $"{zoom * 100:0}%";
+    }
+
+    private void NudgeAdjust(double dx, double dy, double zoom = 1) => Place(_prefs.PictureX + dx, _prefs.PictureY + dy, _prefs.PictureZoom * zoom);
+
+    private void HandleAdjust(PadCommand command)
+    {
+        switch (command)
+        {
+            case PadCommand.up: NudgeAdjust(0, -AdjustStep); break;
+            case PadCommand.down: NudgeAdjust(0, AdjustStep); break;
+            case PadCommand.left: NudgeAdjust(-AdjustStep, 0); break;
+            case PadCommand.right: NudgeAdjust(AdjustStep, 0); break;
+            case PadCommand.previousTab: NudgeAdjust(0, 0, 1 / AdjustZoomStep); break;
+            case PadCommand.nextTab: NudgeAdjust(0, 0, AdjustZoomStep); break;
+            case PadCommand.confirm or PadCommand.menu: FinishAdjust(save: true); break;
+            case PadCommand.back: FinishAdjust(save: false); break;
+            case PadCommand.favorite: Place(0, 0, 1); break;
+        }
+    }
+
+    private void ShowAdjust()
+    {
+        // The whole window takes the mouse: drag to move, wheel to zoom.
+        var surface = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll) };
+        Point? grabbed = null;
+        (double X, double Y) from = default;
+        surface.PointerPressed += (_, e) => { grabbed = e.GetPosition(surface); from = (_prefs.PictureX, _prefs.PictureY); e.Pointer.Capture(surface); };
+        surface.PointerMoved += (_, e) =>
+        {
+            if (grabbed is not Point start || _screen.Bounds.Width < 1 || _screen.Bounds.Height < 1) return;
+            var moved = e.GetPosition(surface) - start;
+            Place(from.X + moved.X / _screen.Bounds.Width, from.Y + moved.Y / _screen.Bounds.Height, _prefs.PictureZoom);
+        };
+        surface.PointerReleased += (_, e) => { grabbed = null; e.Pointer.Capture(null); };
+        surface.PointerWheelChanged += (_, e) => { if (e.Delta.Y != 0) NudgeAdjust(0, 0, e.Delta.Y > 0 ? AdjustZoomStep : 1 / AdjustZoomStep); };
+
+        Border Choice(string title, bool main, Action action)
+        {
+            var button = new Border
+            {
+                Child = KTheme.Body(title, 14, FontWeight.SemiBold), Padding = new Thickness(18, 8), CornerRadius = new CornerRadius(16),
+                Background = new SolidColorBrush(main ? KTheme.V.Opacity(0.55) : Color.FromArgb(40, 255, 255, 255)), Cursor = new Cursor(StandardCursorType.Hand),
+            };
+            button.PointerPressed += (_, e) => { e.Handled = true; action(); };
+            return button;
+        }
+        _adjustZoom = KTheme.Mono($"{_prefs.PictureZoom * 100:0}%", 13, FontWeight.Bold);
+        _adjustZoom.HorizontalAlignment = HorizontalAlignment.Center;
+        var hint = KTheme.Body(_app.Pad.IsConnected ? "Stick or D-pad moves · L and R zoom · A saves · B cancels · Y resets"
+            : "Arrow keys move · + and - zoom · Enter saves · Esc cancels · F resets", 12.5);
+        var bar = new Border
+        {
+            Padding = new Thickness(20, 14), CornerRadius = new CornerRadius(22), Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.88)),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(16, 20, 16, 0),
+            Child = UI.VStack(8, KTheme.Display("Drag to move the picture, scroll to zoom", 15, FontWeight.SemiBold).With(t => t.HorizontalAlignment = HorizontalAlignment.Center),
+                hint.With(t => { t.Opacity = 0.75; t.HorizontalAlignment = HorizontalAlignment.Center; }), _adjustZoom,
+                UI.HStack(10, Choice("Reset", false, () => Place(0, 0, 1)), Choice("Cancel", false, () => FinishAdjust(save: false)), Choice("Save", true, () => FinishAdjust(save: true)))
+                    .With(s => s.HorizontalAlignment = HorizontalAlignment.Center)),
+        };
+        _pauseLayer.Children.Clear();
+        _pauseLayer.Children.Add(surface);
+        _pauseLayer.Children.Add(bar);
+    }
+
     private static string RunAheadTitle(int frames) => frames switch { 1 => "1 frame", 2 => "2 frames", _ => "Off" };
 
     private void ApplyPictureSettings()
@@ -1721,6 +1833,7 @@ public sealed class PlayerWindow : Window
         _effect.Effect = shaded ? ScreenEffect.none : effect;
         RenderOptions.SetBitmapInterpolationMode(_image, _prefs.SmoothPixels ? BitmapInterpolationMode.HighQuality : BitmapInterpolationMode.None);
         _screen.Pixels = _prefs.WholePixels && _gpu == null && _bitmap != null ? _bitmap.PixelSize : default;
+        _screen.Placement = Placement;
         if (_prefs.AspectRatio is double ratio) _screen.Aspect = ratio;
         else if (_session.Core.AspectRatio > 0) _screen.Aspect = _session.Core.AspectRatio;
     }
@@ -1801,6 +1914,7 @@ public sealed class PlayerWindow : Window
     private void HandlePaused(PadCommand command)
     {
         if (!_paused) return;
+        if (_placedBefore != null) { HandleAdjust(command); return; }
         if (_achievementList != null) { _achievementList.Handle(command); return; }
         if (_controlsOpen)
         {
@@ -2133,6 +2247,33 @@ public sealed class PlayerWindow : Window
             set { if (_pixels != value) { _pixels = value; InvalidateArrange(); } }
         }
 
+        private (double X, double Y, double Zoom) _placement = (0, 0, 1);
+
+        /// Where the player moved the picture, in fractions of this space, and how far they zoomed it.
+        public (double X, double Y, double Zoom) Placement
+        {
+            get => _placement;
+            set { if (_placement != value) { _placement = value; InvalidateArrange(); } }
+        }
+
+        /// The zoom at which the picture covers the whole space.
+        public double FillZoom
+        {
+            get
+            {
+                if (Bounds.Width < 1 || Bounds.Height < 1) return 1;
+                var width = Math.Min(Bounds.Width, Bounds.Height * _aspect);
+                return Math.Max(Bounds.Width / width, Bounds.Height / (width / _aspect));
+            }
+        }
+
+        private Rect Placed(Rect usual, Size space)
+        {
+            if (_placement == (0, 0, 1)) return usual;
+            var size = usual.Size * _placement.Zoom;
+            return new Rect(usual.Center.X + _placement.X * space.Width - size.Width / 2, usual.Center.Y + _placement.Y * space.Height - size.Height / 2, size.Width, size.Height);
+        }
+
         protected override Size ArrangeOverride(Size finalSize)
         {
             var width = finalSize.Width;
@@ -2155,11 +2296,11 @@ public sealed class PlayerWindow : Window
                 (width, height) = (width / dpi, height / dpi);
                 // On the screen's own pixels, so every line is the same height.
                 var corner = new Point(Math.Floor((finalSize.Width - width) / 2 * dpi) / dpi, Math.Floor((finalSize.Height - height) / 2 * dpi) / dpi);
-                foreach (var child in Children) child.Arrange(new Rect(corner, new Size(width, height)));
+                foreach (var child in Children) child.Arrange(Placed(new Rect(corner, new Size(width, height)), finalSize));
                 return finalSize;
             }
             var rect = new Rect((finalSize.Width - width) / 2, (finalSize.Height - height) / 2, width, height);
-            foreach (var child in Children) child.Arrange(rect);
+            foreach (var child in Children) child.Arrange(Placed(rect, finalSize));
             return finalSize;
         }
     }

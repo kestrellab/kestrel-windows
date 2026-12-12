@@ -121,6 +121,8 @@ public static class Program
         }
         // `KestrelLab.exe --steam-check <report.txt>`: entries in a made-up Steam's list. Needs KESTREL_TEST_STEAM.
         if (args.Length > 1 && args[0] == "--steam-check") return Kestrel.Models.SteamShortcuts.Check(args[1]);
+        // `KestrelLab.exe --update-check <report.txt>`: the newest release downloaded and checked, not installed.
+        if (args.Length > 1 && args[0] == "--update-check") return Kestrel.Models.UpdateCheck.Check(args[1]);
         if (args.Length > 1 && args[0] == "--sync-check")
         {
             // `KestrelLab.exe --sync-check <report.txt>`: a made-up save synced between made-up devices, one of which is

@@ -17,6 +17,10 @@ public sealed class WhatsNewView : IPage
     {
         (Icons.Controller, "Your games in Steam",
             "Add to Steam, on a game's page, puts the game in your Steam library with its cover. It's added while Steam is closed."),
+        (Icons.Controller, "Move and zoom the picture",
+            "Game settings › Adjust picture, in a game's pause menu, moves and zooms the picture. Each game keeps its own."),
+        (Icons.Hourglass, "Safer updates",
+            "An update is checked against GitHub's own checksum before it's installed."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
