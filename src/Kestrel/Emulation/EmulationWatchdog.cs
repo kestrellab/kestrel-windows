@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Diagnostics;
 using Kestrel.Models;
 
@@ -47,7 +48,7 @@ public sealed class EmulationWatchdog : IDisposable
     private long _loops;
     private long _frames;
 
-    private readonly Timer _timer;
+    private readonly System.Threading.Timer _timer;
     private readonly Func<string> _describe;
     private readonly Action<Action>? _postToWindow;
     private long _lastLoops = -1;
@@ -80,7 +81,7 @@ public sealed class EmulationWatchdog : IDisposable
     {
         _describe = describe;
         _postToWindow = postToWindow;
-        _timer = new Timer(_ => Tick(), null, 1000, 1000);
+        _timer = new System.Threading.Timer(_ => Tick(), null, 1000, 1000);
     }
 
     /// Emulation thread: it now does `stage`. `newLoop` counts a turn of the loop; `frame` a frame made.
