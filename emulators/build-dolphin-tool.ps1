@@ -32,6 +32,16 @@ if ($LASTEXITCODE -ne 0) { throw 'submodules' }
 # The desktop CMake build checks LIBUSB_FOUND, which only a system libusb sets; the bundled one (Externals/libusb)
 # defines the LibUSB::LibUSB target instead. Upstream's Windows build uses Visual Studio projects, not this path.
 git -C $src checkout -q -- Source
+# A command-line tool must never stop on a dialog: Dolphin's alerts (an ASSERT, a warning) would open a message box
+# that no one sees when Kestrel Lab runs it hidden, and wait forever. They go to stderr and the tool carries on, as
+# the dialog's "Ignore and continue" would (WBFS input, whose size is only an upper bound, raises one in Convert).
+$main = "$src/Source/Core/DolphinTool/ToolMain.cpp"
+$text = Get-Content $main -Raw
+$text = $text.Replace('#include "DolphinTool/ConvertCommand.h"', "#include `"Common/MsgHandler.h`"`n#include `"DolphinTool/ConvertCommand.h`"")
+$handler = "`n  Common::RegisterMsgAlertHandler([](const char* caption, const char* text, bool, Common::MsgType) {`n    fmt::print(std::cerr, `"{}: {}\n`", caption, text);`n    return true;`n  });"
+$text = $text -replace '(int main\(int argc, char\* argv\[\]\)\r?\n\{)', ('$1' + $handler)
+if ($text -notmatch 'RegisterMsgAlertHandler') { throw 'ToolMain.cpp: the alert handler was not added' }
+Set-Content $main $text -NoNewline
 Get-ChildItem "$src/Source" -Recurse -Filter CMakeLists.txt | ForEach-Object {
   $text = Get-Content $_.FullName -Raw
   if ($text -match 'LIBUSB_FOUND') { $text -replace 'LIBUSB_FOUND', 'TARGET LibUSB::LibUSB' | Set-Content $_.FullName -NoNewline; "libusb check: $($_.FullName)" }
