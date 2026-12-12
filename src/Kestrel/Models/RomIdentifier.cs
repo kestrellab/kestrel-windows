@@ -349,7 +349,7 @@ public static class RomIdentifier
         if (ext == "md") list.Add(GameSystem.genesis);
         foreach (var system in Enum.GetValues<GameSystem>())
         {
-            if (list.Contains(system) || system.IsEngine() || Emulation.EmulatorSession.CoreName(system) is not string core) continue;
+            if (list.Contains(system) || system.IsEngine() || Emulation.CoreCatalog.CoreName(system) is not string core) continue;
             if (CoreFileTypes.Value.TryGetValue(core, out var types) && types.Contains(ext)) list.Add(system);
         }
         return list;
