@@ -87,6 +87,45 @@ public static class SyncCheck
             Expect(!Encoding.UTF8.GetString(SyncWire.Catalog(new SyncCatalog(2, 1, pc, new(), new()))).Contains("forgotten"), "nothing is written when none were");
             var name = SyncLayout.Save("nes", new string('漢', 200), "battery", "sav", string.Concat(Enumerable.Repeat("👩‍👩‍👧‍👦", 60)), DateTime.UtcNow, romBlob.Hash);
             Expect(name.Split('/').All(part => Encoding.UTF8.GetByteCount(part) <= 255) && !name.Contains('�'), "long titles and device names fit in 255 bytes");
+
+            // Console storage (P4): a phone's PSP save comes here, this PC's Wii save goes there, Dolphin's clock stays.
+            var phone = Guid.NewGuid();
+            SyncBlob Blob(string text, string file)
+            {
+                var temp = Path.Combine(work, "blob.tmp");
+                File.WriteAllText(temp, text);
+                var blob = SyncEngine.Hash(temp);
+                var place = Path.Combine(root, "Saves", "Console storage", $"{file} [{blob.Hash}]");
+                Directory.CreateDirectory(Path.GetDirectoryName(place)!);
+                File.Move(temp, place, overwrite: true);
+                return blob;
+            }
+            const string psp = "psp/ULUS10041DATA00";
+            var pspSave = new SaveRevision(Guid.NewGuid(), phone, "Phone", new() { [phone] = 1 }, DateTime.UtcNow.AddHours(-1),
+                new() { ["DATA.BIN"] = Blob("phone progress", "data"), ["sce_sys/ICON0.PNG"] = Blob("icon", "icon") });
+            var phoneList = Path.Combine(root, "Devices", $"Phone [{phone.ToString().ToUpperInvariant()}]", "catalog.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(phoneList)!);
+            File.WriteAllBytes(phoneList, SyncWire.Catalog(new SyncCatalog(SyncLibrary.CurrentFormat, 1, phone, new(), new() { [SyncCatalog.ConsoleKey] = new() { [psp] = pspSave } })));
+            var wiiData = Path.Combine(AppPaths.Saves, "User", "Wii", "title", "00010000", "524d4345", "data");
+            Directory.CreateDirectory(wiiData);
+            File.WriteAllText(Path.Combine(wiiData, "rksys.dat"), "pc progress");
+            Directory.CreateDirectory(Path.Combine(AppPaths.Saves, "User", "GC"));
+            File.WriteAllText(Path.Combine(AppPaths.Saves, "User", "GC", "SRAM.raw"), "clock");
+            result = Sync();
+            var pspFolder = Path.Combine(AppPaths.Saves, "PSP", "SAVEDATA", "ULUS10041DATA00");
+            string Text(string path) => File.Exists(path) ? File.ReadAllText(path) : "";
+            Expect(Text(Path.Combine(pspFolder, "DATA.BIN")) == "phone progress" && Text(Path.Combine(pspFolder, "sce_sys", "ICON0.PNG")) == "icon",
+                "a phone's PSP save is put in PPSSPP's SAVEDATA folder");
+            var console = Mine()?.Saves.GetValueOrDefault(SyncCatalog.ConsoleKey);
+            Expect(console != null && console.TryGetValue("wii/00010000/524d4345/data", out var wii) && wii.Files.Keys.SequenceEqual(new[] { "rksys.dat" })
+                && Directory.EnumerateFiles(Path.Combine(root, "Saves", "Console storage")).Any(f => f.Contains(wii.Files["rksys.dat"].Hash)),
+                "this PC's Wii save is listed under console-saves and its file is in the folder");
+            Expect(console != null && !console.Keys.Any(k => k.Contains("SRAM", StringComparison.OrdinalIgnoreCase)), "Dolphin's clock file isn't a save");
+            File.WriteAllText(Path.Combine(pspFolder, "DATA.BIN"), "pc progress on the PSP game");
+            result = Sync();
+            var pspHere = Mine()?.Saves.GetValueOrDefault(SyncCatalog.ConsoleKey)?.GetValueOrDefault(psp);
+            Expect(pspHere != null && pspHere.Clock.GetValueOrDefault(phone) == 1 && pspHere.Clock.GetValueOrDefault(pc) >= 1 && result.Conflicts.Count == 0,
+                "playing it here follows the phone's version, with no conflict");
         }
         catch (Exception error) { lines.Add("FAIL  " + error); failed = true; }
         finally { try { Directory.Delete(work, recursive: true); } catch (Exception) { } }

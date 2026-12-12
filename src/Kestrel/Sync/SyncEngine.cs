@@ -21,7 +21,8 @@ public sealed record SyncChoice(SyncConflict Conflict, Guid VersionId);
 /// What this PC takes part in (docs/sync-format.md): battery saves and save states (manual-<n>, auto-<n>, with their
 /// pictures) of games the cloud library already has, matched by the game file's contents. This PC doesn't upload its
 /// own games (a PC library can be hundreds of gigabytes); a cloud game is downloaded from Settings › Cloud Sync. Console
-/// storage (memory cards, NAND, Mii data) isn't synced from the PC yet; other devices' entries are left alone.
+/// storage (PSP, Wii, Wii U, Vita, GameCube and PS2 saves: ConsoleStorage) syncs as on iPhone; Mii data, 3DS extra data
+/// and other devices' entries of other kinds are left alone.
 public sealed class SyncEngine
 {
     private readonly string _root;
@@ -501,9 +502,9 @@ public sealed class SyncEngine
         slots[slot] = revision;
     }
 
-    private void SetOwn(string key, string slot, SaveRevision revision, SyncedGame game)
+    private void SetOwn(string key, string slot, SaveRevision revision, SyncedGame? game)
     {
-        _own.Games[key] = game;
+        if (game != null) _own.Games[key] = game;
         if (!_own.Saves.TryGetValue(key, out var slots)) _own.Saves[key] = slots = new();
         slots[slot] = revision;
     }
@@ -648,6 +649,10 @@ public sealed class SyncEngine
             }
         }
 
+        // Console storage (P4): memory cards and title saves, under the catalog's console-saves entry. Not while a game is
+        // being played, whose emulator may have them open.
+        var console = busy.Count == 0 ? ConsoleUploads(choice, status, ref uploaded) : null;
+
         if (SyncWire.Catalog(_own).AsSpan().SequenceEqual(originalWire) is false
             // Written by an older build in a form this one doesn't write (one the iPhone app couldn't read).
             || (_ownStored != null && !_ownStored.AsSpan().SequenceEqual(originalWire))
@@ -698,6 +703,8 @@ public sealed class SyncEngine
             }
         }
 
+        if (console != null) restored += ConsoleRestores(console.Value.Local, console.Value.Names, conflicts, status);
+
         // Retire save files this PC no longer uses and no device names any more (games are shared and kept).
         static IEnumerable<string> Hashes(SyncCatalog catalog) => catalog.Saves.Values.SelectMany(s => s.Values).SelectMany(r => r.Files.Values).Select(b => b.Hash);
         var retired = Hashes(original).ToHashSet();
@@ -722,6 +729,89 @@ public sealed class SyncEngine
         if (!_objects.Contains(SyncLayout.ReadMe))
             try { File.WriteAllText(Full(SyncLayout.ReadMe), SyncLayout.ReadMeText); } catch (IOException) { }
         return new Result(conflicts.OrderBy(c => c.Title).ThenBy(c => c.Slot, StringComparer.Ordinal).ToList(), uploaded, restored);
+    }
+
+    // MARK: Console storage
+
+    /// This PC's console saves (ConsoleStorage) published as revisions of the console-saves entry, as the iPhone does
+    /// for its own. Returns what is here and every slot name, for ConsoleRestores.
+    private (Dictionary<string, LocalFiles> Local, SortedSet<string> Names) ConsoleUploads(SyncChoice? choice, Action<string> status, ref int uploaded)
+    {
+        const string key = SyncCatalog.ConsoleKey;
+        var local = new Dictionary<string, LocalFiles>(StringComparer.Ordinal);
+        foreach (var (slot, files) in ConsoleStorage.Slots())
+        {
+            _cancel.ThrowIfCancellationRequested();
+            var entry = new LocalFiles();
+            foreach (var (name, path) in files) Include(path, name, entry);
+            local[slot] = entry;
+        }
+        var names = new SortedSet<string>(local.Keys, StringComparer.Ordinal);
+        foreach (var catalog in _catalogs.Values)
+            if (catalog.Saves.TryGetValue(key, out var remote)) names.UnionWith(remote.Keys.Where(ConsoleStorage.Known));
+        if (_journal.Seen.TryGetValue(key, out var seenSlots)) names.UnionWith(seenSlots.Keys.Where(ConsoleStorage.Known));
+        foreach (var name in names)
+        {
+            _cancel.ThrowIfCancellationRequested();
+            var current = local.TryGetValue(name, out var files) ? files : new LocalFiles();
+            string Naming(string file, SyncBlob blob) => SyncLayout.ConsoleSave(name, file, _deviceName, current.Date, blob.Hash);
+            var basis = Seen(key, name);
+            var versions = HeadsFor(key, name);
+            var published = _own.Saves.TryGetValue(key, out var mine) && mine.TryGetValue(name, out var p) ? p : null;
+            if (published != null && Same(published.Files, current.Blobs) && current.Blobs.Values.Any(Missing))
+                Upload(current.Blobs, current.Paths, Naming);
+            var alreadyPublished = published != null && Same(published.Files, current.Blobs) && !(basis != null && Includes(basis, published));
+            if (!Same(current.Blobs, basis?.Files) && ConsoleStorage.Valid(name, current.Blobs) && (current.Blobs.Count > 0 || basis != null)
+                && !alreadyPublished && !versions.Any(v => Same(v.Files, current.Blobs)))
+            {
+                status("Uploading " + ConsoleStorage.Title(name));
+                Upload(current.Blobs, current.Paths, Naming);
+                SetOwn(key, name, Record(current.Blobs, current.Blobs.Count == 0 ? DateTime.UtcNow : current.Date, key, name,
+                    basis != null ? new[] { basis } : Array.Empty<SaveRevision>()), null);
+                uploaded++;
+            }
+            if (choice != null && choice.Conflict.Game == key && choice.Conflict.Slot == name)
+            {
+                var now = HeadsFor(key, name);
+                if (now.Select(v => v.Id).ToHashSet().SetEquals(choice.Conflict.Heads) && now.FirstOrDefault(v => v.Id == choice.VersionId) is { } selected)
+                    SetOwn(key, name, Record(selected.Files, selected.Date, key, name, now), null);
+            }
+        }
+        return (local, names);
+    }
+
+    /// Other devices' console saves put in place here, or offered as a conflict when two changed apart.
+    private int ConsoleRestores(Dictionary<string, LocalFiles> local, SortedSet<string> names, List<SyncConflict> conflicts, Action<string> status)
+    {
+        const string key = SyncCatalog.ConsoleKey;
+        var restored = 0;
+        foreach (var name in names)
+        {
+            _cancel.ThrowIfCancellationRequested();
+            var versions = HeadsFor(key, name);
+            if (versions.Count == 0) continue;
+            var winner = versions[0];
+            var current = local.TryGetValue(name, out var files) ? files.Blobs : new();
+            if (!versions.All(v => Same(v.Files, winner.Files)))
+            {
+                conflicts.Add(new SyncConflict(key, name, "Console storage", versions));
+                if (versions.FirstOrDefault(v => Same(v.Files, current)) is { } match) SetSeen(key, name, match);
+                continue;
+            }
+            if (!ConsoleStorage.Valid(name, winner.Files)) continue;
+            winner = winner with { Clock = JoinedClock(versions) };
+            if (!Same(winner.Files, current))
+            {
+                status("Restoring " + ConsoleStorage.Title(name));
+                var staged = Download(winner.Files);
+                try { ConsoleStorage.Install(name, winner, staged); }
+                finally { try { if (Directory.Exists(staged)) Directory.Delete(staged, recursive: true); } catch (IOException) { } }
+                restored++;
+            }
+            SetSeen(key, name, winner);
+            _journal.Save(_journalPath);
+        }
+        return restored;
     }
 
     /// Puts a downloaded battery save or state in place, keeping the previous files if a step fails (SyncDisk.installSlot).
@@ -767,6 +857,7 @@ public sealed class SyncEngine
         name == "battery" ? "Battery save"
         : name.StartsWith("manual-", StringComparison.Ordinal) ? "Save slot " + name["manual-".Length..]
         : name.StartsWith("auto-", StringComparison.Ordinal) ? "Auto save " + name["auto-".Length..]
+        : ConsoleStorage.Known(name) ? ConsoleStorage.Title(name)
         : name;
 
     // MARK: Cloud games
@@ -1111,6 +1202,17 @@ public static class SyncLayout
         var stamp = (date == DateTime.MinValue ? DateTime.UtcNow : date).ToLocalTime().ToString("yyyy-MM-dd HH.mm", System.Globalization.CultureInfo.InvariantCulture);
         return "Saves/" + Console(system) + "/" + Clean(title) + "/" + Clean(SyncEngine.SlotTitle(slot), "Save", 72) + " - "
             + Clean(device, "Device", 56) + " - " + stamp + " [" + hash + "]" + ext;
+    }
+
+    /// `Saves/Console storage/<what> - <device> - <date> [<hash>].<ext>`: a memory card or title save's file.
+    public static string ConsoleSave(string slot, string file, string device, DateTime date, string hash)
+    {
+        var what = ConsoleStorage.Title(slot) + (file == "save" ? "" : " · " + file.Replace('/', ' '));
+        var leaf = file == "save" ? slot[(slot.LastIndexOf('/') + 1)..] : file[(file.LastIndexOf('/') + 1)..];
+        var ext = Path.GetExtension(leaf);
+        ext = ext.Length is > 1 and <= 13 ? "." + Clean(ext[1..], "bin") : "";
+        var stamp = (date == DateTime.MinValue ? DateTime.UtcNow : date).ToLocalTime().ToString("yyyy-MM-dd HH.mm", System.Globalization.CultureInfo.InvariantCulture);
+        return "Saves/Console storage/" + Clean(what, "Save", 96) + " - " + Clean(device, "Device", 56) + " - " + stamp + " [" + hash + "]" + ext;
     }
 
     public const string ReadMeText = """
