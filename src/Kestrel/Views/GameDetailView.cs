@@ -68,7 +68,7 @@ public sealed class GameDetailView : IPage
         {
             Width = coverWidth, Height = coverWidth / aspect,
             CornerRadius = new CornerRadius(14), ClipToBounds = true,
-            Child = new GameArtwork(game, showsTitle: true, showsSystemTag: false, wide: wideArt),
+            Child = new GameArtwork(game, showsTitle: true, showsSystemTag: false, wide: wideArt, exact: true),
             BorderBrush = KTheme.Tint(0.18), BorderThickness = new Thickness(1),
             BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 24, 12),
         };

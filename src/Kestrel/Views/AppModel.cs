@@ -568,17 +568,17 @@ public sealed class AppModel
                     case CoverArt.Outcome.NotFound: CoverArt.RememberMiss(game.Id); break;
                 }
             }
-            // Landscape tiles: wide art from SteamGridDB for each game that has none yet (Fetch box art now also tries the
-            // games missed lately).
-            // The game page's wide or automatic artwork wants it too.
-            bool WantsWide() => Settings.LandscapeTiles || Settings.DetailArtMode != "box";
-            if (WantsWide())
-                foreach (var game in Library.Games.ToList())
-                {
-                    if (!now && !Settings.FetchCovers || !WantsWide()) break;
-                    if (!CoverArt.NeedsWide(game, retryMisses: now)) continue;
-                    if (await CoverArt.FetchWideAsync(game) == CoverArt.Outcome.Found && ++found % 8 == 1) Library.NotifyChanged();
-                }
+            // Every layout shows landscape art in landscape spaces and upright art in upright ones, so each game gets wide
+            // art from SteamGridDB, and upright art when its box is landscape (Fetch box art now also tries the games
+            // missed lately). The games played last come first: Jump back in shows them.
+            foreach (var game in Library.Games.OrderByDescending(g => g.LastPlayedAt ?? DateTime.MinValue).ToList())
+            {
+                if (!now && !Settings.FetchCovers) break;
+                if (CoverArt.NeedsWide(game, retryMisses: now)
+                    && await CoverArt.FetchWideAsync(game) == CoverArt.Outcome.Found && ++found % 8 == 1) Library.NotifyChanged();
+                if (await Task.Run(() => CoverArt.NeedsPortrait(game, retryMisses: now))
+                    && await CoverArt.FetchPortraitAsync(game) == CoverArt.Outcome.Found && ++found % 8 == 1) Library.NotifyChanged();
+            }
             if (found > 0) Library.NotifyChanged();
         }
         catch (Exception error) { Log.Write("covers: " + error.Message); }

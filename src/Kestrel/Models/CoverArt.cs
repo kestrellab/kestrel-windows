@@ -51,6 +51,53 @@ public static class CoverArt
         return Outcome.NotFound;
     }
 
+    /// Upright (600×900) art, looked up only for games whose box art is landscape, for the places that show them upright.
+    public static string PortraitPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-portrait.jpg");
+    private static string PortraitMissPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-portrait.none");
+
+    public static bool NeedsPortrait(Game game, bool retryMisses = false) => !File.Exists(PortraitPath(game)) && !Declined(game)
+        && !(!retryMisses && File.Exists(PortraitMissPath(game)) && DateTime.UtcNow - File.GetLastWriteTimeUtc(PortraitMissPath(game)) < TimeSpan.FromDays(14))
+        && !OwnPictures(game).Any(File.Exists) && Aspect(Load(game)) > 1.1;
+
+    public static async Task<Outcome> FetchPortraitAsync(Game game, CancellationToken cancel = default)
+    {
+        var failed = false;
+        foreach (var title in TitleTries(game.Title))
+        {
+            var (grids, ok) = await SteamGridDBAsync(title, exactOnly: true, limit: 1, cancel);
+            failed |= !ok;
+            if (grids.FirstOrDefault() is CoverOption first && await DownloadOptionAsync(first, cancel) is byte[] data && Normalized(data) is byte[] jpeg)
+            {
+                await File.WriteAllBytesAsync(PortraitPath(game), jpeg, cancel);
+                File.Delete(PortraitMissPath(game));
+                return Outcome.Found;
+            }
+        }
+        if (failed) return Outcome.Failed;
+        await File.WriteAllTextAsync(PortraitMissPath(game), "", cancel);
+        return Outcome.NotFound;
+    }
+
+    private static double Aspect(Bitmap? picture) => picture == null ? 0 : picture.PixelSize.Width / (double)Math.Max(1, picture.PixelSize.Height);
+
+    /// The picture for a space of this shape (width / height), the iPhone's rule: a landscape space (1.15 or more) gets
+    /// landscape art and an upright one (0.87 or less) upright art, judged by the pictures' real shape; a squarish one
+    /// goes by the kind asked for. The player's own picture stays where box art was asked for. With no picture of the
+    /// right shape, the one asked for, else any.
+    public static Bitmap? LoadFor(Game game, double aspect, bool wide)
+    {
+        if (!wide && Declined(game)) return Load(game);
+        if (!wide && OwnPictures(game).Any(File.Exists)) return Load(game);
+        var asked = wide ? LoadWide(game) : Load(game);
+        Func<Bitmap?, bool>? fits = aspect >= 1.15 ? p => Aspect(p) > 1.1 : aspect <= 0.87 ? p => p != null && Aspect(p) < 0.9 : null;
+        if (fits == null || fits(asked)) return asked ?? Load(game) ?? LoadWide(game);
+        Bitmap? Portrait() => File.Exists(PortraitPath(game)) ? LoadFile(PortraitPath(game), 480) : null;
+        var order = aspect >= 1.15 ? new Func<Bitmap?>[] { () => LoadWide(game), () => Load(game) } : new Func<Bitmap?>[] { Portrait, () => Load(game), () => LoadWide(game) };
+        foreach (var next in order)
+            if (next() is Bitmap picture && fits(picture)) return picture;
+        return asked ?? Load(game) ?? LoadWide(game);
+    }
+
     /// The wide picture, decoded and cached like Load.
     public static Bitmap? LoadWide(Game game, int width = 640) => File.Exists(WidePath(game)) ? LoadFile(WidePath(game), width) : null;
 

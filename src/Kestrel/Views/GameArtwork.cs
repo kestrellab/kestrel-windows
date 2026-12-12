@@ -8,11 +8,13 @@ namespace Kestrel.Views;
 /// gradient, a texel pattern seeded by the title, and the title itself.
 public sealed class GameArtwork : Grid
 {
-    /// `wide`: a landscape tile, which uses the game's wide art when it has some (else its cover, over a blurred copy).
-    public GameArtwork(Game game, bool showsTitle = true, bool showsSystemTag = true, bool wide = false)
+    /// `wide`: wide art is asked for, else box art. The space's own shape then decides (CoverArt.LoadFor): landscape art
+    /// in a landscape space, upright art in an upright one, when the game has it. `exact`: the kind asked for whatever
+    /// the space (the game page, whose frame is made for the picture).
+    public GameArtwork(Game game, bool showsTitle = true, bool showsSystemTag = true, bool wide = false, bool exact = false)
     {
         ClipToBounds = true;
-        var picture = (wide ? CoverArt.LoadWide(game) : null) ?? CoverArt.Load(game);
+        var picture = (wide ? CoverArt.LoadWide(game) : null) ?? CoverArt.Load(game) ?? (exact || CoverArt.Declined(game) ? null : CoverArt.LoadWide(game));
         // Behind a picture: dark, so any margin isn't tinted by the console's colour (Switch's red showed as bands).
         Children.Add(new Border { Background = picture != null ? new SolidColorBrush(KTheme.Graphite) : game.System.Gradient() });
         if (picture != null)
@@ -24,9 +26,21 @@ public sealed class GameArtwork : Grid
             Children.Add(blurred);
             Children.Add(cover);
             var pictureAspect = picture.PixelSize.Width / (double)Math.Max(1, picture.PixelSize.Height);
+            int? shape = null;
             SizeChanged += (_, e) =>
             {
-                if (e.NewSize.Height <= 0) return;
+                if (e.NewSize.Height <= 0 || e.NewSize.Width <= 0) return;
+                var space = e.NewSize.Width / e.NewSize.Height;
+                var now = space >= 1.15 ? 1 : space <= 0.87 ? -1 : 0;
+                if (!exact && shape != now)
+                {
+                    shape = now;
+                    if (CoverArt.LoadFor(game, space, wide) is { } better && better != cover.Source)
+                    {
+                        cover.Source = blurred.Source = better;
+                        pictureAspect = better.PixelSize.Width / (double)Math.Max(1, better.PixelSize.Height);
+                    }
+                }
                 var ratio = pictureAspect / (e.NewSize.Width / e.NewSize.Height);
                 var fill = ratio is > 0.85 and < 1.15;
                 cover.Stretch = fill ? Stretch.UniformToFill : Stretch.Uniform;
