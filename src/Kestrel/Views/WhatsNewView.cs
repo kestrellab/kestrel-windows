@@ -29,6 +29,8 @@ public sealed class WhatsNewView : IPage
             "Settings › Playing › Discord shows the game you're playing on your Discord profile. Off until you turn it on."),
         (Icons.Speed, "Smooth frame pacing",
             "Settings › Playing: frames at even intervals, for smoother scrolling on 120 Hz, 144 Hz and variable refresh rate monitors."),
+        (Icons.Photo, "Screen effects and bezels",
+            "CRT and LCD effects are now drawn by the graphics card, and a PNG in the Bezels folder (Settings › Display › Screen effects) frames a game's picture."),
         (Icons.FastForward, "Fast-forward speed",
             "Pick how fast fast-forward runs in Settings › Playing, or for one game in its Game settings."),
         (Icons.Tray, "Xbox 360",

@@ -244,10 +244,11 @@ public sealed class SettingsView : IPage
             Row("Track", track, () => track.SelectedIndex = (track.SelectedIndex + 1) % tracks.Length, Icons.Music),
             trackNote.Pad(16, 0, 16, 8)));
         if (Shows("Display")) form.Children.Add(Section("Screen effects",
-            "How the picture of older consoles looks: an LCD grid like a handheld's screen, a CRT like a tube TV, or scanlines. The pictures above show each choice. A game can choose its own in Game settings while it's paused. Later consoles draw at high resolution and aren't offered one.",
+            "How the picture of older consoles looks: an LCD grid like a handheld's screen, a CRT like a tube TV, or scanlines. The pictures above show each choice. A game can choose its own in Game settings while it's paused. Later consoles draw at high resolution and aren't offered one. Bezels: a PNG frame around the picture, from your own files in the Bezels folder, named after a game or its console.",
             previews,
             Row("Handhelds (Game Boy, DS, PSP…)", handheldEffect, () => handheldEffect.SelectedIndex = (handheldEffect.SelectedIndex + 1) % ScreenEffects.All.Length),
-            Row("TV consoles (NES to PlayStation)", tvEffect, () => tvEffect.SelectedIndex = (tvEffect.SelectedIndex + 1) % ScreenEffects.All.Length)));
+            Row("TV consoles (NES to PlayStation)", tvEffect, () => tvEffect.SelectedIndex = (tvEffect.SelectedIndex + 1) % ScreenEffects.All.Length),
+            Row("Open the Bezels folder", KTheme.Icon(Icons.Folder, 14), () => { Directory.CreateDirectory(BezelPanel.Folder); OpenFolder(BezelPanel.Folder); })));
 
         var covers = new ToggleSwitch { IsChecked = settings.FetchCovers, OnContent = null, OffContent = null };
         covers.IsCheckedChanged += (_, _) =>
