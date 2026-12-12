@@ -83,7 +83,7 @@ public sealed class GameDetailView : IPage
 
         // MARK: Right: title, details, Play, buttons.
         var pill = KTheme.Capsule(UI.HStack(4,
-                KTheme.Body(game.System.Name().ToUpperInvariant(), 12, FontWeight.Heavy).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.LetterSpacing = 1.2; }),
+                KTheme.Body(game.System.Name().ToUpperInvariant(), 12, FontWeight.Heavy).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.LetterSpacing = 1.2; t.VerticalAlignment = VerticalAlignment.Center; }),
                 KTheme.Icon(Icons.ChevronUpDown, 8)),
             KTheme.Brand, 24, 9);
         pill.HorizontalAlignment = HorizontalAlignment.Left;

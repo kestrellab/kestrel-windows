@@ -263,7 +263,8 @@ public sealed class HomeView : IPage
         while (columns > 1 && (available - gap * (columns - 1)) / columns < minWidth) columns--;
         _columns = columns;
         var tileWidth = Math.Min(maxWidth, (available - gap * (columns - 1)) / columns);
-        var grid = new WrapPanel { Margin = new Thickness(20, 0), ItemWidth = tileWidth + gap };
+        // Each tile carries its gap on its right, so the row runs one gap past the margin: else the last column wraps.
+        var grid = new WrapPanel { Margin = new Thickness(20, 0, 20 - gap - 1, 0), ItemWidth = tileWidth + gap };
         foreach (var game in games)
         {
             var art = new Border

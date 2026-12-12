@@ -108,11 +108,12 @@ public static class TileStyles
     {
         if (style != TileStyle.shelf) return grid;
         var margin = grid.Margin;
-        grid.Margin = new Thickness(0);
+        // A grid that runs past its right margin (its tiles' last gap) does so inside the panel too.
+        grid.Margin = new Thickness(0, 0, margin.Right < margin.Left ? margin.Right - margin.Left - 2 : 0, 0);
         return new Border
         {
             Child = grid,
-            Margin = new Thickness(Math.Max(0, margin.Left - 10), margin.Top, Math.Max(0, margin.Right - 10), margin.Bottom),
+            Margin = new Thickness(Math.Max(0, margin.Left - 10), margin.Top, Math.Max(0, Math.Max(margin.Left, margin.Right) - 10), margin.Bottom),
             Padding = new Thickness(10, 14),
             CornerRadius = new CornerRadius(24),
             Background = KTheme.Vertical((Colors.Black.Opacity(0.62), 0), (Colors.Black.Opacity(0.8), 1)),
