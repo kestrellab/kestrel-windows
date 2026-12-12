@@ -60,6 +60,22 @@ public sealed class WifiSyncServer : IDisposable
         File.WriteAllText(PairingsFile, JsonSerializer.Serialize(phones));
     }
 
+    /// Whether a VPN is connected. Tailscale and the like leave the home network alone, so they aren't counted.
+    public static bool VpnIsOn
+    {
+        get
+        {
+            try
+            {
+                return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n =>
+                    n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
+                    && (n.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Ppp
+                        || new[] { "wireguard", "wintun", "openvpn", "tap-windows", "nordlynx", "vpn" }.Any(w => (n.Description + " " + n.Name).Contains(w, StringComparison.OrdinalIgnoreCase))));
+            }
+            catch (System.Net.NetworkInformation.NetworkInformationException) { return false; }
+        }
+    }
+
     public static void Forget(string id) => SavePhones(Phones().Where(p => p.Id != id).ToList());
 
     public static WifiSyncServer Start()

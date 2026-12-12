@@ -144,6 +144,7 @@ public sealed partial class SettingsView : IPage
         else if (CloudToSystem is string to) BuildCloudToConsole(form, to);
         else if (_detail == AddGamesPage) BuildAddGames(form);
         else if (_detail == CommunityPage) BuildCommunityServers(form);
+        else if (_detail == OnlineGuidePage) BuildOnlineGuide(form);
         else if (_detail == HomeDesignPage) BuildHomeDesign(form);
         else if (_detail == ControlsPage) BuildControls(form);
         else if (_detail == SystemFilesPage) BuildSystemFiles(form);
@@ -416,6 +417,7 @@ public sealed partial class SettingsView : IPage
             var communityOn = Emulation.OnlinePlay.Current.NoticeAccepted ? Enum.GetValues<Emulation.OnlinePlay.Console>().Count(Emulation.OnlinePlay.EnabledForAll) : 0;
             onlineRows.Add(Row("DS, Wii, Dreamcast, GameCube and Switch", Chevron(communityOn == 0 ? "Off" : $"{communityOn} on"),
                 () => { _detail = CommunityPage; _focus = 0; Build(); }, Icons.Wifi));
+            onlineRows.Add(Row(OnlineGuidePage, Chevron(""), () => OpenGuide("friend"), Icons.Info));
             onlineRows.Add(Row("PSP ad hoc", adhoc, () => adhoc.SelectedIndex = (adhoc.SelectedIndex + 1) % modes.Length, Icons.Wifi));
             if (settings.PspAdHoc == "public")
             {
@@ -1143,6 +1145,7 @@ public sealed partial class SettingsView : IPage
         StopCapture();
         if (_detail == HomeDesignPage) DropDraft();
         if (_detail == null || _detail == _openedOn) _app.Window.CloseSheet();
+        else if (_detail == OnlineGuidePage && _guideFrom != null) { _detail = _guideFrom; _focus = 0; Build(); }
         else if (CloudParent is string parent) GoTo(parent);
         else { _detail = DetailSystem != null ? ControlsPage : null; _focus = 0; Build(); }
     }
@@ -1590,6 +1593,9 @@ public sealed partial class SettingsView : IPage
     private void BuildWifiSync(StackPanel form)
     {
         var settings = _app.Settings;
+        if (settings.WifiSync && Sync.WifiSyncServer.VpnIsOn)
+            form.Children.Add(KTheme.Body("A VPN is on. It can make Wi-Fi sync many times slower or stop it. Turn it off on this PC and the phone while they sync.", 14, FontWeight.SemiBold)
+                .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(16, 0); }));
         var on = new ToggleSwitch { IsChecked = settings.WifiSync, OnContent = null, OffContent = null };
         on.IsCheckedChanged += (_, _) =>
         {

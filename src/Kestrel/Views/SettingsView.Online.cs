@@ -68,6 +68,8 @@ public sealed partial class SettingsView
         form.Children.Add(KTheme.Body(OnlinePlay.NoticeText + " Changes take effect when a game next starts. A game's page can differ from what's chosen here.", 13, opacity: 0.6)
             .With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(4, 0, 4, 6); }));
 
+        form.Children.Add(Section(null, null, Row(OnlineGuidePage, Chevron(""), () => OpenGuide("nds"), Icons.Info)));
+
         form.Children.Add(Section(OnlinePlay.Title(OnlinePlay.Console.nds),
             OnlinePlay.Help(OnlinePlay.Console.nds) + (OnlinePlay.DsCoreInstalled ? "" : " The second DS core isn't in this copy of Kestrel Lab, so DS games can't go online."),
             Switch(OnlinePlay.Console.nds)));
