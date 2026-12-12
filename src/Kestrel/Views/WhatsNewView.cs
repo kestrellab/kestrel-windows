@@ -15,6 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Sliders, "Game settings on a game's page",
+            "Set the picture, language, speed and cheats for a game before you start it. PS2 games also have Widescreen and Sharper picture."),
         (Icons.Grid, "Number keypads",
             "Jaguar, Intellivision, ColecoVision and Atari 5200 games: the number keys press the controller's keypad, and the pause menu has it for a controller."),
         (Icons.Rewind, "Rewind on more consoles",

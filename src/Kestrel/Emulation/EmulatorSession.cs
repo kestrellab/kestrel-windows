@@ -268,7 +268,9 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     private short GameAxis(int port, int index, int axis) => Netplay is { Active: true } net ? net.Axis(port, index, axis) : _pad.Axis(port, index, axis);
 
     /// This game can run ahead: its console and core, drawn in software.
-    public bool SupportsRunAhead => RunAheadConsole(Game.System) && RunAheadCores.Contains(_coreName) && !Core.UsesGpu;
+    public bool SupportsRunAhead => CanRunAhead(Game.System, _coreName) && !Core.UsesGpu;
+    /// The same before the game starts, by its console and core.
+    public static bool CanRunAhead(GameSystem system, string? core) => core != null && RunAheadConsole(system) && RunAheadCores.Contains(core);
 
     /// Frames the player chose (0 off); Game settings changes it while the game runs.
     public int RunAheadChoice

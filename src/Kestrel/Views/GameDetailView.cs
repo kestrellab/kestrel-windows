@@ -170,6 +170,9 @@ public sealed class GameDetailView : IPage
                 cells.Children.Add(Focusable(Cell($"{DiscSets.VersionLabel(game)} · version {at + 1} of {editions.Count}", Icons.Sync),
                     () => _app.Window.ShowSheet(new GameDetailView(_app, editions[(at + 1) % editions.Count])), 18, 1.03).Pad(5, 5, 5, 5));
             }
+            if (GameSettingsView.Supports(game))
+                cells.Children.Add(Focusable(Cell(GameCheats.For(game.Id).Count(c => c.Enabled) is > 0 and var on ? $"Game settings · {on} cheat{(on == 1 ? "" : "s")} on" : "Game settings", Icons.Sliders),
+                    () => _app.Window.ShowSheet(new GameSettingsView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
             var external = Emulation.ExternalEmulator.For(game.System);
             cells.Children.Add(Focusable(Cell(external != null ? $"{external.Name} folder" : "Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));

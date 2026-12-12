@@ -251,7 +251,7 @@ public sealed class MainWindow : Window
     public void ShowSheet(IPage sheet)
     {
         // Kid mode: the pages that change things come after the PIN.
-        if (Model.Locked && sheet is SettingsView or CoverPickerView or SaveHistoryView or GoogleDriveView)
+        if (Model.Locked && sheet is SettingsView or GameSettingsView or CoverPickerView or SaveHistoryView or GoogleDriveView)
         {
             Model.Unlock(() => ShowSheet(sheet));
             return;
