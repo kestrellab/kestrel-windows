@@ -311,6 +311,25 @@ public sealed partial class SettingsView : IPage
             Row("Show the time while playing", clock, () => clock.IsChecked = !(clock.IsChecked == true)),
             Row("Ambient glow beside the picture", glow, () => glow.IsChecked = !(glow.IsChecked == true))));
 
+        // Recordings (F9, or Record in the pause menu).
+        if (Shows("Playing"))
+        {
+            var videos = string.IsNullOrWhiteSpace(settings.RecordingFolder) ? null : settings.RecordingFolder;
+            var rows = new List<Control>
+            {
+                Row("Save recordings in", Chevron(videos == null ? "Kestrel Lab's data folder" : ShortFolder(videos)), ChooseRecordingFolder, Icons.Video),
+                Row("Open the recordings folder", KTheme.Icon(Icons.Folder, 14), () =>
+                {
+                    try { OpenFolder(videos == null ? AppPaths.Recordings : AppPaths.Ensure(videos)); }
+                    catch (Exception) { _app.Window.ShowToast("That folder can't be opened. Is its drive connected?"); }
+                }),
+            };
+            if (videos != null) rows.Add(Row("Use Kestrel Lab's data folder again", null, () => { settings.RecordingFolder = null; settings.Save(); Build(); }));
+            form.Children.Add(Section("Recordings",
+                "Press F9 while playing, or choose Record in the pause menu, to record a game's picture and sound as a video; the same again stops it. A minute takes roughly 60 to 150 MB, and it stops by itself, keeping the video, when the drive is almost full. Games that open in their own emulator (Xbox 360, PS3, Switch, Wii U, Vita) aren't recorded.",
+                rows.ToArray()));
+        }
+
         // Discord: the game being played shows on the player's Discord profile (title, console, time played; never file names).
         if (Shows("Playing") && Emulation.DiscordPresence.Available)
         {
@@ -614,6 +633,22 @@ public sealed partial class SettingsView : IPage
             try { await _app.OfferMovesAsync(games.Where(g => GameVerification.For(g)?.Status == VerifyStatus.notInDatabase).ToList()); }
             catch (Exception error) { Log.Write("move games: " + error.Message); }
         }
+    }
+
+    /// A folder for a row: its drive and last name ("D:\\…\\Clips").
+    private static string ShortFolder(string folder)
+    {
+        var name = Path.GetFileName(folder.TrimEnd('\\'));
+        return folder.Length <= 34 || name.Length == 0 ? folder : Path.GetPathRoot(folder) + "\u2026\\" + name;
+    }
+
+    private async void ChooseRecordingFolder()
+    {
+        var folders = await _app.Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose where recordings are saved" });
+        if (folders.FirstOrDefault()?.TryGetLocalPath() is not string picked) return;
+        _app.Settings.RecordingFolder = picked;
+        _app.Settings.Save();
+        Build();
     }
 
     private async System.Threading.Tasks.Task ChooseDataFolder()

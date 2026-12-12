@@ -13,7 +13,7 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, disc, settings, cheats, playerOne, achievements, online }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, screenshot, record, disc, settings, cheats, playerOne, achievements, online }
     /// The cheats panel (iOS GameCheatsView): three actions, then the game's cheats.
     private List<GameCheat>? _cheats;
     private int _cheatIndex;
@@ -338,7 +338,7 @@ public sealed class PlayerWindow : Window
     }
 
     /// F9: starts or ends a recording of the game (picture and sound) as an MP4 in the recordings folder.
-    private async void ToggleRecording()
+    private async Task ToggleRecording()
     {
         if (_session.Recording)
         {
@@ -350,10 +350,15 @@ public sealed class PlayerWindow : Window
         try
         {
             await _session.StartRecordingAsync();
+            _recordedSeconds = 0;
             ShowToast("Recording · F9 to stop");
         }
         catch (Exception error) { ShowToast("Couldn't start recording: " + error.Message); Log.Write("record: " + error.Message); }
     }
+
+    /// Seconds recorded: the recording stands still while the game is paused.
+    private int _recordedSeconds;
+    private string RecordedTime => $"{_recordedSeconds / 60}:{_recordedSeconds % 60:00}";
 
     private void OnRecordingEnded(string? path, string why) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         ShowToast(path != null ? $"Recording stopped ({why}); the video is saved" : $"Recording stopped ({why})"));
@@ -371,6 +376,8 @@ public sealed class PlayerWindow : Window
         var clock = _app.Settings.ShowClock && !_paused;
         var frames = _session.FramesRun;
         var parts = new List<string>();
+        // The recording's time, on the screen only: the video has the game's own picture.
+        if (_session.Recording && !_paused) { _recordedSeconds++; parts.Add("\u25CF " + RecordedTime); }
         if (clock) parts.Add(DateTime.Now.ToShortTimeString());
         if (rate) parts.Add($"{frames - _fpsFrames} fps");
         if (parts.Count > 0) _fpsText.Text = string.Join("  ·  ", parts);
@@ -482,7 +489,7 @@ public sealed class PlayerWindow : Window
         if (_computerKeys && ComputerKeyDown(e.Key)) return;
         if (e.Key == Key.Escape) { Pause(); return; }
         if (e.Key == Key.F12 && KeyboardButton(e.Key) == null) { SaveScreenshot(); return; }
-        if (e.Key == Key.F9 && KeyboardButton(e.Key) == null) { ToggleRecording(); return; }
+        if (e.Key == Key.F9 && KeyboardButton(e.Key) == null) { _ = ToggleRecording(); return; }
         if (WiiMotion.Enabled && e.Key.ToString() == _app.Settings.RecenterKey && KeyboardButton(e.Key) == null)
         {
             WiiMotion.Recenter();
@@ -744,6 +751,9 @@ public sealed class PlayerWindow : Window
             var rewind = ActionTile(PauseItem.rewind, "Rewind 5 s", Icons.Rewind);
             if (!_session.CanRewind) rewind.Opacity = 0.45;
             time.Children.Add(rewind.Pad(3, 0, 0, 0));
+            var capture = new UniformGrid { Columns = 2 };
+            capture.Children.Add(ActionTile(PauseItem.screenshot, "Screenshot", Icons.Camera).Pad(0, 0, 3, 0));
+            capture.Children.Add(ActionTile(PauseItem.record, _session.Recording ? $"Stop recording · {RecordedTime}" : "Record", Icons.Video, destructive: _session.Recording).Pad(3, 0, 0, 0));
             var heading = KTheme.Body("Game controls", 13, FontWeight.SemiBold, 0.6);
             Control? discRow = _discs.count > 1 ? ActionRow(PauseItem.disc, $"Change disc · disc {_discs.current} of {_discs.count}", Icons.Sync).With(b =>
             {
@@ -786,7 +796,7 @@ public sealed class PlayerWindow : Window
                     b.Background = KTheme.Tint(0.045);
                     b.Tag = "plain";
                 }) : null;
-            actions = UI.VStack(6, resume, heading, top, saves, time, discRow, settingsRow, achievementsRow, onlineRow, playerRow, hint);
+            actions = UI.VStack(6, resume, heading, top, saves, time, capture, discRow, settingsRow, achievementsRow, onlineRow, playerRow, hint);
         }
 
         var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
@@ -828,7 +838,9 @@ public sealed class PlayerWindow : Window
         header.PointerReleased += (_, e) => { grab = null; e.Pointer.Capture(null); };
         _pauseLayer.Children.Clear();
         _pauseLayer.Children.Add(new Border { Background = KTheme.Black(0.45) });
-        _pauseLayer.Children.Add(card);
+        // The full list of controls is drawn smaller in a window too short for it.
+        _pauseLayer.Children.Add(_actionViews.ContainsKey(PauseItem.exit)
+            ? new Viewbox { Child = card, StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(0, 12) } : card);
         UpdateSelection();
     }
 
@@ -1717,12 +1729,14 @@ public sealed class PlayerWindow : Window
             PauseItem.load => (2, 1),
             PauseItem.speed => (3, 0),
             PauseItem.rewind => (3, 1),
-            PauseItem.disc => (4, 0),
-            PauseItem.settings => (5, 0),
-            PauseItem.achievements => (6, 0),
-            PauseItem.online => (7, 0),
-            PauseItem.playerOne => (8, 0),
-            _ => (5, 1),
+            PauseItem.screenshot => (4, 0),
+            PauseItem.record => (4, 1),
+            PauseItem.disc => (5, 0),
+            PauseItem.settings => (6, 0),
+            PauseItem.achievements => (7, 0),
+            PauseItem.online => (8, 0),
+            PauseItem.playerOne => (9, 0),
+            _ => (6, 1),
         };
         var places = _actionViews.Keys.ToList();
         var (r, c) = Place(_selected);
@@ -1735,7 +1749,7 @@ public sealed class PlayerWindow : Window
                 for (var row = r - 1; row >= 0; row--) if (Find(row, c) is PauseItem up) { _selected = up; break; }
                 break;
             case PadCommand.down:
-                for (var row = r + 1; row <= 7; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
+                for (var row = r + 1; row <= 9; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
                 break;
             case PadCommand.left: if (Find(r, c - 1) is PauseItem left && Place(left).column < c) _selected = left; break;
             case PadCommand.right: if (Find(r, c + 1) is PauseItem right && Place(right).column > c) _selected = right; break;
@@ -1794,6 +1808,16 @@ public sealed class PlayerWindow : Window
                 _app.Pad.PassPlayerOne();
                 // The seats change on the controller thread; the card shows the new Player 1 once they have.
                 DispatcherTimer.RunOnce(() => { if (_paused) BuildPauseCard(); }, TimeSpan.FromMilliseconds(150));
+                break;
+            case PauseItem.screenshot:
+                SaveScreenshot();
+                break;
+            case PauseItem.record:
+                // Starting goes back to the game; stopping stays here.
+                var recording = _session.Recording;
+                await ToggleRecording();
+                if (!recording && _session.Recording) Resume();
+                else if (_paused) BuildPauseCard();
                 break;
             case PauseItem.disc:
                 var disc = await _session.NextDiscAsync();

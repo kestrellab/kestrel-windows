@@ -51,5 +51,7 @@ public static class Icons
     public const string Check = "\uE73E";           // checkmark.circle.fill
     public const string Keyboard = "\uE765";        // keyboard
     public const string Menu = "\uE700";            // line.3.horizontal
+    public const string Camera = "\uE722";          // camera
+    public const string Video = "\uE714";           // video
     public const string Flame = "\uECAD";           // flame.fill
 }
