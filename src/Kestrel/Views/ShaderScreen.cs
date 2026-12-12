@@ -117,7 +117,6 @@ public sealed class ShaderScreen : Control
             using var shader = effect.ToShader(true, uniforms, children);
             if (shader == null) { Note("the shader couldn't be made"); return; }
             using var paint = new SKPaint { Shader = shader };
-            if (Environment.GetEnvironmentVariable("KESTREL_SHADER") == "red") { paint.Shader = null; paint.Color = SKColors.Red; }
             canvas.DrawRect(SKRect.Create(0, 0, (float)bounds.Width, (float)bounds.Height), paint);
         }
     }

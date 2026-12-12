@@ -80,7 +80,7 @@ step. "Emu" steps are the emulators session's (cores, Emulation/*, hosted emulat
 | B4 | Save vault | App (Emu: hosted save paths) | Backups when a game closes, named versions, one-click restore, hosted emulators' saves included |
 | B5 | Verified games. **Done 2026-12-11** (Models/GameVerification.cs; tested on the owner's games: Super Mario Bros. and Road Rash 64 verified, Choplifter! verified as 7800, a .chd reported as unchecked) | Emu (App: the badge) | Checksums against No-Intro and Redump; a "verified" mark and a note on bad dumps |
 | B6 | One entry per game | App (Emu: shared memory card) | Multi-disc games as one entry with one memory card; regions and revisions grouped as versions |
-| B7 | Shaders and bezels | Emu (App: the picker) | CRT and LCD shader presets run on the GPU path, and bezel artwork around the picture |
+| B7 | Shaders and bezels. **Done 2026-12-11** (tested on Super Mario Bros.: CRT and LCD drawn by the graphics card; a bezel in Bezels\NES.png framed the picture in its see-through window; GPU cores keep the overlay. App: switches if wanted) | Emu (App: the picker) | CRT and LCD shader presets run on the GPU path, and bezel artwork around the picture |
 | B8 | Recording | Emu (App: video previews) | Clips and video of play; short videos in the library |
 | B9 | Browse by genre, year and developer | App | From the metadata already fetched |
 | B10 | Updates and DLC for hosted emulators | App | In progress (Add updates or DLC) |
