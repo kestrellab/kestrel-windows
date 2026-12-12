@@ -253,8 +253,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
     byte[]? Netplay.INetplayGame.Serialize() => Core.Serialize();
     bool Netplay.INetplayGame.Unserialize(byte[] state)
     {
-        _historyWork.Wait();
-        _history.Clear();
+        ClearRewind();
         // The first state a friend's game takes: loaded, one frame run, loaded again, so the little a core keeps out of
         // its states (sound timing) comes from the host's game and not from a game that has only just started.
         if (_netLoads++ == 0 && Core.Unserialize(state)) RunFrame(alone: false);
@@ -366,9 +365,23 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
 
     /// The consoles iOS rewinds (GameSystem.supportsRewind), plus Mega CD on a PC.
     /// The iPhone's list now also has the small-state consoles of the later batches (RewindsCheaply).
-    public bool SupportsRewind => Game.System == GameSystem.segaCD || Game.System.RewindsCheaply();
+    public bool SupportsRewind => Game.System == GameSystem.segaCD || Game.System.RewindsCheaply() || LargeRewind;
     /// Never in RetroAchievements hardcore (Achievements.BlocksAssists), as on the iPhone.
-    public bool CanRewind => SupportsRewind && !_history.Unavailable && !Achievements.BlocksAssists;
+    public bool CanRewind => SupportsRewind && !(LargeRewind ? _large.Unavailable : _history.Unavailable) && !Achievements.BlocksAssists;
+
+    /// Consoles whose states run to megabytes (P3): their checkpoints go to DeltaRewindHistory, spaced by how long the
+    /// core takes to save and taken when a frame has time to spare. KESTREL_REWIND=0 turns it off (for comparing speed).
+    private bool LargeRewind => _largeRewind ??= (Game.System is GameSystem.n64 or GameSystem.psp or GameSystem.dreamcast
+        or GameSystem.saturn or GameSystem.gamecube or GameSystem.wii) && Environment.GetEnvironmentVariable("KESTREL_REWIND") != "0";
+    private bool? _largeRewind;
+    private readonly DeltaRewindHistory _large = new();
+    /// The frame the next large checkpoint is due, and the frames between them (from the time a save takes).
+    private long _largeDue;
+    private int _largeInterval = RewindHistory.Interval;
+    /// Seconds a save takes (core's size and save), averaged.
+    private double _largeCost;
+    private int _largeTaken, _largeDeferred, _largeForced;
+    private double _largeLogged;
 
     private readonly RewindHistory _history = new();
     /// Checkpoints are compressed off the game's thread, one after another.
@@ -582,6 +595,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
             Core.FastForwarding = steps > 1;
             var count = 0;
             if (Core.PendingAudio > input.Length) input = new short[Core.PendingAudio];
+            var passStarted = _clock.Elapsed.TotalSeconds;
             try
             {
                 for (var step = 0; step < steps && !_stopping; step++)
@@ -601,8 +615,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // Hardcore was turned on mid-game: rcheevos asks for the game to start again.
                 if (_achievements && Achievements.TakeResetRequest())
                 {
-                    _historyWork.Wait();
-                    _history.Clear();
+                    ClearRewind();
                     Core.Reset();
                     Achievements.Reset();
                 }
@@ -652,6 +665,9 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
                 if (Core.Presenter is { Active: true }) Core.CaptureGpuFrame();
                 lock (Core.FrameLock) recorder.Add(Core.Frame, Core.FrameWidth, Core.FrameHeight, input.AsSpan(0, count), rate);
             }
+            // Large-state rewind: the checkpoint goes in the time left before the next frame is due (the sound queue
+            // covers it), so it doesn't hold up a picture.
+            if (LargeRewind) LargeCheckpoint(1 / fps - (_clock.Elapsed.TotalSeconds - passStarted), anyTime: steps > 1, fps);
             if (_audioDevice != 0 && count > 0)
             {
                 output.Clear();
@@ -778,7 +794,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
 
     private void RecordCheckpoint()
     {
-        if (!CanRewind || _frame % RewindHistory.Interval != 0) return;
+        if (!CanRewind || _frame % RewindHistory.Interval != 0 || LargeRewind) return;
         byte[]? state;
         try { state = Core.Serialize(); }
         catch (Exception) { state = null; }
@@ -787,7 +803,74 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
         _historyWork = _historyWork.ContinueWith(_ => _history.Append(state, frame), TaskScheduler.Default);
     }
 
-    /// One step back while rewind is held: about 15 checkpoints (a quarter second each) a second.
+    private int _largeFailures;
+
+    /// A checkpoint for the large-state consoles, once due: when the frame has `slack` seconds left for it, or
+    /// regardless a whole interval late (or while fast-forwarding, which isn't paced). The interval keeps saving to
+    /// about a twentieth of the play time, between a quarter second and two seconds.
+    private void LargeCheckpoint(double slack, bool anyTime, double fps)
+    {
+        if (_frame < _largeDue || !CanRewind) return;
+        // The last one is still being packed: never let them queue up.
+        if (!_historyWork.IsCompleted) { _largeDeferred++; return; }
+        var tight = _largeCost * 1.25 > slack;
+        if (tight && !anyTime)
+        {
+            if (_frame < _largeDue + _largeInterval) { _largeDeferred++; return; }
+            _largeForced++;
+        }
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        byte[]? state;
+        try { state = Core.Serialize(_large.Rent); }
+        catch (Exception) { state = null; }
+        var cost = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds;
+        if (state == null)
+        {
+            // Some cores can't save while starting up: try again in a second, and give up after a while.
+            _largeDue = _frame + (long)fps;
+            if (++_largeFailures == 20)
+            {
+                _large.Unavailable = true;
+                Log.Write("rewind: the core doesn't save states here; no rewinding in this game");
+            }
+            return;
+        }
+        _largeFailures = 0;
+        _largeCost = _largeTaken++ == 0 ? cost : _largeCost * 0.8 + cost * 0.2;
+        _largeInterval = Math.Clamp((int)Math.Ceiling(_largeCost * fps * 20), RewindHistory.Interval, (int)(fps * 2));
+        _largeDue = _frame + _largeInterval;
+        var frame = _frame;
+        _historyWork = _historyWork.ContinueWith(_ => _large.Append(state, frame), TaskScheduler.Default);
+        var now = _clock.Elapsed.TotalSeconds;
+        if (_largeTaken == 1)
+        {
+            _largeLogged = now;
+            Log.Write($"rewind: states of {state.Length / 1048576.0:0.0} MB, saved in {cost * 1000:0.0} ms");
+        }
+        else if (_largeTaken > 3 && _largeCost > 0.15)
+        {
+            _large.Unavailable = true;
+            Log.Write($"rewind: saving a state takes {_largeCost * 1000:0} ms in this game, too long to rewind it");
+        }
+        else if (now - _largeLogged >= 10 && Environment.GetEnvironmentVariable("KESTREL_PERF") == "1")
+        {
+            _largeLogged = now;
+            Log.Write($"rewind: {_largeTaken} taken, {_largeDeferred} waited, {_largeForced} late; saving {_largeCost * 1000:0.0} ms, "
+                + $"a checkpoint every {_largeInterval} frames; {_large.Stats()}");
+        }
+    }
+
+    /// Empties the rewind history: a loaded state, a restart or a netplay start begins a new timeline.
+    private void ClearRewind()
+    {
+        _historyWork.Wait();
+        _history.Clear();
+        _large.Clear();
+        _largeDue = 0;
+    }
+
+    /// One step back while rewind is held: about 15 checkpoints (a quarter second each) a second; for the large-state
+    /// consoles, whose checkpoints are further apart, at about twice the game's speed.
     private void StepBack()
     {
         var now = _clock.Elapsed.TotalSeconds;
@@ -797,12 +880,25 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
             _historyWork.Wait();
             _lastRewindStep = 0;
         }
-        if (now - _lastRewindStep < 1.0 / 15) { Thread.Sleep(2); return; }
+        var fps = Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
+        var stepEvery = LargeRewind ? Math.Max(1.0 / 15, _largeInterval / fps / 2) : 1.0 / 15;
+        if (now - _lastRewindStep < stepEvery) { Thread.Sleep(2); return; }
         _lastRewindStep = now;
-        var entry = _history.TakeBefore(_frame);
-        if (entry == null) { Thread.Sleep(5); return; } // the oldest moment kept: hold there
-        if (!Core.Unserialize(entry.RestoreData())) return;
-        _frame = entry.Frame;
+        if (LargeRewind)
+        {
+            var point = _large.TakeBack(_frame, long.MaxValue);
+            if (point == null) { Thread.Sleep(5); return; }
+            if (!Core.Unserialize(point.State)) return;
+            _frame = point.Frame;
+            _largeDue = 0;
+        }
+        else
+        {
+            var entry = _history.TakeBefore(_frame);
+            if (entry == null) { Thread.Sleep(5); return; } // the oldest moment kept: hold there
+            if (!Core.Unserialize(entry.RestoreData())) return;
+            _frame = entry.Frame;
+        }
         // One silent frame for the picture.
         Core.Run();
         _frame++;
@@ -1034,6 +1130,17 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
         _historyWork.Wait();
         var fps = Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
         var target = _frame - (long)(seconds * fps);
+        if (LargeRewind)
+        {
+            var point = _large.TakeBack(_frame, target);
+            if (point == null || !Core.Unserialize(point.State)) return false;
+            _frame = point.Frame;
+            _largeDue = 0;
+            Core.Run();
+            _frame++;
+            Core.TakeAudio(Span<short>.Empty);
+            return true;
+        }
         RewindHistory.Entry? chosen = null;
         while (_history.TakeBefore(chosen?.Frame ?? _frame) is { } entry)
         {
@@ -1090,8 +1197,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
     public Task<bool> LoadStateAsync(byte[] state) => Invoke(() =>
     {
         if (Achievements.BlocksAssists || Netplay is { Active: true }) return false;
-        _historyWork.Wait();
-        _history.Clear();
+        ClearRewind();
         var loaded = Core.Unserialize(state);
         // The game's memory jumped: RetroAchievements starts its checks again rather than unlock on the jump.
         if (loaded && _achievements) Achievements.Reset();
@@ -1100,8 +1206,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
 
     public Task<bool> RestartAsync() => Invoke(() =>
     {
-        _historyWork.Wait();
-        _history.Clear();
+        ClearRewind();
         Core.Reset();
         if (_achievements) Achievements.Reset();
         return true;

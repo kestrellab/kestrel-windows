@@ -253,6 +253,24 @@ public static class SelfTest
                 rewound = entry != null && entry.Frame == Kestrel.Emulation.RewindHistory.Interval && history.Count == 1
                     && core.Unserialize(entry.RestoreData());
                 report.Add($"rewind: {(rewound ? "ok" : "failed")}{(entry?.Compressed == true ? " (compressed)" : "")}");
+                // Large-state rewind: each state comes back byte for byte from the newest and the changes before it.
+                var large = new Kestrel.Emulation.DeltaRewindHistory();
+                var kept = new List<byte[]>();
+                for (var frame = 0; frame < 5; frame++)
+                {
+                    for (var i = 0; i < 3; i++) core.Run();
+                    var saved = core.Serialize(large.Rent);
+                    if (saved == null) break;
+                    kept.Add((byte[])saved.Clone());
+                    large.Append(saved, frame * 10);
+                }
+                var back = large.TakeBack(35, 25);
+                var further = large.TakeBack(back?.Frame ?? 0, 0);
+                var deltaOk = kept.Count == 5 && back is { Frame: 20 } && back.State.AsSpan().SequenceEqual(kept[2])
+                    && further is { Frame: 0 } && further.State.AsSpan().SequenceEqual(kept[0]) && large.Count == 0
+                    && core.Unserialize(further.State);
+                report.Add($"rewind (large states): {(deltaOk ? "ok" : "failed")}");
+                rewound &= deltaOk;
             }
             report.Add($"battery RAM: {core.SaveRam.Length} bytes");
             // A test program that never starts the sound hardware (the N64 one) makes no sound: KESTREL_SELFTEST_SILENT.

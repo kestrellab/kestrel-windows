@@ -603,6 +603,16 @@ public sealed unsafe class LibretroCore : IDisposable
             return _serialize(data, (nuint)size) != 0 ? state : null;
     }
 
+    /// Saves into a buffer `rent` gives for the state's size (rewind for large states reuses its buffers).
+    public byte[]? Serialize(Func<int, byte[]> rent)
+    {
+        var size = (int)_serializeSize();
+        if (size <= 0) return null;
+        var state = rent(size);
+        fixed (byte* data = state)
+            return _serialize(data, (nuint)size) != 0 ? state : null;
+    }
+
     public bool Unserialize(byte[] state)
     {
         fixed (byte* data = state)
