@@ -17,7 +17,7 @@ public static class Program
         if (args.Length > 0 && args[0] == "--selftest") return SelfTest.Run(args.Skip(1).ToArray());
         // `KestrelLab.exe --switch-check <report.txt>`: loads Ryujinx in-process and checks it refuses a non-firmware file (the package check).
         // `KestrelLab.exe --package-check <report.txt>`: compressed packages unpack to the bytes they were made from.
-        if (args.Length > 1 && args[0] == "--package-check") return Kestrel.Emulation.CompressedPackages.SelfCheck(args[1]);
+        if (args.Length > 1 && args[0] == "--package-check") return Kestrel.Emulation.CompressedPackages.SelfCheck(args[1], args.Length > 2 ? args[2] : null);
         if (args.Length > 1 && args[0] == "--switch-check") return Kestrel.Emulation.SwitchHost.Check(args[1]);
         if (args.Length > 1 && args[0] == "--identify")
         {

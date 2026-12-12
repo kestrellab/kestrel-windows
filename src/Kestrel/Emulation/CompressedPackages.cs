@@ -340,10 +340,30 @@ public static class CompressedPackages
     }
 
     /// `--package-check <report>`: an .nsz made here (solid and block bodies, plain and encrypted sections) unpacks to
-    /// the very bytes it was made from.
-    public static int SelfCheck(string report)
+    /// the very bytes it was made from. With a package (`--package-check <report> <file>`), unpacks that one into the
+    /// cache instead and lists what it holds, with each file's SHA-256, to compare with the original.
+    public static int SelfCheck(string report, string? package = null)
     {
         var lines = new List<string>();
+        if (package != null)
+        {
+            try
+            {
+                var started = DateTime.UtcNow;
+                var made = Playable(package);
+                lines.Add($"unpacked: {made} ({new FileInfo(made).Length} bytes, {(DateTime.UtcNow - started).TotalSeconds:0.0} s)");
+                lines.Add($"title ID: {SwitchContent.TitleId(package)?.ToString("X16") ?? "none"}, add-on: {SwitchContent.IsAddOn(package)}");
+                using var file = File.OpenRead(made);
+                foreach (var (name, offset, size) in ReadPartition(file, 0, 0x18, out var data))
+                {
+                    using var part = new Window(file, data + offset, size);
+                    lines.Add($"{name} {size} {Convert.ToHexString(SHA256.HashData(part))}");
+                }
+                File.WriteAllLines(report, lines);
+                return 0;
+            }
+            catch (Exception error) { lines.Add("failed: " + error); File.WriteAllLines(report, lines); return 1; }
+        }
         var ok = true;
         void Check(bool good, string what) { ok &= good; lines.Add((good ? "ok    " : "FAIL  ") + what); }
         var folder = Path.Combine(Path.GetTempPath(), "kestrel-package-check-" + Guid.NewGuid().ToString("N"));
