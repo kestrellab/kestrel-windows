@@ -945,6 +945,10 @@ jobs:
           $lines = Get-Content probe.txt
           $lines
           if ($p.ExitCode -ne 0) { exit 1 }
+          # The cores' file types, shipped for the console picker (RomIdentifier.PossibleSystems).
+          if (-not (Test-Path out/KestrelLab/cores/extensions.json)) { "::error::no cores/extensions.json"; exit 1 }
+          Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--possible', 'possible.txt', 'game.iso', 'game.chd', 'game.bin', 'game.rom', 'game.dsk' -Wait
+          Get-Content possible.txt
           $expected = @{ 'dolphin_libretro.dll' = 'dolphin cheats'; 'ppsspp_libretro.dll' = 'psp cheats';
             'flycast_libretro.dll' = 'dreamcast cheats'; 'azahar_libretro.dll' = '3ds title id' }
           $failed = $false

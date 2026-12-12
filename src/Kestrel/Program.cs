@@ -26,6 +26,13 @@ public static class Program
                 $"{Path.GetFileName(file)}: {Kestrel.Models.RomIdentifier.Classify(file)?.ToString() ?? "none"} / drive scan: {Kestrel.Models.RomIdentifier.Classify(file, strict: true)?.ToString() ?? "none"}"));
             return 0;
         }
+        if (args.Length > 1 && args[0] == "--possible")
+        {
+            // `KestrelLab.exe --possible <report.txt> <files...>`: the consoles each file could be for (the picker's list).
+            File.WriteAllLines(args[1], args.Skip(2).Select(file =>
+                $"{Path.GetFileName(file)}: {string.Join(", ", Kestrel.Models.RomIdentifier.PossibleSystems(file))}"));
+            return 0;
+        }
         if (args.Length > 3 && args[0] == "--lzfse-check")
         {
             // `KestrelLab.exe --lzfse-check <report.txt> <packed> <original>...` (pairs): decodes each file the reference
@@ -46,13 +53,22 @@ public static class Program
         if (args.Length > 1 && args[0] == "--probe")
         {
             // `KestrelLab.exe --probe <report.txt> <core dlls...>`: loads each core and says what it is (the package check).
+            // Each core's file types are written beside the cores (extensions.json), for RomIdentifier.PossibleSystems.
             var lines = new List<string>();
             var failed = false;
+            var extensions = new SortedDictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
             foreach (var dll in args.Skip(2))
             {
-                try { lines.Add($"{Path.GetFileName(dll)}: {Kestrel.Emulation.LibretroCore.Load(Path.GetFullPath(dll), Path.GetTempPath(), Path.GetTempPath()).Describe()}"); }
+                try
+                {
+                    var core = Kestrel.Emulation.LibretroCore.Load(Path.GetFullPath(dll), Path.GetTempPath(), Path.GetTempPath());
+                    lines.Add($"{Path.GetFileName(dll)}: {core.Describe()}");
+                    extensions[Path.GetFileNameWithoutExtension(dll)] = core.Extensions();
+                }
                 catch (Exception error) { lines.Add($"{Path.GetFileName(dll)}: FAILED {error.Message}"); failed = true; }
             }
+            if (args.Length > 2 && extensions.Count > 0)
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[2]))!, "extensions.json"), System.Text.Json.JsonSerializer.Serialize(extensions));
             File.WriteAllLines(args[1], lines);
             return failed ? 1 : 0;
         }

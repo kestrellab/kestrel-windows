@@ -306,6 +306,14 @@ public sealed unsafe class LibretroCore : IDisposable
         return (Read(info.ValidExtensions) ?? "").Split('|').Contains(extension, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// The file types the core opens, from its own list (lower case, no dots).
+    public string[] Extensions()
+    {
+        SystemInfo info;
+        _getSystemInfo(&info);
+        return (Read(info.ValidExtensions) ?? "").ToLowerInvariant().Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
     /// For the package check: the core's name, version and extensions, and which of Kestrel Lab's patch exports it has,
     /// without starting it.
     public string Describe()

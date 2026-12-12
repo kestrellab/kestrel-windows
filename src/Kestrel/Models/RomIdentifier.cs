@@ -337,6 +337,35 @@ public static class RomIdentifier
     }
 
     /// Extensions the add-files picker offers.
+    /// The consoles a file could be for, for the player to pick from when Classify can't tell (or guessed wrong): the
+    /// console its extension names first, then every console whose core opens files of that type, by the cores' own
+    /// lists (cores\extensions.json, written by the package check). Empty when nothing here opens it.
+    public static IReadOnlyList<GameSystem> PossibleSystems(string path)
+    {
+        var ext = System.IO.Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
+        if (Archives.IsArchive(path) && Archives.GameInside(path) is { } inside) ext = inside.ext;
+        var list = new List<GameSystem>();
+        if (FromExtension(ext) is GameSystem named) list.Add(named);
+        if (ext == "md") list.Add(GameSystem.genesis);
+        foreach (var system in Enum.GetValues<GameSystem>())
+        {
+            if (list.Contains(system) || system.IsEngine() || Emulation.EmulatorSession.CoreName(system) is not string core) continue;
+            if (CoreFileTypes.Value.TryGetValue(core, out var types) && types.Contains(ext)) list.Add(system);
+        }
+        return list;
+    }
+
+    private static readonly Lazy<Dictionary<string, HashSet<string>>> CoreFileTypes = new(() =>
+    {
+        try
+        {
+            var file = System.IO.Path.Combine(AppPaths.Cores, "extensions.json");
+            var read = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string[]>>(File.ReadAllText(file)) ?? new();
+            return read.ToDictionary(p => p.Key, p => new HashSet<string>(p.Value, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception) { return new(StringComparer.OrdinalIgnoreCase); }
+    });
+
     /// The console an extension always means, without reading the file (null for disc images and other shared ones).
     public static GameSystem? FromExtension(string ext) => ByExtension.TryGetValue(ext.TrimStart('.'), out var system) ? system : null;
 
