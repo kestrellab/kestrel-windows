@@ -56,7 +56,7 @@ Beetle Saturn        Sega Saturn                      GPL-2.0          github.co
 PCSX2 (libretro)     PlayStation 2 (with a BIOS)      GPL-3.0+         github.com/libretro/ps2
                                                                        at 6e8791da85006393d5d5f5af87457f68c3669338
                                                                        with cores/patches/pcsx2-*.patch
-n3ds-crypto          Decrypting the player's 3DS      GPL-3.0+         github.com/kestrellab/switch-interp-lab
+n3ds-crypto          Decrypting the player's 3DS      GPL-3.0+         github.com/kestrellab/kestrel-iphone
                      games with their own keys                         (Tools/n3ds-crypto) at 0f21c31dcbae5bdbc48990070ed06be19e646922
 rcheevos             RetroAchievements (in            MIT              github.com/RetroAchievements/rcheevos
                      cores\kestrel_ra.dll)                              at v12.5.0 (1433173220a7eaede6a9ed7a18e94117be1821e0)
