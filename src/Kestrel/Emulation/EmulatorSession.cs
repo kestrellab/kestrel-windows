@@ -1027,6 +1027,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         try { Core.Dispose(); } catch (Exception error) { Log.Write("core: " + error.Message); }
         // Closed (normally, or after an error that was reported): not a crash at the next start.
         CrashReports.GameClosed();
+        // Only a session still stuck is kept (its memory, rewind included, goes with it otherwise).
+        Interlocked.CompareExchange(ref _last, null, this);
     }
 
     /// Starts the watchdog and the "a game is running" record, on the session's thread just before its loop.
