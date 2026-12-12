@@ -105,6 +105,28 @@ public sealed class NetplaySession : IDisposable
     private int _chunkCount, _stateLength;
     private readonly Dictionary<int, byte[]> _localChecks = new(), _hostChecks = new();
     private DateTime _lastResync = DateTime.MinValue;
+    /// The joiner: a check has matched since the host's game was last asked for.
+    private bool _matched;
+    private readonly Patience _patience = new();
+
+    /// How often a game that differs is sent again (as on the iPhone and Android). Some cores keep a few bytes in their
+    /// states that loading doesn't put back, so every check differs though the games are the same, and each sending
+    /// stops the game for a moment: when the last one didn't help, the next waits 20 s, then twice as long each time.
+    private sealed class Patience
+    {
+        private TimeSpan _wait = TimeSpan.Zero;
+        private DateTime _asked = DateTime.MinValue;
+
+        public bool Allows(bool helped)
+        {
+            var now = DateTime.UtcNow;
+            if (helped) _wait = TimeSpan.Zero;
+            if (now - _asked < _wait) return false;
+            _asked = now;
+            _wait = _wait == TimeSpan.Zero ? TimeSpan.FromSeconds(20) : _wait * 2;
+            return true;
+        }
+    }
     private DateTime? _stalledSince;
     private bool _stallNoticed;
 
@@ -121,6 +143,9 @@ public sealed class NetplaySession : IDisposable
         public double Rtt = -1;
         public DateTime LastPing;
         public bool Hello, Ready, InGame;
+        // The host: the frame this player last said its game differed at (0 after a restart).
+        public int Differed;
+        public readonly Patience Patience = new();
         // Reliable messages.
         public int SendSeq, ReceiveNext;
         public readonly SortedDictionary<int, (byte[] packet, DateTime sent)> Unacked = new();
@@ -503,8 +528,11 @@ public sealed class NetplaySession : IDisposable
                 _hostChecks[frame] = body[8..16].ToArray();
                 Compare(frame);
                 break;
-            case MsgResync when IsHost:
-                if (DateTime.UtcNow - _lastResync > TimeSpan.FromSeconds(3))
+            case MsgResync when IsHost && !_syncing:
+                // Differing at one check after the other, from the first: sending the game didn't help.
+                var helped = _frame - peer.Differed > CheckEvery * 3 / 2;
+                peer.Differed = _frame;
+                if (DateTime.UtcNow - _lastResync > TimeSpan.FromSeconds(3) && peer.Patience.Allows(helped))
                 {
                     Models.Log.Write($"netplay: {peer.Name}'s game drifted; sending it again");
                     Resync();
@@ -541,7 +569,7 @@ public sealed class NetplaySession : IDisposable
         }
         _confirmed = delay - 1;
         _nextLocal = delay;
-        foreach (var peer in _peers) if (peer != null) { peer.TheyHave = delay - 1; peer.WeHave = delay - 1; }
+        foreach (var peer in _peers) if (peer != null) { peer.TheyHave = delay - 1; peer.WeHave = delay - 1; peer.Differed = 0; }
         _localChecks.Clear();
         _hostChecks.Clear();
         // A long send isn't counted against the players once the game goes on.
@@ -845,8 +873,9 @@ public sealed class NetplaySession : IDisposable
         if (!_localChecks.TryGetValue(frame, out var mine) || !_hostChecks.TryGetValue(frame, out var theirs)) return;
         _localChecks.Remove(frame);
         _hostChecks.Remove(frame);
-        if (mine.AsSpan().SequenceEqual(theirs)) { if (frame % (CheckEvery * 4) == 0) Models.Log.Write($"netplay: in step at frame {frame}"); return; }
-        if (_peers[0] is not { } host) return;
+        if (mine.AsSpan().SequenceEqual(theirs)) { _matched = true; if (frame % (CheckEvery * 4) == 0) Models.Log.Write($"netplay: in step at frame {frame}"); return; }
+        if (_peers[0] is not { } host || !_patience.Allows(_matched)) return;
+        _matched = false;
         Models.Log.Write($"netplay: this PC's game drifted at frame {frame}; asking the host to send it again");
         host.Outbox.Enqueue(new[] { MsgResync });
     }
