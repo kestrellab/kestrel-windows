@@ -320,7 +320,8 @@ public sealed class GameDetailView : IPage
         try
         {
             var result = await GameVerification.VerifyAsync(_game);
-            _app.Window.ShowToast(GameVerification.Describe(result));
+            if (result.Status != VerifyStatus.notInDatabase || !await _app.OfferMovesAsync(new[] { _game }))
+                _app.Window.ShowToast(GameVerification.Describe(result));
         }
         catch (Exception error) { _app.Window.ShowToast("Couldn't check it: " + error.Message); }
         _verifying = false;

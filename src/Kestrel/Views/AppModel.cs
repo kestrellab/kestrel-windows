@@ -804,6 +804,37 @@ public sealed class AppModel
         finally { _launching = false; }
     }
 
+    /// Offers to move games filed under the wrong console (a plain .bin taken for a Genesis game) to the one whose
+    /// No-Intro list has them. Only the library entry changes; the file stays where it is. True when games were moved.
+    public async Task<bool> OfferMovesAsync(IReadOnlyList<Game> games)
+    {
+        var moves = new List<(Game Game, GameSystem System)>();
+        foreach (var game in games)
+            if (await GameVerification.SuggestSystemAsync(game) is { } other) moves.Add((game, other.System));
+        if (moves.Count == 0) return false;
+        var one = moves.Count == 1;
+        var message = one
+            ? $"{moves[0].Game.DisplayTitle} is under {moves[0].Game.System.Name()}, but its file matches a {moves[0].System.Name()} game. Moving it changes where it's listed and how it plays; the file stays where it is."
+            : "These files match games for another console:\n\n"
+                + string.Join("\n", moves.Take(8).Select(m => $"{m.Game.DisplayTitle}: {m.Game.System.Name()} to {m.System.Name()}"))
+                + (moves.Count > 8 ? $"\nand {moves.Count - 8} more" : "")
+                + "\n\nMoving them changes where they're listed and how they play; the files stay where they are.";
+        if (!await TextPrompt.ConfirmAsync(Window, one ? $"This looks like a game for {moves[0].System.Name()}" : $"{moves.Count} games look like they're for another console",
+                message, one ? "Move it" : "Move them", "Leave as is")) return false;
+        foreach (var (game, system) in moves)
+        {
+            // Not while it runs: its saves and settings belong to the console it was started as.
+            if (Playing == game.Id) continue;
+            game.System = system;
+            game.FactsChecked = false;
+            await GameVerification.VerifyAsync(game);
+        }
+        Library.NotifyChanged();
+        FetchCovers();
+        Window.ShowToast(one ? $"Moved to {moves[0].System.Name()}" : $"Moved {moves.Count} games");
+        return true;
+    }
+
     private async Task PlayCoreAsync(Game game)
     {
         if (ExternalEmulator.For(game.System) is { } emulator)
