@@ -1162,9 +1162,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
             if (chosen == null || !Core.Unserialize(chosen.RestoreData())) return false;
             _frame = chosen.Frame;
         }
-        Core.Run();
-        _frame++;
-        Core.TakeAudio(Span<short>.Empty);
+        _frame += RunForPicture();
         return true;
     }
 

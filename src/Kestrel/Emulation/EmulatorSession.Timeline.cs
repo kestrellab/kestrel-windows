@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Kestrel.Models;
 
 namespace Kestrel.Emulation;
 
@@ -49,7 +50,8 @@ public sealed partial class EmulatorSession
             if (frame != _timelineWanted.Peek()) continue;
             _timelineWanted.Dequeue();
             if (!Core.Unserialize(state())) continue;
-            RunForPicture();
+            var ran = RunForPicture();
+            if (ran > 2 && _timelineWanted.Count % 10 == 0) Log.Write($"rewind timeline: {ran} frames for a picture");
             return Shrunk(frame);
         }
         return null;
@@ -74,19 +76,44 @@ public sealed partial class EmulatorSession
         _timelineNow = null;
         Core.Unserialize(now);
         if (!picture) return;
-        RunForPicture();
-        Core.Unserialize(now);
+        var ran = RunForPicture();
+        // Loaded once more, so no time has passed; on GameCube and Wii that would lose the picture again.
+        if (DrawsAnew) _frame += ran;
+        else Core.Unserialize(now);
     }
 
-    /// Two frames, without their sound: a game at half the console's rate only draws in one of them.
-    private void RunForPicture()
+    /// GameCube and Wii states don't hold the picture on the display, which is a flat purple until the game has drawn anew.
+    private bool DrawsAnew => Game.System is GameSystem.gamecube or GameSystem.wii;
+
+    /// Runs, without sound, until a loaded state has its picture: two frames (a game at half the console's rate only
+    /// draws in one of them), or as many more as Dolphin needs. Returns the frames run.
+    private int RunForPicture()
     {
-        for (var i = 0; i < 2; i++)
+        var ran = 0;
+        while (ran < 2 || (DrawsAnew && ran < 10 && ShowsNothing()))
         {
             Core.Run();
             Core.TakeAudio(Span<short>.Empty);
+            ran++;
         }
         _resamplePosition = 0;
+        return ran;
+    }
+
+    /// The picture is one flat colour.
+    private bool ShowsNothing()
+    {
+        Core.CaptureGpuFrame();
+        lock (Core.FrameLock)
+        {
+            int width = Core.FrameWidth, height = Core.FrameHeight;
+            if (width <= 0 || height <= 0 || Core.Frame.Length < width * height) return true;
+            var first = Core.Frame[height / 2 * width + width / 2];
+            for (var y = 1; y < 16; y++)
+                for (var x = 1; x < 16; x++)
+                    if (Core.Frame[y * height / 16 * width + x * width / 16] != first) return false;
+            return true;
+        }
     }
 
     private RewindPicture? Shrunk(long frame)

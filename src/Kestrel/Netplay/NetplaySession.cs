@@ -215,6 +215,15 @@ public sealed class NetplaySession : IDisposable
             case "peer" when IsHost:
                 _ = WelcomeAsync(message["id"]?.ToString() ?? "", message["name"]?.ToString() ?? "Player");
                 break;
+            case "left" when IsHost:
+                lock (_lock)
+                {
+                    // Gone before answering: the place is free again. Once connected, the game's own packets decide.
+                    var gone = message["id"]?.ToString();
+                    for (var s = 1; s < MaxPlayers; s++)
+                        if (_peers[s] is { Path: null, Candidates.Count: 0 } early && early.LobbyId == gone) _peers[s] = null;
+                }
+                break;
             case "left" when !IsHost:
                 if (message["id"]?.ToString() == _hostLobbyId && _peers[0]?.Path == null) End("The host left");
                 break;
@@ -452,6 +461,7 @@ public sealed class NetplaySession : IDisposable
                 _stateLength = BinaryPrimitives.ReadInt32LittleEndian(body[4..]);
                 _chunkCount = BinaryPrimitives.ReadInt32LittleEndian(body[8..]);
                 _chunks = new Dictionary<int, byte[]>();
+                _pendingState = null;
                 _syncing = true;
                 Active = true;
                 break;
@@ -534,6 +544,9 @@ public sealed class NetplaySession : IDisposable
         foreach (var peer in _peers) if (peer != null) { peer.TheyHave = delay - 1; peer.WeHave = delay - 1; }
         _localChecks.Clear();
         _hostChecks.Clear();
+        // A long send isn't counted against the players once the game goes on.
+        _stalledSince = null;
+        _stallNoticed = false;
     }
 
     /// The host: everyone's game is sent again (someone joined, left, or a game drifted). Its game waits until all
@@ -616,6 +629,7 @@ public sealed class NetplaySession : IDisposable
     {
         bool take;
         byte[]? load;
+        int loading;
         lock (_lock)
         {
             if (_closed || !Active) return true;
@@ -623,6 +637,7 @@ public sealed class NetplaySession : IDisposable
             take = IsHost && _wantState;
             _wantState = false;
             load = _pendingState;
+            loading = _generation;
             _pendingState = null;
         }
         // The host's state, taken on the emulator thread.
@@ -651,7 +666,8 @@ public sealed class NetplaySession : IDisposable
                 if (!loaded) { End("The host's game didn't load on this PC"); return true; }
                 var ready = new byte[5];
                 ready[0] = MsgReady;
-                BinaryPrimitives.WriteInt32LittleEndian(ready.AsSpan(1), _generation);
+                // The one that was loaded: a newer one may have begun to arrive meanwhile.
+                BinaryPrimitives.WriteInt32LittleEndian(ready.AsSpan(1), loading);
                 _peers[0]?.Outbox.Enqueue(ready);
             }
         }
