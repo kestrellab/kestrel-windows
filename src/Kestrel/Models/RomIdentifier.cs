@@ -352,6 +352,10 @@ public static class RomIdentifier
             if (list.Contains(system) || system.IsEngine() || Emulation.CoreCatalog.CoreName(system) is not string core) continue;
             if (CoreFileTypes.Value.TryGetValue(core, out var types) && types.Contains(ext)) list.Add(system);
         }
+        // Disc images the whole emulators (ExternalEmulator) open too.
+        if (ext == "iso")
+            foreach (var system in new[] { GameSystem.xbox360, GameSystem.ps3 })
+                if (!list.Contains(system) && Emulation.ExternalEmulator.For(system) is { Available: true }) list.Add(system);
         return list;
     }
 
