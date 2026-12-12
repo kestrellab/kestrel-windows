@@ -52,7 +52,8 @@ if ($LASTEXITCODE -ne 0) { throw 'configure' }
 cmake --build $work --target dolphin-tool --parallel
 if ($LASTEXITCODE -ne 0) { throw 'build' }
 
-$exe = Get-ChildItem $work, "$src/Binary" -Recurse -Filter 'dolphin-tool.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+# Named DolphinTool.exe on Windows (dolphin-tool elsewhere); shipped as dolphin-tool.exe either way.
+$exe = Get-ChildItem $work, "$src/Binary" -Recurse -Include 'DolphinTool.exe', 'dolphin-tool.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $exe) { throw 'dolphin-tool.exe not found' }
 Copy-Item $exe.FullName "$out/dolphin-tool.exe"
 # Any DLLs it was linked against that sit beside it (none expected with the static runtime).
