@@ -62,3 +62,5 @@ Copy-Item "$src/COPYING" "$out/LICENSE.txt"
 "dolphin-tool from https://github.com/$repo at $rev (built by Kestrel Lab's emulators/build-dolphin-tool.ps1)" | Set-Content "$out/SOURCE.txt"
 & "$out/dolphin-tool.exe" 2>&1 | Select-Object -First 5
 Get-ChildItem $out | Format-Table Name, Length
+# Run with no command, the tool prints its usage and returns 1; the build itself succeeded.
+exit 0
