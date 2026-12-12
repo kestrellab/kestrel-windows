@@ -61,7 +61,8 @@ public static class SaveStateStore
         return result.OrderByDescending(slot => slot.Date).ToList();
     }
 
-    public const int AutoLimit = 40;
+    /// Settings › Playing › Automatic saves kept.
+    public static int AutoLimit => Math.Clamp(AppSettings.Shared?.AutoSavesKept ?? 40, 5, 200);
     /// Automatic saves of one game stop at this much disk (the newest few are always kept): a GameCube or Wii state is
     /// 25-100 MB even packed, and 40 of them would fill gigabytes.
     public const long AutoBytes = 1L << 30;

@@ -16,9 +16,15 @@ public sealed class WhatsNewView : IPage
     private static readonly (string glyph, string title, string detail)[] Items =
     {
         (Icons.Video, "Record your games",
-            "Press F9 while playing, or choose Record in the pause menu, to save a video with sound. Settings › Playing chooses the folder."),
-        (Icons.Camera, "Screenshots from the pause menu",
-            "Screenshot is in the pause menu too, so a controller can take one."),
+            "Press F9 while playing, or choose Record in the pause menu, to save a video with sound. Screenshot is in the pause menu too."),
+        (Icons.History, "Undo load, and resume where you left off",
+            "Undo load in the pause menu goes back to the moment before you loaded a save. Settings › Playing › Resume where you left off starts each game at its newest save."),
+        (Icons.Drive, "Tidy your saves",
+            "In Load state, mark several saves with Space, X or a right-click and delete them together. Settings chooses how many automatic saves to keep."),
+        (Icons.Sliders, "Window and whole-number size",
+            "F11 switches a game between full screen and a window. Game settings has Whole-number size for even pixels on older consoles."),
+        (Icons.Search, "Search in Settings",
+            "Type in the box at the top of Settings, or press Ctrl+F there, to find any setting."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

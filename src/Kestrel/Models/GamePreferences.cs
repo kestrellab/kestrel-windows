@@ -20,6 +20,8 @@ public sealed class GamePreferences
     public ScreenEffect EffectFor(GameSystem system, AppSettings settings) =>
         !ScreenEffects.Supports(system) ? ScreenEffect.none : Effect ?? ScreenEffects.Default(system, settings);
     public bool SmoothPixels { get; set; }
+    /// The picture at a whole number of the console's own lines (consoles drawn by the processor only): even pixels, with a border.
+    public bool WholePixels { get; set; }
     /// A value from Resolutions(system); empty is Kestrel Lab's default for the console.
     public string Resolution { get; set; } = "";
     /// GameCube and Wii: Dolphin's widescreen hack.

@@ -13,7 +13,7 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, screenshot, record, disc, settings, cheats, playerOne, achievements, online }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, undoLoad, screenshot, record, disc, settings, cheats, playerOne, achievements, online }
     /// The cheats panel (iOS GameCheatsView): three actions, then the game's cheats.
     private List<GameCheat>? _cheats;
     private int _cheatIndex;
@@ -22,7 +22,7 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
-    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, graphics, core, coreOptions, controls, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, wholePixels, fullScreen, graphics, core, coreOptions, controls, motion, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     /// Game settings › Controller layout: what each button does on this console, changeable while playing.
@@ -45,7 +45,15 @@ public sealed class PlayerWindow : Window
     /// The save picker (iOS "Saves"): the newest states, three across.
     private List<SaveSlot>? _picking;
     private int _pickIndex;
-    private const int PickColumns = 4, PickLimit = 16;
+    private const int PickColumns = 4, PickLimit = 60;
+    /// Saves marked in the picker (X or Space), for Delete to remove together.
+    private readonly HashSet<string> _marked = new();
+    private bool _confirmDelete;
+    private readonly Dictionary<string, Bitmap?> _pickPictures = new();
+    /// The moment before the last load, for Undo load.
+    private byte[]? _beforeLoad;
+    /// Waiting to go on from the newest save once the game runs (Settings › Resume where you left off).
+    private bool _resumePending;
 
     private readonly AppModel _app;
     private readonly EmulatorSession _session;
@@ -67,7 +75,7 @@ public sealed class PlayerWindow : Window
     private long _shownSerial = -1;
     private bool _closing;
     private bool _paused;
-    private bool _confirmRestart;
+    private bool _confirmRestart, _confirmExit;
     private PauseItem _selected = PauseItem.resume;
     private SaveSlot? _latestSlot;
     private readonly Dictionary<PauseItem, Border> _actionViews = new();
@@ -80,8 +88,10 @@ public sealed class PlayerWindow : Window
         Title = $"{session.Game.DisplayTitle} - Kestrel Lab";
         Icon = app.Window.Icon;
         Background = Brushes.Black;
-        WindowState = TestScript == null ? WindowState.FullScreen : WindowState.Normal;
-        if (TestScript != null) { Width = 1280; Height = 800; }
+        Width = 1280;
+        Height = 800;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowState = TestScript == null && !app.Settings.WindowedGames ? WindowState.FullScreen : WindowState.Normal;
         _screen.Children.Add(_image);
         _screen.Children.Add(_shader);
         _shader.SetSystem(session.Game.System);
@@ -165,7 +175,10 @@ public sealed class PlayerWindow : Window
             e.Handled = true;
             if (MainWindow.DroppedPaths(e) is { Count: > 0 } paths) _ = DropAsync(paths[0]);
         });
-        if (app.TakeStartNote() is string note) Opened += (_, _) => ShowToast(note);
+        var startNote = app.TakeStartNote();
+        // A start with a save just dropped in keeps that save, not the state from before it.
+        _resumePending = startNote == null && app.Settings.ResumeGames && session.Game.System.SupportsSaveStates() && !session.PlayedAsGuest;
+        if (startNote is string note) Opened += (_, _) => ShowToast(note);
         else if (_computerKeys) Opened += (_, _) => ShowToast("Keys go to the computer. Hold Esc for the menu.");
         Deactivated += (_, _) => { _app.Pad.ClearKeyboard(); LibretroCore.Computer.ReleaseAll(); };
         _session.MenuRequested += () => Dispatcher.UIThread.Post(() => { if (!_paused) Pause(); });
@@ -184,7 +197,7 @@ public sealed class PlayerWindow : Window
         _app.Pad.Push("player", HandlePaused, capturesMenu: true);
         if (_app.Settings.KeepAwake) KeepAwake.Set(true);
         var autoSaves = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        autoSaves.Tick += (_, _) => { AutoSaveTick(); FrameRateTick(); };
+        autoSaves.Tick += (_, _) => { AutoSaveTick(); FrameRateTick(); ResumeTick(); };
         autoSaves.Start();
         Closing += (_, _) => autoSaves.Stop();
         // Consoles with a touch screen or pointer keep the mouse visible: it is the stylus or the Wii Remote (and on the
@@ -250,6 +263,7 @@ public sealed class PlayerWindow : Window
             if (core.FrameSerial == _shownSerial || core.FrameWidth <= 0) return;
             _shownSerial = core.FrameSerial;
             int width = core.FrameWidth, height = core.FrameHeight;
+            _screen.Pixels = _prefs.WholePixels && _gpu == null ? new PixelSize(width, height) : default;
             if (_bitmap == null || _bitmap.PixelSize.Width != width || _bitmap.PixelSize.Height != height)
             {
                 _bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
@@ -406,6 +420,65 @@ public sealed class PlayerWindow : Window
         finally { _autoSaving = false; }
     }
 
+    /// Once the game has run for a moment, its newest save is loaded (it can be undone in the pause menu).
+    private async void ResumeTick()
+    {
+        if (!_resumePending || _paused || _session.FramesRun < 60) return;
+        _resumePending = false;
+        if (Achievements.BlocksAssists || _session.Netplay != null || _latestSlot is not { } slot || SaveStateStore.CoreMismatch(slot) != null) return;
+        try
+        {
+            // An in-game save from well after the state (imported, or synced from the phone) is the newer place: kept.
+            var battery = EmulatorSession.BatteryFile(_session.Game);
+            if (File.Exists(battery) && File.GetLastWriteTimeUtc(battery) - slot.Date > TimeSpan.FromMinutes(3)) return;
+            var data = await Task.Run(() => SaveStateStore.Read(slot));
+            if (data == null || _closing) return;
+            var before = await _session.SaveStateAsync();
+            if (!await _session.LoadStateAsync(data)) return;
+            _beforeLoad = before;
+            ShowToast("Back where you left off. To start fresh, choose Undo load in the menu.", 4);
+        }
+        catch (Exception error) { Log.Write("resume: " + error.Message); }
+    }
+
+    /// Leaves the game; with Resume where you left off, its place is saved first.
+    private bool _leaving;
+    private async Task LeaveAsync()
+    {
+        if (_leaving) return;
+        _leaving = true;
+        if (_app.Settings.ResumeGames && !_resumePending && _session.Game.System.SupportsSaveStates() && !_session.PlayedAsGuest && _session.Fault == null)
+        {
+            try
+            {
+                var state = await _session.SaveStateAsync();
+                var picture = Thumbnail();
+                var id = _session.Game.Id;
+                if (state != null) await Task.Run(() => SaveStateStore.Write(state, picture, id, "auto"));
+            }
+            catch (Exception error) { Log.Write("save on leaving: " + error.Message); }
+        }
+        Close();
+    }
+
+    private async Task UndoLoadAsync()
+    {
+        if (_beforeLoad is not { } before) return;
+        if (!await _session.LoadStateAsync(before)) { ShowToast("Couldn't undo the load"); return; }
+        _beforeLoad = null;
+        ShowToast("Back to before the load");
+        Resume();
+    }
+
+    /// F11: full screen or a window, kept for the next game.
+    private void ToggleFullScreen()
+    {
+        var windowed = WindowState == WindowState.FullScreen;
+        WindowState = windowed ? WindowState.Normal : WindowState.FullScreen;
+        _app.Settings.WindowedGames = windowed;
+        _app.Settings.Save();
+    }
+
     private byte[]? Thumbnail()
     {
         RefreshBitmap();
@@ -480,6 +553,7 @@ public sealed class PlayerWindow : Window
         if (_paused)
         {
             if (_picking != null && e.Key == Key.Delete) { DeletePicked(); return; }
+            if (_picking != null && e.Key == Key.Space) { MarkPicked(); return; }
             if (_capturingKey is int button) { CaptureKey(button, e.Key); return; }
             if (FocusManager?.GetFocusedElement() is TextBox) { e.Handled = e.Key == Key.Escape && CloseCheatEntry(); return; }
             if (_cheats != null && e.Key == Key.Delete && _cheatIndex >= CheatActions) { RemoveCheat(_cheatIndex - CheatActions); return; }
@@ -489,6 +563,7 @@ public sealed class PlayerWindow : Window
         if (_computerKeys && ComputerKeyDown(e.Key)) return;
         if (e.Key == Key.Escape) { Pause(); return; }
         if (e.Key == Key.F12 && KeyboardButton(e.Key) == null) { SaveScreenshot(); return; }
+        if (e.Key == Key.F11 && KeyboardButton(e.Key) == null) { ToggleFullScreen(); return; }
         if (e.Key == Key.F9 && KeyboardButton(e.Key) == null) { _ = ToggleRecording(); return; }
         if (WiiMotion.Enabled && e.Key.ToString() == _app.Settings.RecenterKey && KeyboardButton(e.Key) == null)
         {
@@ -523,7 +598,7 @@ public sealed class PlayerWindow : Window
         _app.Pad.GameHasInput = false;
         _app.Pad.ClearKeyboard();
         _selected = PauseItem.resume;
-        _confirmRestart = false;
+        _confirmRestart = _confirmExit = false;
         _picking = null;
         _settingRows = null;
         _coreOptions = null;
@@ -543,7 +618,7 @@ public sealed class PlayerWindow : Window
         var discs = await _session.DiscsAsync();
         if (discs == _discs) return;
         _discs = discs;
-        if (_paused && !_confirmRestart) BuildPauseCard();
+        if (_paused && !_confirmRestart && !_confirmExit) BuildPauseCard();
     }
 
     private void Resume()
@@ -700,13 +775,29 @@ public sealed class PlayerWindow : Window
             {
                 var slot = _picking[i];
                 var index = i;
-                Bitmap? picture = null;
-                try { if (File.Exists(slot.ThumbnailPath)) picture = new Bitmap(slot.ThumbnailPath); }
-                catch (Exception) { }
+                // Kept while the picker is open: it is rebuilt on every move.
+                if (!_pickPictures.TryGetValue(slot.Id, out var picture))
+                {
+                    try { if (File.Exists(slot.ThumbnailPath)) using (var file = File.OpenRead(slot.ThumbnailPath)) picture = Bitmap.DecodeToWidth(file, 220); }
+                    catch (Exception) { }
+                    _pickPictures[slot.Id] = picture;
+                }
+                var marked = _marked.Contains(slot.Id);
                 var shot = new Border
                 {
                     Height = 64, CornerRadius = new CornerRadius(7), ClipToBounds = true, Background = KTheme.Black(0.5),
-                    Child = picture != null ? new Image { Source = picture, Stretch = Stretch.UniformToFill } : null,
+                    Child = new Panel
+                    {
+                        Children =
+                        {
+                            new Image { Source = picture, Stretch = Stretch.UniformToFill },
+                            new Border
+                            {
+                                IsVisible = marked, Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = new SolidColorBrush(KTheme.V), Margin = new Thickness(4),
+                                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Child = KTheme.Icon(Icons.Check, 11),
+                            },
+                        },
+                    },
                 };
                 var when = KTheme.Body((slot.Kind == "auto" ? "Auto · " : "") + Ago(slot.Date), 11, FontWeight.SemiBold, 0.75).With(t => t.HorizontalAlignment = HorizontalAlignment.Center);
                 var tile = new Border
@@ -718,13 +809,36 @@ public sealed class PlayerWindow : Window
                 };
                 // A state made by another core can't load here: dimmed, and its reason shows when it's picked.
                 if (SaveStateStore.CoreMismatch(slot) != null) tile.Opacity = 0.4;
-                tile.Tap(() => { _pickIndex = index; LoadPicked(); });
+                tile.Tap(() => { _pickIndex = index; if (_marked.Count > 0) MarkPicked(); else LoadPicked(); });
+                tile.PointerPressed += (_, e) =>
+                {
+                    if (!e.GetCurrentPoint(tile).Properties.IsRightButtonPressed) return;
+                    e.Handled = true;
+                    _pickIndex = index;
+                    MarkPicked();
+                };
+                if (i == _pickIndex) Dispatcher.UIThread.Post(() => tile.BringIntoView(), DispatcherPriority.Loaded);
                 grid.Children.Add(tile);
             }
             var heading = KTheme.Display("Load a save or an automatic save", 17, FontWeight.SemiBold);
-            var help = KTheme.Body("Enter or A loads · Delete removes · Back, Esc or B returns", 11.5, opacity: 0.5);
+            var help = KTheme.Body("Enter or A loads. To delete several, mark them with Space, X or a right-click, then press Delete or Y. Esc or B returns.", 11.5, opacity: 0.5);
+            help.TextWrapping = TextWrapping.Wrap;
+            var delete = new Border
+            {
+                Child = KTheme.Body(_confirmDelete ? $"Delete {Math.Max(1, _marked.Count)} for good? Choose again to delete" : _marked.Count > 1 ? $"Delete {_marked.Count} saves" : "Delete this save", 13, FontWeight.SemiBold)
+                    .With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Foreground = new SolidColorBrush(KTheme.Rose); }),
+                Padding = new Thickness(12, 10), CornerRadius = new CornerRadius(10), Background = KTheme.Tint(_confirmDelete ? 0.12 : 0.045),
+            }.Tap(DeletePicked);
             var back = BackRow(ClosePicker);
-            actions = UI.VStack(8, heading, grid, back, help);
+            actions = UI.VStack(8, heading, new ScrollViewer { Content = grid, MaxHeight = 420, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, delete, back, help);
+        }
+        else if (_confirmExit)
+        {
+            var question = KTheme.Display("Exit this game?", 17, FontWeight.SemiBold);
+            var row = new UniformGrid { Columns = 2 };
+            row.Children.Add(ActionTile(PauseItem.exit, "Exit game", Icons.Close, destructive: true).Pad(0, 0, 3, 0));
+            row.Children.Add(ActionTile(PauseItem.resume, "Cancel", Icons.Restart).Pad(3, 0, 0, 0));
+            actions = UI.VStack(10, question, row);
         }
         else if (_confirmRestart)
         {
@@ -751,6 +865,11 @@ public sealed class PlayerWindow : Window
             var rewind = ActionTile(PauseItem.rewind, "Rewind 5 s", Icons.Rewind);
             if (!_session.CanRewind) rewind.Opacity = 0.45;
             time.Children.Add(rewind.Pad(3, 0, 0, 0));
+            Control? undoRow = _beforeLoad != null && !Achievements.BlocksAssists ? ActionRow(PauseItem.undoLoad, "Undo load", Icons.History).With(b =>
+            {
+                b.Background = KTheme.Tint(0.045);
+                b.Tag = "plain";
+            }) : null;
             var capture = new UniformGrid { Columns = 2 };
             capture.Children.Add(ActionTile(PauseItem.screenshot, "Screenshot", Icons.Camera).Pad(0, 0, 3, 0));
             capture.Children.Add(ActionTile(PauseItem.record, _session.Recording ? $"Stop recording · {RecordedTime}" : "Record", Icons.Video, destructive: _session.Recording).Pad(3, 0, 0, 0));
@@ -770,8 +889,8 @@ public sealed class PlayerWindow : Window
                 settingsRow.Children.Add(cheats.Pad(3, 0, 0, 0));
             }
             var hint = KTheme.Body(_session.CanRewind
-                ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind. F12 saves a screenshot, F9 records."
-                : "Hold Tab to fast-forward. F12 saves a screenshot, F9 records.", 11.5, opacity: 0.5);
+                ? "Hold Tab to fast-forward. Hold Backspace" + (_session.TriggerRewind ? " or L2 + R2" : "") + " to rewind. F12 saves a screenshot, F9 records, F11 is full screen or a window."
+                : "Hold Tab to fast-forward. F12 saves a screenshot, F9 records, F11 is full screen or a window.", 11.5, opacity: 0.5);
             hint.TextWrapping = TextWrapping.Wrap;
             // More than one controller: pass Player 1 to the next one, round all of them (iOS's pause menu row).
             var seats = _app.Pad.Seats;
@@ -796,7 +915,7 @@ public sealed class PlayerWindow : Window
                     b.Background = KTheme.Tint(0.045);
                     b.Tag = "plain";
                 }) : null;
-            actions = UI.VStack(6, resume, heading, top, saves, time, capture, discRow, settingsRow, achievementsRow, onlineRow, playerRow, hint);
+            actions = UI.VStack(6, resume, heading, top, saves, undoRow, time, capture, discRow, settingsRow, achievementsRow, onlineRow, playerRow, hint);
         }
 
         var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
@@ -1352,7 +1471,8 @@ public sealed class PlayerWindow : Window
     private void OpenSettings()
     {
         var system = _session.Game.System;
-        _settingRows = new List<SettingRow> { SettingRow.controls, SettingRow.aspect, SettingRow.smooth };
+        _settingRows = new List<SettingRow> { SettingRow.controls, SettingRow.fullScreen, SettingRow.aspect, SettingRow.smooth };
+        if (_gpu == null) _settingRows.Add(SettingRow.wholePixels);
         if (ScreenEffects.Supports(system)) _settingRows.Add(SettingRow.effect);
         if (GameLanguages.Supports(system)) _settingRows.Add(SettingRow.language);
         if (GamePreferences.Resolutions(_session.Game, _prefs) != null) _settingRows.Add(SettingRow.resolution);
@@ -1390,6 +1510,8 @@ public sealed class PlayerWindow : Window
         SettingRow.recenter => "Recenter (point at the middle, then press)",
         SettingRow.aspect => "Aspect ratio",
         SettingRow.smooth => "Smooth pixels",
+        SettingRow.wholePixels => "Whole-number size",
+        SettingRow.fullScreen => "Full screen",
         SettingRow.resolution => "Internal resolution",
         SettingRow.widescreen => "Widescreen",
         SettingRow.wiiController => "Wii controller",
@@ -1415,6 +1537,8 @@ public sealed class PlayerWindow : Window
         {
             SettingRow.aspect => GamePreferences.AspectTitle(_prefs.Aspect),
             SettingRow.smooth => OnOff(_prefs.SmoothPixels),
+            SettingRow.wholePixels => OnOff(_prefs.WholePixels),
+            SettingRow.fullScreen => OnOff(WindowState == WindowState.FullScreen),
             SettingRow.fastSpeed => $"{_prefs.FastForwardSpeedFor()}x" + (_prefs.FastForwardSpeed == null ? " (default)" : ""),
             SettingRow.runAhead => RunAheadTitle(_prefs.RunAhead ?? _app.Settings.RunAheadFrames) + (_prefs.RunAhead == null ? " (default)" : ""),
             SettingRow.language => GameLanguages.Resolve(_prefs.Language, system, _app.Settings.GameLanguage)?.Title() + (_prefs.Language == null ? " (default)" : ""),
@@ -1455,6 +1579,8 @@ public sealed class PlayerWindow : Window
                 _prefs.Aspect = modes[(Array.IndexOf(modes, _prefs.Aspect) + step + modes.Length) % modes.Length];
                 break;
             case SettingRow.smooth: _prefs.SmoothPixels = !_prefs.SmoothPixels; break;
+            case SettingRow.wholePixels: _prefs.WholePixels = !_prefs.WholePixels; break;
+            case SettingRow.fullScreen: ToggleFullScreen(); break;
             case SettingRow.core:
             {
                 // The default, then each core this copy has; the game starts on the new one next time.
@@ -1588,6 +1714,7 @@ public sealed class PlayerWindow : Window
         _shader.Look = shaded ? effect : ScreenEffect.none;
         _effect.Effect = shaded ? ScreenEffect.none : effect;
         RenderOptions.SetBitmapInterpolationMode(_image, _prefs.SmoothPixels ? BitmapInterpolationMode.HighQuality : BitmapInterpolationMode.None);
+        _screen.Pixels = _prefs.WholePixels && _gpu == null && _bitmap != null ? _bitmap.PixelSize : default;
         if (_prefs.AspectRatio is double ratio) _screen.Aspect = ratio;
         else if (_session.Core.AspectRatio > 0) _screen.Aspect = _session.Core.AspectRatio;
     }
@@ -1606,11 +1733,29 @@ public sealed class PlayerWindow : Window
         _picking = SaveStateStore.Timeline(_session.Game.Id).Take(PickLimit).ToList();
         if (_picking.Count == 0) { _picking = null; return; }
         _pickIndex = 0;
+        ForgetPicker();
+        BuildPauseCard();
+    }
+
+    private void ForgetPicker()
+    {
+        _marked.Clear();
+        _pickPictures.Clear();
+        _confirmDelete = false;
+    }
+
+    private void MarkPicked()
+    {
+        if (_picking == null || _pickIndex >= _picking.Count) return;
+        var id = _picking[_pickIndex].Id;
+        if (!_marked.Remove(id)) _marked.Add(id);
+        _confirmDelete = false;
         BuildPauseCard();
     }
 
     private void ClosePicker()
     {
+        ForgetPicker();
         _picking = null;
         _selected = PauseItem.load;
         BuildPauseCard();
@@ -1621,9 +1766,12 @@ public sealed class PlayerWindow : Window
         if (_picking == null || _pickIndex >= _picking.Count) return;
         var slot = _picking[_pickIndex];
         var data = SaveStateStore.Read(slot);
+        var before = data != null ? await _session.SaveStateAsync() : null;
         var loaded = data != null && await _session.LoadStateAsync(data);
+        if (loaded) _beforeLoad = before;
         ShowToast(loaded ? "Loaded" : SaveStateStore.CoreMismatch(slot) ?? (data == null ? "This save is in a format a PC can't read yet" : "Couldn't load"));
         if (!loaded) return;
+        ForgetPicker();
         _picking = null;
         Resume();
     }
@@ -1631,9 +1779,14 @@ public sealed class PlayerWindow : Window
     private void DeletePicked()
     {
         if (_picking == null || _pickIndex >= _picking.Count) return;
-        SaveStateStore.Delete(_picking[_pickIndex]);
+        // Deleting asks once more (the same button or key again); moving away forgets it.
+        if (!_confirmDelete) { _confirmDelete = true; BuildPauseCard(); return; }
+        _confirmDelete = false;
+        var gone = _marked.Count > 0 ? _picking.Where(s => _marked.Contains(s.Id)).ToList() : new List<SaveSlot> { _picking[_pickIndex] };
+        foreach (var slot in gone) SaveStateStore.Delete(slot);
+        _marked.Clear();
         _latestSlot = SaveStateStore.Timeline(_session.Game.Id).FirstOrDefault();
-        _picking.RemoveAt(_pickIndex);
+        _picking.RemoveAll(gone.Contains);
         if (_picking.Count == 0) { ClosePicker(); return; }
         _pickIndex = Math.Min(_pickIndex, _picking.Count - 1);
         BuildPauseCard();
@@ -1706,8 +1859,11 @@ public sealed class PlayerWindow : Window
         if (_picking != null)
         {
             var count = _picking.Count;
+            if (command != PadCommand.favorite) _confirmDelete = false;
             switch (command)
             {
+                case PadCommand.secondary: MarkPicked(); return;
+                case PadCommand.favorite: DeletePicked(); return;
                 case PadCommand.left: if (_pickIndex % PickColumns > 0) _pickIndex--; break;
                 case PadCommand.right: if (_pickIndex % PickColumns < PickColumns - 1 && _pickIndex + 1 < count) _pickIndex++; break;
                 case PadCommand.up: if (_pickIndex >= PickColumns) _pickIndex -= PickColumns; break;
@@ -1722,21 +1878,22 @@ public sealed class PlayerWindow : Window
         // The card's places: Resume on top, then Restart | Exit game, then Save state | Load state.
         (int row, int column) Place(PauseItem a) => a switch
         {
-            PauseItem.resume => _confirmRestart ? (0, 1) : (0, 0),
+            PauseItem.resume => _confirmRestart || _confirmExit ? (0, 1) : (0, 0),
             PauseItem.restart => _confirmRestart ? (0, 0) : (1, 0),
-            PauseItem.exit => (1, 1),
+            PauseItem.exit => _confirmExit ? (0, 0) : (1, 1),
             PauseItem.save => (2, 0),
             PauseItem.load => (2, 1),
-            PauseItem.speed => (3, 0),
-            PauseItem.rewind => (3, 1),
-            PauseItem.screenshot => (4, 0),
-            PauseItem.record => (4, 1),
-            PauseItem.disc => (5, 0),
-            PauseItem.settings => (6, 0),
-            PauseItem.achievements => (7, 0),
-            PauseItem.online => (8, 0),
-            PauseItem.playerOne => (9, 0),
-            _ => (6, 1),
+            PauseItem.undoLoad => (3, 0),
+            PauseItem.speed => (4, 0),
+            PauseItem.rewind => (4, 1),
+            PauseItem.screenshot => (5, 0),
+            PauseItem.record => (5, 1),
+            PauseItem.disc => (6, 0),
+            PauseItem.settings => (7, 0),
+            PauseItem.achievements => (8, 0),
+            PauseItem.online => (9, 0),
+            PauseItem.playerOne => (10, 0),
+            _ => (7, 1),
         };
         var places = _actionViews.Keys.ToList();
         var (r, c) = Place(_selected);
@@ -1749,13 +1906,18 @@ public sealed class PlayerWindow : Window
                 for (var row = r - 1; row >= 0; row--) if (Find(row, c) is PauseItem up) { _selected = up; break; }
                 break;
             case PadCommand.down:
-                for (var row = r + 1; row <= 9; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
+                for (var row = r + 1; row <= 10; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
                 break;
             case PadCommand.left: if (Find(r, c - 1) is PauseItem left && Place(left).column < c) _selected = left; break;
             case PadCommand.right: if (Find(r, c + 1) is PauseItem right && Place(right).column > c) _selected = right; break;
-            case PadCommand.confirm: Run(_selected); return;
+            case PadCommand.confirm:
+                // Exit asks first with a controller or the keyboard (one wrong press ends the game); a click on it doesn't.
+                if (_selected == PauseItem.exit && !_confirmExit) { _confirmExit = true; _selected = PauseItem.resume; BuildPauseCard(); return; }
+                Run(_selected);
+                return;
             case PadCommand.back or PadCommand.menu:
-                if (_confirmRestart) { _confirmRestart = false; BuildPauseCard(); }
+                if (_confirmExit) { _confirmExit = false; _selected = PauseItem.exit; BuildPauseCard(); }
+                else if (_confirmRestart) { _confirmRestart = false; BuildPauseCard(); }
                 else Resume();
                 return;
         }
@@ -1767,7 +1929,8 @@ public sealed class PlayerWindow : Window
         switch (action)
         {
             case PauseItem.resume:
-                if (_confirmRestart) { _confirmRestart = false; _selected = PauseItem.restart; BuildPauseCard(); }
+                if (_confirmExit) { _confirmExit = false; _selected = PauseItem.exit; BuildPauseCard(); }
+                else if (_confirmRestart) { _confirmRestart = false; _selected = PauseItem.restart; BuildPauseCard(); }
                 else Resume();
                 break;
             case PauseItem.restart:
@@ -1776,7 +1939,7 @@ public sealed class PlayerWindow : Window
                 Resume();
                 break;
             case PauseItem.exit:
-                Close();
+                await LeaveAsync();
                 break;
             case PauseItem.save:
                 var state = await _session.SaveStateAsync();
@@ -1808,6 +1971,9 @@ public sealed class PlayerWindow : Window
                 _app.Pad.PassPlayerOne();
                 // The seats change on the controller thread; the card shows the new Player 1 once they have.
                 DispatcherTimer.RunOnce(() => { if (_paused) BuildPauseCard(); }, TimeSpan.FromMilliseconds(150));
+                break;
+            case PauseItem.undoLoad:
+                await UndoLoadAsync();
                 break;
             case PauseItem.screenshot:
                 SaveScreenshot();
@@ -1952,6 +2118,15 @@ public sealed class PlayerWindow : Window
             }
         }
 
+        private PixelSize _pixels;
+
+        /// The console's own picture size, to show it at a whole number of its lines; empty to fill the window.
+        public PixelSize Pixels
+        {
+            get => _pixels;
+            set { if (_pixels != value) { _pixels = value; InvalidateArrange(); } }
+        }
+
         protected override Size ArrangeOverride(Size finalSize)
         {
             var width = finalSize.Width;
@@ -1960,6 +2135,22 @@ public sealed class PlayerWindow : Window
             {
                 height = finalSize.Height;
                 width = height * _aspect;
+            }
+            var dpi = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+            if (_pixels.Height > 0 && Math.Floor(height * dpi / _pixels.Height + 0.001) is >= 1 and var lines)
+            {
+                var available = finalSize.Width * dpi;
+                height = lines * _pixels.Height;
+                width = height * _aspect;
+                // Whole columns too, when that is close to the right shape (a tenth off at most).
+                var columns = Math.Round(width / _pixels.Width);
+                if (columns * _pixels.Width > available) columns--;
+                if (columns >= 1 && Math.Abs(columns * _pixels.Width / width - 1) <= 0.1) width = columns * _pixels.Width;
+                (width, height) = (width / dpi, height / dpi);
+                // On the screen's own pixels, so every line is the same height.
+                var corner = new Point(Math.Floor((finalSize.Width - width) / 2 * dpi) / dpi, Math.Floor((finalSize.Height - height) / 2 * dpi) / dpi);
+                foreach (var child in Children) child.Arrange(new Rect(corner, new Size(width, height)));
+                return finalSize;
             }
             var rect = new Rect((finalSize.Width - width) / 2, (finalSize.Height - height) / 2, width, height);
             foreach (var child in Children) child.Arrange(rect);

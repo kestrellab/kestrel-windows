@@ -127,6 +127,7 @@ public sealed class MainWindow : Window
                 }, async (step, argument) =>
                 {
                     if (step == "join") await Model.JoinOnlineAsync(argument);
+                    else if (step == "search") (_sheet as SettingsView)?.FocusSearch(argument);
                     else if (step == "add") await Model.ImportAsync(argument.Split('|'));
                     // Update now, as the button does, without the question.
                     else if (step == "update" && await Models.UpdateCheck.CheckAsync() is { } release) await Model.InstallUpdateAsync(release);
@@ -154,6 +155,7 @@ public sealed class MainWindow : Window
         if (KeyCapture is { } capture && capture(e.Key)) { e.Handled = true; return; }
         // Typing in a text field (search, rename) keeps its keys, except Escape.
         if (FocusManager?.GetFocusedElement() is TextBox && e.Key != Key.Escape) return;
+        if (e.Key == Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control) && _sheet is SettingsView open) { open.FocusSearch(); e.Handled = true; return; }
         if (Model.Pad.KeyDown(e.Key)) e.Handled = true;
     }
 

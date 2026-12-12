@@ -32,7 +32,7 @@ public sealed partial class SettingsView : IPage
     /// Settings isn't one long scroll. LB and RB (or [ and ]) move between them.
     private static readonly string[] Categories = { "Display", "Playing", "Library", "Controls", "Data", "About" };
     private string _category = Categories[0];
-    private bool Shows(string category) => _category == category;
+    private bool Shows(string category) => Searching || _category == category;
 
     private Border? _frame;
     public Control View => _frame ??= KTheme.Lifted(_root);
@@ -130,7 +130,11 @@ public sealed partial class SettingsView : IPage
         grid.Children.Add(bar);
 
         var form = new StackPanel { Spacing = 22, Margin = new Thickness(20, 8, 20, 28) };
-        if (_detail == null) form.Children.Add(CategoryChips());
+        if (_detail == null)
+        {
+            form.Children.Add(SearchBox());
+            if (!Searching) form.Children.Add(CategoryChips());
+        }
         if (_detail == "Open-source licenses") BuildLicenses(form);
         else if (_detail == "Cloud Sync") BuildCloudSync(form);
         else if (_detail == AddGamesPage) BuildAddGames(form);
@@ -142,6 +146,7 @@ public sealed partial class SettingsView : IPage
         else if (DetailSystem is GameSystem system) BuildConsoleControls(form, system);
         else if (CoreSystem is GameSystem coreSystem) BuildCoreDefault(form, coreSystem);
         else BuildMain(form);
+        if (_detail == null && Searching) FilterSettings(form);
         _scroll.Content = form;
         // The scroll view moves from the old page's grid to the new one; a control can only have one parent.
         (_scroll.Parent as Panel)?.Children.Remove(_scroll);
@@ -299,13 +304,16 @@ public sealed partial class SettingsView : IPage
             settings.Save();
         };
         clock.IsCheckedChanged += (_, _) => { settings.ShowClock = clock.IsChecked == true; settings.Save(); };
+        var windowed = new ToggleSwitch { IsChecked = settings.WindowedGames, OnContent = null, OffContent = null };
+        windowed.IsCheckedChanged += (_, _) => { settings.WindowedGames = windowed.IsChecked == true; settings.Save(); };
         if (Shows("Playing")) form.Children.Add(Section("Playing",
-            "Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings. Performance profile: for 3D consoles with a resolution choice (N64, Dreamcast, GameCube, Wii, PS2, PSP, 3DS), Quality renders one step sharper and Performance at the console's own resolution; a game's own Resolution in Game settings wins. Run-ahead shows the game a frame or two ahead, so a button press shows sooner (2D consoles, PlayStation and DS; it steps down by itself if a game is too heavy for it). Sound delay: raise it if sound crackles; lower it for sound that follows the buttons sooner (from the next game started). Smooth frame pacing shows frames at even intervals, for smoother scrolling on 120 Hz, 144 Hz and variable refresh rate monitors (from the next game started).",
+            "Play in a window opens games in a window instead of full screen; F11 switches while playing. Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings. Performance profile: for 3D consoles with a resolution choice (N64, Dreamcast, GameCube, Wii, PS2, PSP, 3DS), Quality renders one step sharper and Performance at the console's own resolution; a game's own Resolution in Game settings wins. Run-ahead shows the game a frame or two ahead, so a button press shows sooner (2D consoles, PlayStation and DS; it steps down by itself if a game is too heavy for it). Sound delay: raise it if sound crackles; lower it for sound that follows the buttons sooner (from the next game started). Smooth frame pacing shows frames at even intervals, for smoother scrolling on 120 Hz, 144 Hz and variable refresh rate monitors (from the next game started).",
             Row("Game language", language, () => language.SelectedIndex = (language.SelectedIndex + 1) % (languages.Length + 1)),
             Row("Performance profile", profile, () => profile.SelectedIndex = (profile.SelectedIndex + 1) % profiles.Length),
             Row("Run-ahead", runAhead, () => runAhead.SelectedIndex = (runAhead.SelectedIndex + 1) % aheads.Length),
             Row("Fast-forward speed", fastSpeed, () => fastSpeed.SelectedIndex = (fastSpeed.SelectedIndex + 1) % speeds.Length),
             Row("Sound delay", latency, () => latency.SelectedIndex = (latency.SelectedIndex + 1) % latencies.Length),
+            Row("Play in a window", windowed, () => windowed.IsChecked = !(windowed.IsChecked == true)),
             Row("Smooth frame pacing", smooth, () => smooth.IsChecked = !(smooth.IsChecked == true)),
             Row("Show the frame rate while playing", fps, () => fps.IsChecked = !(fps.IsChecked == true)),
             Row("Show the time while playing", clock, () => clock.IsChecked = !(clock.IsChecked == true)),
@@ -411,16 +419,26 @@ public sealed partial class SettingsView : IPage
             Row("Fetch box art now", null, () => _app.FetchCovers(now: true), Icons.Photo),
             Row("Open the Covers folder", KTheme.Icon(Icons.Folder, 14), () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(CoverArt.Folder) { UseShellExecute = true }))));
 
+        var resume = new ToggleSwitch { IsChecked = settings.ResumeGames, OnContent = null, OffContent = null };
+        resume.IsCheckedChanged += (_, _) => { settings.ResumeGames = resume.IsChecked == true; settings.Save(); };
         var autoLabel = Chevron(AppSettings.AutoSaveLabel(settings.AutoSaveSeconds));
         if (Shows("Playing")) form.Children.Add(Section("Saves",
-            "While you play, the game is saved by itself; the newest 40 are kept for each game, beside your own saves in Load state.",
+            "While you play, the game is saved by itself; the newest of these are kept for each game, beside your own saves in Load state. Big saves (GameCube, Wii, PS2) stop at 1 GB a game. Resume where you left off saves a game as you exit it and goes on from its newest save when it starts; Undo load in the pause menu starts it fresh. RetroAchievements hardcore doesn't load saves.",
+            Row("Resume where you left off", resume, () => resume.IsChecked = !(resume.IsChecked == true), Icons.History),
             Row("Automatic saves", autoLabel, () =>
             {
                 var choices = AppSettings.AutoSaveChoices;
                 settings.AutoSaveSeconds = choices[(Array.IndexOf(choices, settings.AutoSaveSeconds) + 1) % choices.Length];
                 settings.Save();
                 Build();
-            }, Icons.Clock)));
+            }, Icons.Clock),
+            Row("Automatic saves kept", Chevron(settings.AutoSavesKept.ToString()), () =>
+            {
+                var choices = AppSettings.AutoSavesKeptChoices;
+                settings.AutoSavesKept = choices[(Array.IndexOf(choices, settings.AutoSavesKept) + 1) % choices.Length];
+                settings.Save();
+                Build();
+            }, Icons.SaveState)));
 
         if (Shows("Library"))
         {
@@ -1049,6 +1067,8 @@ public sealed partial class SettingsView : IPage
 
     private void GoBack()
     {
+        // Back out of a search first, then out of Settings.
+        if (_detail == null && Searching && _search != null) { _search.Text = ""; return; }
         StopCapture();
         if (_detail == HomeDesignPage) DropDraft();
         if (_detail == null || _detail == _openedOn) _app.Window.CloseSheet();
@@ -1712,7 +1732,7 @@ public sealed partial class SettingsView : IPage
             if (i > 0) card.Children.Add(new Border { Height = 1, Background = KTheme.Tint(0.08), Margin = new Thickness(16, 0, 0, 0) });
             card.Children.Add(rows[i]);
         }
-        var stack = new StackPanel { Spacing = 6 };
+        var stack = new StackPanel { Spacing = 6, Tag = new SectionText(header, footer, rows) };
         if (header != null) stack.Children.Add(KTheme.Body(header.ToUpperInvariant(), 12, FontWeight.SemiBold, 0.55).Pad(16, 0, 16, 0));
         if (rows.Length > 0) stack.Children.Add(new Border { Child = card, CornerRadius = new CornerRadius(14) }.Glass()); // not clipped: the focused row's glow spills out
         if (footer != null) stack.Children.Add(KTheme.Body(footer, 12, opacity: 0.55).Pad(16, 0, 16, 0));
@@ -1734,15 +1754,14 @@ public sealed partial class SettingsView : IPage
         label.VerticalAlignment = VerticalAlignment.Center;
         // The iOS settings tint each row's icon teal (.tealIcon).
         dock.Children.Add(content ?? (glyph == null ? label : UI.HStack(12, KTheme.Icon(glyph, 16, new SolidColorBrush(KTheme.V)), label)));
-        var ring = new FocusRing(dock, 14, 1.0, 2);
-        var index = _focusables.Count;
+        var ring = new FocusRing(dock, 14, 1.0, 2) { Tag = title };
         _focusables.Add((ring, action));
         ring.Tapped += (_, e) =>
         {
             // Let switches, check boxes, pickers and fields take their own clicks: a click on one is not also the
             // row's (a check box in a row was ticked by its click, then unticked again by the row's).
             if (e.Source is Visual source && accessory != null && (source == accessory || accessory.IsVisualAncestorOf(source)) && OwnClick(source, accessory)) return;
-            _focus = index;
+            _focus = Math.Max(0, _focusables.FindIndex(f => f.ring == ring));
             action();
         };
         ring.Cursor = new Cursor(StandardCursorType.Hand);
@@ -1762,7 +1781,7 @@ public sealed partial class SettingsView : IPage
 
     private static Control Labeled(string title, string value)
     {
-        var dock = new DockPanel { MinHeight = 44, Margin = new Thickness(16, 8) };
+        var dock = new DockPanel { MinHeight = 44, Margin = new Thickness(16, 8), Tag = title };
         var right = KTheme.Body(value, 14, opacity: 0.55);
         right.TextAlignment = TextAlignment.Right;
         right.MaxWidth = 380;
@@ -1823,7 +1842,7 @@ public sealed partial class SettingsView : IPage
             case PadCommand.down: _focus = Math.Min(_focusables.Count - 1, _focus + 1); UpdateFocus(); break;
             case PadCommand.confirm: if (_focus < _focusables.Count) _focusables[_focus].action(); break;
             case PadCommand.back: GoBack(); break;
-            case PadCommand.previousTab or PadCommand.nextTab when _detail == null:
+            case PadCommand.previousTab or PadCommand.nextTab when _detail == null && !Searching:
                 var at = Array.IndexOf(Categories, _category) + (command == PadCommand.nextTab ? 1 : -1);
                 ShowCategory(Categories[(at + Categories.Length) % Categories.Length]);
                 break;

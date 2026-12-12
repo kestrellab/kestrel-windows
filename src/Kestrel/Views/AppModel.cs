@@ -994,7 +994,7 @@ public sealed class AppModel
         Title = $"{game.DisplayTitle} - Kestrel Lab",
         Icon = Window.Icon,
         Background = Avalonia.Media.Brushes.Black,
-        WindowState = TestScripts.Script == null ? WindowState.FullScreen : WindowState.Normal,
+        WindowState = TestScripts.Script == null && !Settings.WindowedGames ? WindowState.FullScreen : WindowState.Normal,
         Width = 1280,
         Height = 800,
         WindowStartupLocation = WindowStartupLocation.CenterScreen,
