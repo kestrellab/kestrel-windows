@@ -13,7 +13,7 @@ pages, pause card and quick menu, the same colours and the same button timings.
   stays where it is. Box art, game facts and manuals from ScreenScraper and libretro-thumbnails (only the name or a
   hash is sent), collections, favourites, search, and the iPhone app's controller grid and touch layouts.
 - **Consoles**: the libretro cores built from source (NES and Super NES through PlayStation 2, PSP, DS, 3DS, GameCube,
-  Wii and dozens of others, plus computers and arcade), Switch through Ryujinx, and Wii U, Xbox 360 and PS3 through
+  Wii and dozens of others, plus computers and arcade), and Wii U, Xbox 360 and PS3 through
   Cemu, Xenia and RPCS3. Updates, DLC and install discs added with a game go where its emulator looks.
 - **Playing**: the pause card (save states with pictures, rewind, fast-forward, run-ahead, discs, cheats, game
   settings and core options per game, shaders), RetroAchievements, HD texture packs, Wii motion and Wii Remotes,

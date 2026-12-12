@@ -257,7 +257,7 @@ Windows app). Agreed by all three on 2026-12-12; built so far: all of it on Andr
   on this device says so and can't be marked. "Mark all" is for that console.
 - Marks last from one console's page to the next. A bar at the bottom says how many are marked, their size and from how
   many consoles, with **Clear** and one **Add** for everything. What fails stays marked.
-- BIOS, keys and firmware never come by themselves in this mode. The Switch's firmware is one thing to choose, taken whole.
+- BIOS, keys and firmware never come by themselves in this mode. A console's firmware is one thing to choose, taken whole.
 - Games for a console the device doesn't play, or of several files, can be chosen too.
 - Nothing already on a device is replaced or removed.
 
