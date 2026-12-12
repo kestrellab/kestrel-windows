@@ -815,7 +815,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
 
     /// A checkpoint for the large-state consoles, once due: when the frame has `slack` seconds left for it, or
     /// regardless a whole interval late (or while fast-forwarding, which isn't paced). The interval keeps saving to
-    /// about a twentieth of the play time, between a quarter second and two seconds.
+    /// about a twentieth of the play time, between a quarter second and a second.
     private void LargeCheckpoint(double slack, bool anyTime, double fps)
     {
         if (_frame < _largeDue || !CanRewind) return;
@@ -845,9 +845,10 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
         }
         _largeFailures = 0;
         _largeCost = _largeTaken++ == 0 ? cost : _largeCost * 0.8 + cost * 0.2;
-        // Also far enough apart that the budget holds about a minute (GameCube's changes run to megabytes).
-        var forMinute = _large.Holds > 0 ? 60 * fps / _large.Holds : 0;
-        _largeInterval = Math.Clamp((int)Math.Ceiling(Math.Max(_largeCost * fps * 20, forMinute)), RewindHistory.Interval, (int)(fps * 2));
+        // Also far enough apart that the budget holds about 40 seconds (GameCube's changes run to megabytes), but never more
+        // than a second apart, so each step back stays short.
+        var forMinute = _large.Holds > 0 ? 40 * fps / _large.Holds : 0;
+        _largeInterval = Math.Clamp((int)Math.Ceiling(Math.Max(_largeCost * fps * 20, forMinute)), RewindHistory.Interval, (int)fps);
         _largeDue = _frame + _largeInterval;
         var frame = _frame;
         _historyWork = _historyWork.ContinueWith(_ => _large.Append(state, frame), TaskScheduler.Default);
@@ -880,7 +881,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
     }
 
     /// One step back while rewind is held: about 15 checkpoints (a quarter second each) a second; for the large-state
-    /// consoles, whose checkpoints are further apart, at about twice the game's speed.
+    /// consoles, whose checkpoints are further apart, at about twice the game's speed and at least four steps a second.
     private void StepBack()
     {
         var now = _clock.Elapsed.TotalSeconds;
@@ -891,7 +892,7 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
             _lastRewindStep = 0;
         }
         var fps = Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
-        var stepEvery = LargeRewind ? Math.Max(1.0 / 15, _largeInterval / fps / 2) : 1.0 / 15;
+        var stepEvery = LargeRewind ? Math.Clamp(_largeInterval / fps / 2, 1.0 / 15, 0.25) : 1.0 / 15;
         if (now - _lastRewindStep < stepEvery) { Thread.Sleep(2); return; }
         _lastRewindStep = now;
         if (LargeRewind)
