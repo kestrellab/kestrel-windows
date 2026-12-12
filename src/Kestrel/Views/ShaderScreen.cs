@@ -116,9 +116,23 @@ public sealed class ShaderScreen : Control
         uniform float mode;     // 1 CRT, 2 LCD
         uniform float dim;      // Game Boy mid-tones
 
+        // The older Skia lacks smoothstep, fract and mod.
+        float ease(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+
         float3 fetch(float2 t) {
             t = clamp(t, float2(0.0), source - float2(1.0));
             return float3(SAMPLE(t + float2(0.5)).rgb);
+        }
+
+        // One console line's light at this height: wider for brighter lines.
+        float3 beam(float2 base, float offset, float fx, float y) {
+            float row = base.y + offset;
+            float3 c = mix(fetch(float2(base.x, row)), fetch(float2(base.x + 1.0, row)), fx);
+            c = c * c;
+            float d = y - 0.5 - row;
+            float l = max(max(c.r, c.g), c.b);
+            float sigma = mix(0.2, 0.42, l);
+            return c * exp(-d * d / (2.0 * sigma * sigma)) / (sigma * 2.5066);
         }
 
         half4 main(float2 p) {
@@ -129,26 +143,16 @@ public sealed class ShaderScreen : Control
                 // CRT, worked in (roughly) linear light.
                 float lines = size.y * pixel / source.y;   // screen pixels a console line covers
                 float2 base = floor(s - float2(0.5));
-                float fx = smoothstep(0.2, 0.8, s.x - 0.5 - base.x);
+                float fx = ease(0.2, 0.8, s.x - 0.5 - base.x);
                 if (lines >= 2.0) {
-                    col = float3(0.0);
-                    for (int i = -1; i <= 2; i++) {
-                        float row = base.y + float(i);
-                        float3 a = fetch(float2(base.x, row));
-                        float3 b = fetch(float2(base.x + 1.0, row));
-                        float3 c = mix(a, b, fx);
-                        c = c * c;
-                        float d = s.y - 0.5 - row;
-                        float l = max(max(c.r, c.g), c.b);
-                        float sigma = mix(0.2, 0.42, l);
-                        col += c * exp(-d * d / (2.0 * sigma * sigma)) / (sigma * 2.5066);
-                    }
+                    col = beam(base, -1.0, fx, s.y) + beam(base, 0.0, fx, s.y) + beam(base, 1.0, fx, s.y) + beam(base, 2.0, fx, s.y);
                 } else {
                     float3 c = mix(fetch(float2(base.x, floor(s.y))), fetch(float2(base.x + 1.0, floor(s.y))), fx);
                     col = c * c;
                 }
                 // Aperture grille: one screen pixel of each colour.
-                float m = mod(floor(p.x * pixel), 3.0);
+                float column = floor(p.x * pixel);
+                float m = column - 3.0 * floor(column / 3.0);
                 float3 mask = m < 1.0 ? float3(1.0, 0.72, 0.72) : (m < 2.0 ? float3(0.72, 1.0, 0.72) : float3(0.72, 0.72, 1.0));
                 col *= mask * 1.22;
                 // Darker corners.
@@ -161,10 +165,10 @@ public sealed class ShaderScreen : Control
                 col = fetch(t);
                 float cell = min(size.x * pixel / source.x, size.y * pixel / source.y);
                 if (cell >= 2.5) {
-                    float2 f = fract(s);
+                    float2 f = s - t;
                     float edge = 1.2 / cell;
-                    float2 g = smoothstep(float2(0.0), float2(edge), f) * smoothstep(float2(0.0), float2(edge), float2(1.0) - f);
-                    col *= mix(0.7, 1.0, min(g.x, g.y));
+                    float g = min(ease(0.0, edge, f.x) * ease(0.0, edge, 1.0 - f.x), ease(0.0, edge, f.y) * ease(0.0, edge, 1.0 - f.y));
+                    col *= mix(0.7, 1.0, g);
                 }
                 if (dim > 0.5) col = col * float3(0.93, 0.97, 0.9);
             }
