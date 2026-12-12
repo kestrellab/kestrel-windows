@@ -237,6 +237,30 @@ public static unsafe class N3dsDecryption
         }
     }
 
+    /// Whether the library reads this file as encrypted (null when it can't read it, or this copy has no library).
+    public static bool? IsEncrypted(string path) => Inspect(path) is { } info ? info.Encrypted != 0 || info.PartlyDecrypted != 0 : null;
+
+    /// Decrypts a whole .cia into a decrypted .cia (an update or DLC, for the 3DS core's installer: N3dsContent).
+    /// Throws Failure.
+    public static void DecryptCia(string source, string target)
+    {
+        if (!Available) throw new Failure(UnsupportedFormat, "n3ds_crypto.dll is missing");
+        if (!File.Exists(KeysFile)) throw new Failure(KeysFileError, "no keys file");
+        NativeError error;
+        if (KeysLoad(KeysFile, out var keys, &error) != Ok || keys == IntPtr.Zero)
+            throw new Failure(error.Code == Ok ? KeysFileError : error.Code, error.Text);
+        try
+        {
+            var seeds = File.Exists(SeedsFile) ? Utf8(SeedsFile) : null;
+            var decrypt = (delegate* unmanaged<byte*, byte*, int, IntPtr, byte*, delegate* unmanaged<IntPtr, ulong, ulong, int>, IntPtr, NativeError*, int>)Export("n3ds_decrypt_cia");
+            int status;
+            fixed (byte* seedPath = seeds) fixed (byte* from = Utf8(source)) fixed (byte* to = Utf8(target))
+                status = decrypt(from, to, 0 /* N3DS_CIA_OUTPUT_CIA */, keys, seedPath, null, IntPtr.Zero, &error);
+            if (status != Ok) throw new Failure(status, error.Text);
+        }
+        finally { KeysFree(keys); }
+    }
+
     /// Copies the player's file into the data folder (to a .copying file, renamed at the end).
     private static void CopyWithProgress(string source, string target, Progress progress)
     {

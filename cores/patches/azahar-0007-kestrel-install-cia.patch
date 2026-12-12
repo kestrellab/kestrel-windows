@@ -1,0 +1,39 @@
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+index 8c21997..05066bf 100644
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -861,3 +861,34 @@ void retro_cheat_set(unsigned index, bool enabled, const char* code) {
+     if (Core::System::GetInstance().IsPoweredOn())
+         Core::System::GetInstance().CheatEngine().AddCheat(slot);
+ }
++
++// Kestrel Lab: install a decrypted .cia (a game's update or DLC) into the virtual SD card without loading a game, as
++// Azahar's own "Install CIA" does (the iPhone app's azahar-0012). `user_dir` is the folder the core uses as its user
++// directory (<save dir>/Azahar/). Returns Service::AM::InstallStatus: 0 success, 1 can't open, 2 not found, 3 aborted,
++// 4 invalid, 5 encrypted. `progress` (may be null) gets bytes written and total bytes.
++#include "core/hle/service/am/am.h"
++extern "C" RETRO_API int texel_azahar_install_cia(const char* user_dir, const char* cia_path,
++                                                  void (*progress)(void* context, uint64_t done, uint64_t total),
++                                                  void* context) {
++    if (!user_dir || !cia_path)
++        return static_cast<int>(Service::AM::InstallStatus::ErrorFileNotFound);
++    std::string dir = user_dir;
++    if (!dir.ends_with("/"))
++        dir += "/";
++    FileUtil::CreateDir(dir);
++    FileUtil::SetUserPath(dir);
++    // SetUserPath only fills the sub-folders the first time it runs in a process, so name the virtual SD card, NAND
++    // and sysdata folders explicitly.
++    for (const auto& [kind, name] : {std::pair{FileUtil::UserPath::SDMCDir, "sdmc"},
++                                     std::pair{FileUtil::UserPath::NANDDir, "nand"},
++                                     std::pair{FileUtil::UserPath::SysDataDir, "sysdata"}}) {
++        FileUtil::CreateFullPath(dir + name + "/");
++        FileUtil::UpdateUserPath(kind, dir + name);
++    }
++    std::function<Service::AM::ProgressCallback> callback;
++    if (progress)
++        callback = [progress, context](std::size_t done, std::size_t total) {
++            progress(context, static_cast<uint64_t>(done), static_cast<uint64_t>(total));
++        };
++    return static_cast<int>(Service::AM::InstallCIA(cia_path, std::move(callback)));
++}

@@ -185,6 +185,8 @@ public static class RomIdentifier
         if (strict && Ambiguous.Contains(ext)) return null;
         // Switch updates and DLC go with their game rather than being listed (SwitchContent).
         if (ext is "nsp" or "nsz" && SwitchContent.IsAddOn(path)) return null;
+        // 3DS updates and DLC are installed into the core's SD card for their game (N3dsContent), not listed.
+        if (ext == "cia" && Emulation.N3dsContent.IsAddOn(path)) return null;
         if (ext == "nup") return IsNup(path) ? GameSystem.nintendoSwitch2 : null;
         // Nor is a Wii U update or DLC: it goes into Cemu (WiiUContent).
         if (ext == "rpx" && Emulation.WiiUContent.IsInAddOn(path)) return null;

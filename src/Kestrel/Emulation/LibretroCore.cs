@@ -216,6 +216,11 @@ public sealed unsafe class LibretroCore : IDisposable
     // MARK: State
 
     private static LibretroCore? _current;
+    private string _name = "";
+
+    /// Whether this core (by name, the DLL without ".dll") is loaded for a game now (N3dsContent waits for it to close).
+    public static bool IsRunning(string core) => _current is { } current && current._library != IntPtr.Zero
+        && string.Equals(current._name, core, StringComparison.OrdinalIgnoreCase);
 
     /// Diagnostics for the self-test: every step and environment call, written as it happens.
     public static Action<string>? Trace;
@@ -251,6 +256,7 @@ public sealed unsafe class LibretroCore : IDisposable
     {
         var core = new LibretroCore();
         core._library = NativeLibrary.Load(dllPath);
+        core._name = Path.GetFileNameWithoutExtension(dllPath);
         core.Bind();
         core._systemDirectory = core.Utf8(systemDirectory);
         core._saveDirectory = core.Utf8(saveDirectory);

@@ -1017,6 +1017,15 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--storage-check', "$PWD/storage-check.txt" -Wait -PassThru
           if (Test-Path storage-check.txt) { Get-Content storage-check.txt } else { "no report" }
           if ($p.ExitCode -ne 0) { "::warning::Console saves check failed"; exit 1 }
+      # 3DS updates and DLC (B10): made-up .cia files told apart by title ID, and the core's installer called.
+      - name: 3DS updates and DLC check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/n3ds-content-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--n3ds-content-check', "$PWD/n3ds-content.txt" -Wait -PassThru
+          if (Test-Path n3ds-content.txt) { Get-Content n3ds-content.txt } else { "no report (exit code $($p.ExitCode))" }
+          if ($p.ExitCode -ne 0) { "::warning::3DS updates and DLC check failed"; exit 1 }
       # Compressed packages (P6): made-up ones, solid and block, unpack to the bytes they were made from.
       - name: Compressed packages check (report only)
         continue-on-error: true
