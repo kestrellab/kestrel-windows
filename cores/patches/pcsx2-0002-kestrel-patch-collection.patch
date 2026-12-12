@@ -1,0 +1,284 @@
+Kestrel: PS2 games without a widescreen or no-interlacing patch built into this core take theirs from PCSX2's own
+patch collection (pcsx2_patches), which ships beside the core as <system>/pcsx2/resources/patches.zip.
+
+The built-in table (libretro/patches.c) covers about 190 games for widescreen and about 24 for no-interlacing; the
+collection covers about 4,200 and 330. Each kind of built-in patch is now loaded on its own, in the same order as
+before, to see whether the game has one; only a game without one reads the collection, and from its pnach only the
+first [Widescreen 16:9] and [No-Interlacing] sections are taken, as the options ask. The Patch Manager's own games
+(Ridge Racer V, Tekken Tag Tournament) keep theirs. Patch.c's zip reader is split out so one file can be read.
+
+diff --git a/libretro/main.c b/libretro/main.c
+index b7015d9..0ae57fc 100644
+--- a/libretro/main.c
++++ b/libretro/main.c
+@@ -3946,6 +3946,78 @@ static void patch_manager_game_changed(const char *serial, u32 game_crc)
+ 		log_cb(RETRO_LOG_INFO, "[PATCH] [%s]: Widescreen.\n", serial);
+ }
+ 
++/* Kestrel: a game's no-interlacing and 16:9 widescreen patches from PCSX2's own patch collection, for games this
++ * core has none built in for. The collection ships beside the core as resources/patches.zip, one "SERIAL_CRC.pnach"
++ * per game. Only the first section of each kind is taken, nothing else from the file: its other sections are choices
++ * PCSX2 leaves off. */
++static void kestrel_collection_patches(const char* serial, u32 crc, bool nointerlacing, bool widescreen)
++{
++	char name[64];
++	int64_t size = 0;
++	void* zip;
++	char* text;
++	char* line;
++	int section = 0; /* 1 no-interlacing, 2 widescreen, 0 any other */
++	int loaded[3] = {0, 0, 0};
++	bool took_nointerlacing = false, took_widescreen = false;
++
++	if (!nointerlacing && !widescreen)
++		return;
++	if ((size_t)snprintf(name, sizeof(name), "%s_%08X.pnach", serial, (unsigned)crc) >= sizeof(name))
++		return;
++	zip = host_read_resource_file("patches.zip", &size);
++	if (!zip)
++		return;
++	text = ReadFileFromZip(name, (const u8*)zip, (size_t)size);
++	if (!text)
++	{
++		/* A few, for discs without a serial, go by the CRC alone. */
++		snprintf(name, sizeof(name), "%08X.pnach", (unsigned)crc);
++		text = ReadFileFromZip(name, (const u8*)zip, (size_t)size);
++	}
++	free(zip);
++	if (!text)
++		return;
++
++	line = text;
++	if ((unsigned char)line[0] == 0xEF && (unsigned char)line[1] == 0xBB && (unsigned char)line[2] == 0xBF)
++		line += 3;
++	for (;;)
++	{
++		char* next = strchr(line, '\n');
++		if (next)
++			*next++ = '\0';
++		while (*line == ' ' || *line == '\t')
++			line++;
++		if (*line == '[')
++		{
++			section = 0;
++			if (nointerlacing && !took_nointerlacing
++				&& (!strncmp(line, "[No-Interlacing]", 16) || !strncmp(line, "[No Interlacing]", 16)))
++			{
++				section            = 1;
++				took_nointerlacing = true;
++			}
++			else if (widescreen && !took_widescreen && !strncmp(line, "[Widescreen 16:9]", 17))
++			{
++				section         = 2;
++				took_widescreen = true;
++			}
++		}
++		else if (section)
++			loaded[section] += LoadPatchesFromString(line);
++		if (!next)
++			break;
++		line = next;
++	}
++	free(text);
++
++	if (loaded[1])
++		log_cb(RETRO_LOG_INFO, "[PATCH] [%s]: No-interlacing patch applied from PCSX2's patch collection.\n", serial);
++	if (loaded[2])
++		log_cb(RETRO_LOG_INFO, "[PATCH] [%s]: Widescreen patch applied from PCSX2's patch collection.\n", serial);
++}
++
+ void host_on_game_changed(const char* disc_path, const char* elf_override,
+ 	const char* game_serial, u32 game_crc)
+ {
+@@ -3959,23 +4031,36 @@ void host_on_game_changed(const char* disc_path, const char* elf_override,
+ 
+ 	{
+ 		struct retro_variable var;
+-		bool fastcdvd;
++		bool fastcdvd, own_nointerlacing, own_widescreen;
++		size_t before;
++		s8 widescreen;
+ 		var.key   = "pcsx2_fastcdvd";
+ 		var.value = NULL;
+ 		fastcdvd  = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var)
+ 			&& var.value && !strcmp(var.value, "enabled");
+-		ret = lrps2_ingame_patches(game_serial,
+-				game_crc,
+-				setting_renderer,
+-				setting_hint_nointerlacing,
+-				setting_pgs_disable_mipmaps,
+-				setting_hint_game_enhancements,
+-				/* A game with a Widescreen patch of its own takes that one. */
+-				lrps2_patch_manager_title(lrps2_patch_manager_find(game_serial, game_crc))
+-					== LRPS2_PATCH_TITLE_RIDGE_RACER_V ? 0 : setting_hint_widescreen,
+-				setting_hint_uncapped_framerate,
+-				setting_hint_language_unlock,
+-				fastcdvd);
++		/* A game with a Widescreen patch of its own takes that one. */
++		widescreen = lrps2_patch_manager_title(lrps2_patch_manager_find(game_serial, game_crc))
++				== LRPS2_PATCH_TITLE_RIDGE_RACER_V ? 0 : setting_hint_widescreen;
++		/* Kestrel: one kind at a time, in the same order as before, to see whether this core has the game's
++		 * no-interlacing and widescreen patches built in. */
++		before = LoadedPatchCount();
++		ret |= lrps2_ingame_patches(game_serial, game_crc, setting_renderer,
++				setting_hint_nointerlacing, false, false, 0, 0, 0, false);
++		own_nointerlacing = LoadedPatchCount() != before;
++		ret |= lrps2_ingame_patches(game_serial, game_crc, setting_renderer,
++				false, setting_pgs_disable_mipmaps, setting_hint_game_enhancements, 0,
++				setting_hint_uncapped_framerate, 0, fastcdvd);
++		before = LoadedPatchCount();
++		ret |= lrps2_ingame_patches(game_serial, game_crc, setting_renderer,
++				false, false, false, widescreen, 0, 0, false);
++		own_widescreen = LoadedPatchCount() != before;
++		ret |= lrps2_ingame_patches(game_serial, game_crc, setting_renderer,
++				false, false, false, 0, 0, setting_hint_language_unlock, false);
++		/* A game without one built in takes it from PCSX2's patch collection; the Patch Manager's games keep
++		 * their own. */
++		if (lrps2_patch_manager_find(game_serial, game_crc) < 0)
++			kestrel_collection_patches(game_serial, game_crc,
++					setting_hint_nointerlacing && !own_nointerlacing, widescreen == 1 && !own_widescreen);
+ 	}
+ 
+ 	patch_manager_game_changed(serial, game_crc);
+diff --git a/pcsx2/Patch.c b/pcsx2/Patch.c
+index 2459c40..d811f86 100644
+--- a/pcsx2/Patch.c
++++ b/pcsx2/Patch.c
+@@ -931,11 +931,9 @@ void ForgetLoadedPatches(void)
+ static u32 rd16(const u8* p) { return p[0] | (p[1] << 8); }
+ static u32 rd32(const u8* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((u32)p[3] << 24); }
+ 
+-/* This routine loads patches from a zip file */
+-/* Returns number of patches loaded */
+-/* Note: does not reset previously loaded patches (use ForgetLoadedPatches() for that) */
+-/* Note: only load patches from the root folder of the zip */
+-int LoadPatchesFromZip(const char* crc, const u8* zip_data, size_t zip_data_size)
++/* Kestrel: one file from the root of an in-memory zip, NUL-terminated (the caller frees it); NULL when it is missing
++ * or can't be read. */
++char* ReadFileFromZip(const char* pnach_filename, const u8* zip_data, size_t zip_data_size)
+ {
+ 	/* Minimal in-memory ZIP reader over rinflate, replacing libzip:
+ 	   the entire consumer surface here is "find one named member in a
+@@ -945,18 +943,14 @@ int LoadPatchesFromZip(const char* crc, const u8* zip_data, size_t zip_data_size
+ 	   deflated members run through one raw-inflate pass sized by the
+ 	   central-directory's own uncompressed size.  Anything malformed
+ 	   simply fails to match, as with a missing member. */
+-	char pnach_filename[64];
+ 	size_t pnach_len;
+ 	size_t scan_max, eocd = SIZE_MAX, back;
+ 	const u8 *e, *p, *end;
+ 	u32 cd_count, cd_offset, i;
+ 	char* pnach_data = NULL;
+-	int loaded;
+ 
+ 	if (!zip_data || zip_data_size < 22)
+-		return 0;
+-	if ((size_t)snprintf(pnach_filename, sizeof(pnach_filename), "%s.pnach", crc) >= sizeof(pnach_filename))
+-		return 0;
++		return NULL;
+ 	pnach_len = strlen(pnach_filename);
+ 
+ 	/* EOCD: signature 0x06054b50, within the last 64KB+22 */
+@@ -970,13 +964,13 @@ int LoadPatchesFromZip(const char* crc, const u8* zip_data, size_t zip_data_size
+ 		}
+ 	}
+ 	if (eocd == SIZE_MAX)
+-		return 0;
++		return NULL;
+ 
+ 	e         = zip_data + eocd;
+ 	cd_count  = rd16(e + 10);
+ 	cd_offset = rd32(e + 16);
+ 	if (cd_offset >= zip_data_size)
+-		return 0;
++		return NULL;
+ 
+ 	p   = zip_data + cd_offset;
+ 	end = zip_data + zip_data_size;
+@@ -1007,12 +1001,12 @@ int LoadPatchesFromZip(const char* crc, const u8* zip_data, size_t zip_data_size
+ 
+ 			/* local header: skip its own (possibly different) name/extra */
+ 			if ((size_t)lho + 30 > zip_data_size || rd32(zip_data + lho) != 0x04034b50)
+-				return 0;
++				return NULL;
+ 			lname    = rd16(zip_data + lho + 26);
+ 			lextra   = rd16(zip_data + lho + 28);
+ 			data_off = (size_t)lho + 30 + lname + lextra;
+ 			if (data_off + comp_size > zip_data_size)
+-				return 0;
++				return NULL;
+ 			src = zip_data + data_off;
+ 
+ 			if (method != 0 && method != 8)
+@@ -1020,14 +1014,14 @@ int LoadPatchesFromZip(const char* crc, const u8* zip_data, size_t zip_data_size
+ 				/* zstd-compressed members (method 93) were only ever
+ 				   reachable through libzip's optional backend; pnach
+ 				   archives are deflate in practice. */
+-				return 0;
++				return NULL;
+ 			}
+ 			if (method == 0 && comp_size != uncomp)
+-				return 0;
++				return NULL;
+ 
+ 			pnach_data = (char*)malloc((size_t)uncomp + 1);
+ 			if (!pnach_data)
+-				return 0;
++				return NULL;
+ 			pnach_data[uncomp] = '\0';
+ 
+ 			if (method == 0)
+@@ -1040,7 +1034,7 @@ int LoadPatchesFromZip(const char* crc, const u8* zip_data, size_t zip_data_size
+ 				if (!z)
+ 				{
+ 					free(pnach_data);
+-					return 0;
++					return NULL;
+ 				}
+ 				rinflate_set_in(z, src, comp_size);
+ 				rinflate_set_out(z, (uint8_t*)(pnach_data), uncomp);
+@@ -1049,7 +1043,7 @@ int LoadPatchesFromZip(const char* crc, const u8* zip_data, size_t zip_data_size
+ 				if (r != RDEFLATE_PROCESS_END || wr != uncomp)
+ 				{
+ 					free(pnach_data);
+-					return 0;
++					return NULL;
+ 				}
+ 			}
+ 		}
+@@ -1057,6 +1051,22 @@ int LoadPatchesFromZip(const char* crc, const u8* zip_data, size_t zip_data_size
+ 		p += 46 + name_len + extra_len + comm_len;
+ 	}
+ 
++	return pnach_data;
++}
++
++/* This routine loads patches from a zip file */
++/* Returns number of patches loaded */
++/* Note: does not reset previously loaded patches (use ForgetLoadedPatches() for that) */
++/* Note: only load patches from the root folder of the zip */
++int LoadPatchesFromZip(const char* crc, const u8* zip_data, size_t zip_data_size)
++{
++	char pnach_filename[64];
++	char* pnach_data;
++	int loaded;
++
++	if ((size_t)snprintf(pnach_filename, sizeof(pnach_filename), "%s.pnach", crc) >= sizeof(pnach_filename))
++		return 0;
++	pnach_data = ReadFileFromZip(pnach_filename, zip_data, zip_data_size);
+ 	if (!pnach_data)
+ 		return 0;
+ 
+diff --git a/pcsx2/Patch.h b/pcsx2/Patch.h
+index aad65ad..d199677 100644
+--- a/pcsx2/Patch.h
++++ b/pcsx2/Patch.h
+@@ -111,6 +111,8 @@ extern void ApplyLoadedPatches(unsigned place_mask);
+ extern int  LoadPatchesFromString(const char* patches);
+ extern int  LoadPatchesFromDir(const char* crc, const char* folder, const char* friendly_name, bool show_error_when_missing);
+ extern int  LoadPatchesFromZip(const char* crc, const u8* zip_data, size_t zip_data_size);
++/* Kestrel: one file from the root of an in-memory zip, NUL-terminated; the caller frees it. NULL when missing. */
++extern char* ReadFileFromZip(const char* filename, const u8* zip_data, size_t zip_data_size);
+ 
+ /* Functions for Dynamic EE patching. */
+ /* Copied in: the game database's entries can go before the patches do. */

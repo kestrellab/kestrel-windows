@@ -82,7 +82,7 @@ switch ($Core) {
     # its GameIndex is built in.
     $repo = 'libretro/ps2'; $rev = '6e8791da85006393d5d5f5af87457f68c3669338'; $modules = @()
     $options = @()
-    $target = 'pcsx2_libretro'; $patches = @('pcsx2-0001-*'); $license = 'COPYING.GPLv3'
+    $target = 'pcsx2_libretro'; $patches = @('pcsx2-0001-*', 'pcsx2-0002-*'); $license = 'COPYING.GPLv3'
   }
   default { throw "Unknown core $Core (ppsspp, dolphin, play, azahar, pcsx2)" }
 }
@@ -140,6 +140,29 @@ switch ($Core) {
     }
     New-Item -ItemType Directory -Force "$assets/lang" | Out-Null
     if (Test-Path "$src/assets/lang/en_US.ini") { Copy-Item "$src/assets/lang/en_US.ini" "$assets/lang/" }
+  }
+  'pcsx2' {
+    # PCSX2's own patch collection, for the widescreen and no-interlacing patches of games the core has none built in
+    # for (pcsx2-0002): zipped flat from its source at a fixed revision, as PCSX2 reads it, into resources/patches.zip.
+    $collection = "$root/build/src-pcsx2_patches"
+    if (-not (Test-Path "$collection/.git")) {
+      git init -q $collection
+      git -C $collection remote add origin https://github.com/PCSX2/pcsx2_patches.git
+    }
+    git -C $collection fetch -q --depth=1 origin 835dc05900b9d2360eaccda5f7d75e94ed1241a3
+    git -C $collection -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'pcsx2_patches' }
+    $assets = New-Item -ItemType Directory -Force "$out/${name}_assets/pcsx2/resources"
+    $pnach = @(Get-ChildItem "$collection/patches" -File -Filter *.pnach | Sort-Object Name)
+    if ($pnach.Count -lt 1000) { throw "pcsx2_patches: only $($pnach.Count) patches" }
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::Open("$assets/patches.zip", 'Create')
+    try {
+      foreach ($file in $pnach) {
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, $file.Name, 'Optimal') | Out-Null
+      }
+    } finally { $zip.Dispose() }
+    "patches.zip: $($pnach.Count) patches, $((Get-Item "$assets/patches.zip").Length) bytes"
   }
 }
 
