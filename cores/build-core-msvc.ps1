@@ -26,7 +26,7 @@ switch ($Core) {
       '-DUSE_CCACHE=OFF', '-DHEADLESS=OFF', '-DUNITTEST=OFF')
     # draw_text_uwp.cpp, which a libretro build can't compile and doesn't use, is left out (see the file).
     $options += "-DCMAKE_PROJECT_INCLUDE=$root/cores/msvc/ppsspp-libretro.cmake"
-    $target = 'ppsspp_libretro'; $patches = @('ppsspp-0002-*'); $license = 'LICENSE.TXT'
+    $target = 'ppsspp_libretro'; $patches = @('ppsspp-0002-*', 'ppsspp-0003-*'); $license = 'LICENSE.TXT'
   }
   'dolphin' {
     $repo = 'libretro/dolphin'; $rev = '0863ee3700978e826b0d95b72d4742e537a7325b'
@@ -64,14 +64,14 @@ switch ($Core) {
     $repo = 'azahar-emu/azahar'; $rev = '6f293a24daa292bd02b4ffee1a2adb5435e1ae00'; $modules = @('*')
     # PC: Dynarmic JIT and the OpenGL renderer, with the Vulkan one too for games that choose it (citra_graphics_api;
     # OpenGL stays Kestrel Lab's default). The iPhone patches are for its JIT-less, Vulkan-on-Metal build; the ones
-    # about screen layout apply everywhere.
+    # about screen layout apply everywhere, and so do two upstream renderer fixes and async shaders (0008-0010).
     $options = @('-DENABLE_LIBRETRO=ON', '-DENABLE_QT=OFF', '-DENABLE_SDL2=OFF', '-DENABLE_SDL2_FRONTEND=OFF',
       '-DENABLE_TESTS=OFF', '-DENABLE_ROOM=OFF', '-DENABLE_WEB_SERVICE=OFF', '-DENABLE_OPENGL=ON', '-DENABLE_VULKAN=ON',
       '-DENABLE_SOFTWARE_RENDERER=ON', '-DENABLE_CUBEB=OFF', '-DENABLE_OPENAL=OFF', '-DENABLE_LTO=OFF',
       '-DCITRA_WARNINGS_AS_ERRORS=OFF', '-DCITRA_USE_PRECOMPILED_HEADERS=OFF')
     # A header that uses std::string without including it; newer MSVC headers no longer bring it in.
     $cxxflags = "/FI$root/cores/msvc/std-compat.h"
-    $target = 'azahar_libretro'; $patches = @('azahar-0003-*', 'azahar-0004-*', 'azahar-0006-*', 'azahar-0007-*'); $license = 'license.txt'
+    $target = 'azahar_libretro'; $patches = @('azahar-0003-*', 'azahar-0004-*', 'azahar-0006-*', 'azahar-0007-*', 'azahar-0008-*', 'azahar-0009-*', 'azahar-0010-*'); $license = 'license.txt'
     # Upstream makes some warnings errors (/we4189...); the libretro build leaves variables unused that the desktop
     # build uses, so they stay warnings here.
     $prepare = { (Get-Content "$src/src/CMakeLists.txt") -replace '/we(\d{4})', '/w1$1' | Set-Content "$src/src/CMakeLists.txt" }
@@ -135,7 +135,7 @@ switch ($Core) {
   'ppsspp' {
     $assets = New-Item -ItemType Directory -Force "$out/${name}_assets/PPSSPP"
     foreach ($item in 'compat.ini', 'flash0', 'ppge_atlas.meta', 'ppge_atlas.zim', 'font_atlas.meta', 'font_atlas.zim',
-        'asciifont_atlas.meta', 'asciifont_atlas.zim', 'langregion.ini') {
+        'asciifont_atlas.meta', 'asciifont_atlas.zim', 'langregion.ini', 'adhoc-servers.json', 'infra-dns.json') {
       if (Test-Path "$src/assets/$item") { Copy-Item -Recurse "$src/assets/$item" $assets }
     }
     New-Item -ItemType Directory -Force "$assets/lang" | Out-Null

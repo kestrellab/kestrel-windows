@@ -24,11 +24,12 @@ namespace Kestrel.Emulation;
 /// Nintendo names fail (dolphin-0010). Nothing here ever talks to Nintendo or Sony servers, and no core is told about any.
 public static class OnlinePlay
 {
-    public enum Console { dreamcast, gamecube, nds, wii, nintendoSwitch }
+    public enum Console { dreamcast, psp, gamecube, nds, wii, nintendoSwitch }
 
     public static Console? ConsoleOf(GameSystem system) => system switch
     {
         GameSystem.dreamcast => Console.dreamcast,
+        GameSystem.psp => Console.psp,
         GameSystem.gamecube => Console.gamecube,
         GameSystem.wii => Console.wii,
         GameSystem.nds => Console.nds,
@@ -39,6 +40,7 @@ public static class OnlinePlay
     public static string Title(Console console) => console switch
     {
         Console.dreamcast => "Dreamcast",
+        Console.psp => "PlayStation Portable",
         Console.gamecube => "GameCube",
         Console.nds => "Nintendo DS",
         Console.nintendoSwitch => "Nintendo Switch",
@@ -49,6 +51,7 @@ public static class OnlinePlay
     public static string FeatureName(Console console) => console switch
     {
         Console.dreamcast => "Online (DCNet)",
+        Console.psp => "Online ad hoc and infrastructure",
         Console.gamecube => "Broadband adapter",
         Console.nintendoSwitch => "Local wireless over internet",
         _ => "Nintendo Wi-Fi Connection",
@@ -57,6 +60,7 @@ public static class OnlinePlay
     public static string Help(Console console) => console switch
     {
         Console.dreamcast => "When a game dials out, Flycast's DCNet service connects it to the community servers. Known to work: Phantasy Star Online (ver. 1 and 2), Quake III Arena, ChuChu Rocket!, Alien Front Online, Daytona USA and about 60 more listed at flyca.st. In the game's own network settings, any dial-up login works (DCNet suggests flycast1 / password). Some games ask for their own sign-up on the server.",
+        Console.psp => "Ad hoc games (Monster Hunter Freedom Unite, Tekken 6, GTA Liberty City and Vice City Stories, Dissidia, Ridge Racer and more) meet other players on the server you pick; popular servers relay the traffic, so no router setup is needed. Every player must pick the same server. Infrastructure games (WipEout Pure and Pulse, MotorStorm Arctic Edge, Medal of Honor Heroes, SOCOM Fireteam Bravo, Syphon Filter Dark Mirror, Metal Gear Solid Portable Ops, OutRun 2006, EA sports titles) use the revival servers PPSSPP lists for each game. Choose a nickname others won't mistake for someone else.",
         Console.gamecube => "Built in: the game gets its own internet connection, with the DNS server you set. Phantasy Star Online Episode I & II and Episode III, and Homeland, connect to community servers this way (the default is Schtserv's). XLink Kai: the game's LAN traffic goes to an XLink Kai engine on a computer on the same network, which links it with other players. For the LAN games Mario Kart: Double Dash!!, Kirby Air Ride, 1080° Avalanche and Homeland. XLink Kai needs its own free account, made on that computer.",
         Console.nds => "DS games that used Nintendo Wi-Fi Connection (Mario Kart DS, the Pokémon games, Animal Crossing: Wild World, Tetris DS and many more) connect to the community server you pick under Nintendo Wi-Fi. In the game, choose its Nintendo WFC option; the first time, the game makes a new Wi-Fi login and friend code. Online DS games run on a second DS core (melonDS DS), which keeps your game's save but not its save states.",
         Console.nintendoSwitch => "Games' local wireless mode (Mario Kart 8 Deluxe, Super Smash Bros. Ultimate, Splatoon 2 and 3 local play, Animal Crossing: New Horizons, Monster Hunter Rise, Mario Party Superstars and others) reaches players on other Ryujinx-family emulators through an LDN server. Everyone needs the same game version, and a passphrase keeps a room private. Local wireless keeps the console's timing: if the game runs below full speed here, players can lose the connection. This is never Nintendo Switch Online and never connects to Nintendo.",
@@ -89,6 +93,13 @@ public static class OnlinePlay
         public string WfcServer { get; set; } = DefaultServerId;
         /// DS: a fixed id made once for this PC, from which melonDS DS derives the DS's Wi-Fi address (never shown).
         public string DsId { get; set; } = "";
+        /// PSP: the ad hoc server's host from PspServers, or Custom for PspCustomServer. Empty is PPSSPP's default.
+        public string PspServer { get; set; } = "";
+        public string PspCustomServer { get; set; } = "";
+        /// PSP: the nickname other players see (3 to 16 letters, digits, - and _).
+        public string PspNickname { get; set; } = "";
+        /// PSP: the Wi-Fi address made once for this PC, as 12 hex digits (never shown).
+        public string PspMac { get; set; } = "";
         /// Switch: the LDN server's host; empty is the Ryujinx community's.
         public string SwitchServer { get; set; } = "";
         /// Switch: a private room's passphrase (Ryujinx-1a2b3c4d), or empty for public rooms.
@@ -159,6 +170,58 @@ public static class OnlinePlay
     }
 
     /// The Ryujinx community's LDN server (Ryujinx.Common SharedConstants.DefaultLanPlayHost).
+    // MARK: PSP (PPSSPP, ppsspp-0003)
+
+    /// Ad hoc servers from PPSSPP's own list (assets/adhoc-servers.json, shipped beside the core), all relaying, so
+    /// no router setup is needed. socom.cc is PPSSPP's default.
+    public static readonly IReadOnlyList<PspHost> PspServers = new[]
+    {
+        new PspHost("socom.cc", "Socom Adhoc Server", "France · PPSSPP's default · relay"),
+        new PspHost("psp.mgn.pub", "Madness Gaming Network", "Alaska, USA · relay"),
+        new PspHost("psi-hate.com", "Psi-Hate", "Minnesota, USA · relay"),
+        new PspHost("eahub.eu", "EA Nation Hub", "France · relay · mostly Medal of Honor Heroes 2 and Need for Speed"),
+    };
+
+    /// An ad hoc server row in Settings: its host, name and a line about it.
+    public sealed record PspHost(string Host, string Name, string Detail);
+
+    /// PspServer's value for "a server of my own" (PspCustomServer).
+    public const string Custom = "custom";
+
+    /// The ad hoc server PPSSPP uses: the chosen one from the list, or the player's own.
+    public static string PspServer()
+    {
+        var chosen = Current.PspServer;
+        if (chosen == Custom) return CleanHost(Current.PspCustomServer);
+        return PspServers.Any(server => server.Host == chosen) ? chosen : PspServers[0].Host;
+    }
+
+    /// PPSSPP takes a nickname of 3 to 16 letters, digits, dashes and underscores; anything else is dropped so the core
+    /// never falls back to "PPSSPP", a name many players share.
+    public static string CleanPspNickname(string text) =>
+        new string(text.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_').Take(16).ToArray());
+
+    public static string? PspNickname() => CleanPspNickname(Current.PspNickname) is { Length: >= 3 } name ? name : null;
+
+    /// The PSP's Wi-Fi address, made once for this PC so other players see the same PSP every time: locally
+    /// administered and unicast, never a real vendor's. One hex digit per PPSSPP option.
+    public static string PspMacDigits()
+    {
+        lock (Gate)
+        {
+            var digits = Current.PspMac;
+            if (digits.Length != 12 || !digits.All(char.IsAsciiHexDigit))
+            {
+                var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(6);
+                bytes[0] = (byte)((bytes[0] & 0xFC) | 0x02);
+                digits = Convert.ToHexString(bytes).ToLowerInvariant();
+                Current.PspMac = digits;
+                Save();
+            }
+            return digits.ToLowerInvariant();
+        }
+    }
+
     public const string DefaultSwitchServer = "ldn.ryujinx.app";
 
     public static string SwitchServer() => CleanHost(Current.SwitchServer) is { Length: > 0 } host ? host : DefaultSwitchServer;
@@ -406,7 +469,7 @@ public static class OnlinePlay
     /// The variables the patched cores read (flycast-0003, dolphin-0010). Every launch sets or clears all of them, so
     /// nothing from an earlier game carries over.
     public static readonly string[] EnvironmentNames =
-        { "KESTREL_DC_NETWORK", "KESTREL_BBA_DNS", "KESTREL_BBA_XLINK_IP", "KESTREL_WFC_DNS", "KESTREL_WFC_GECKO_DIR" };
+        { "KESTREL_DC_NETWORK", "KESTREL_BBA_DNS", "KESTREL_BBA_XLINK_IP", "KESTREL_WFC_DNS", "KESTREL_WFC_GECKO_DIR", "KESTREL_PPSSPP_ADHOC_SERVER" };
 
     /// What one game starts with: core options for its core, and the environment the core reads.
     public sealed record Launch(bool IsOn, Dictionary<string, string> Options, Dictionary<string, string?> Environment, string? Username = null);
@@ -433,6 +496,22 @@ public static class OnlinePlay
                 options["reicast_emulate_bba"] = on && system == GameSystem.dreamcast && Current.DreamcastBroadband ? "enabled" : "disabled";
                 if (!on) environment["KESTREL_DC_NETWORK"] = "off";
                 break;
+            case "ppsspp_libretro":
+            {
+                // PPSSPP's own WLAN: ad hoc games meet on the chosen server (ppsspp-0003), infrastructure games use the
+                // revival servers in its infra-dns.json. Never UPnP or the core's built-in server. Off, no WLAN.
+                options["ppsspp_enable_wlan"] = on ? "enabled" : "disabled";
+                options["ppsspp_enable_upnp"] = "disabled";
+                options["ppsspp_enable_builtin_pro_ad_hoc_server"] = "disabled";
+                if (on)
+                {
+                    environment["KESTREL_PPSSPP_ADHOC_SERVER"] = PspServer() is { Length: > 0 } server ? server : null;
+                    var mac = PspMacDigits();
+                    for (var i = 0; i < 12; i++) options[$"ppsspp_change_mac_address{i + 1:00}"] = mac[i].ToString();
+                    username = PspNickname();
+                }
+                break;
+            }
             case "dolphin_libretro":
             {
                 // The broadband adapter is GameCube only. XLink Kai without an address has nowhere to send the game's
@@ -555,11 +634,31 @@ public static class OnlinePlay
             Current.SwitchPassphrase = "letmein";
             Expect(SwitchStart(game)["ldnPassphrase"] == "", "a passphrase Ryujinx wouldn't take is left out");
 
+            var pspOff = For(GameSystem.psp, game, "ppsspp_libretro");
+            Expect(!pspOff.IsOn && pspOff.Options["ppsspp_enable_wlan"] == "disabled" && pspOff.Environment["KESTREL_PPSSPP_ADHOC_SERVER"] == null,
+                "PSP off: no Wi-Fi");
+            Current.All[Console.psp.ToString()] = true;
+            Current.PspNickname = "Mario Fan!! 2026 extra long";
+            var psp = For(GameSystem.psp, game, "ppsspp_libretro");
+            var macDigits = string.Concat(Enumerable.Range(1, 12).Select(i => psp.Options[$"ppsspp_change_mac_address{i:00}"]));
+            Expect(psp.IsOn && psp.Options["ppsspp_enable_wlan"] == "enabled" && psp.Environment["KESTREL_PPSSPP_ADHOC_SERVER"] == "socom.cc"
+                && psp.Username == "MarioFan2026extr", $"PSP on: PPSSPP's default server, a nickname PPSSPP takes ({psp.Username})");
+            Expect((Convert.ToByte(macDigits[..2], 16) & 3) == 2 && macDigits == string.Concat(Enumerable.Range(1, 12).Select(i =>
+                For(GameSystem.psp, game, "ppsspp_libretro").Options[$"ppsspp_change_mac_address{i:00}"])), $"the same made-up Wi-Fi address every time ({macDigits[..2]}...)");
+            Current.PspServer = Custom;
+            Current.PspCustomServer = "http://Adhoc.Example.org/";
+            Current.PspNickname = "ab";
+            var own = For(GameSystem.psp, game, "ppsspp_libretro");
+            Expect(own.Environment["KESTREL_PPSSPP_ADHOC_SERVER"] == "adhoc.example.org" && own.Username == null, "a server of the player's own; a too-short nickname is left out");
+
             // The cores in this build carry the online patches (read from the files, without loading the cores).
             var cores = Path.Combine(AppContext.BaseDirectory, "cores");
             Expect(FileHas(Path.Combine(cores, "dolphin_libretro.dll"), "kestrel_dolphin_wfc"), "the Dolphin core has the Nintendo Wi-Fi redirect");
             Expect(FileHas(Path.Combine(cores, "dolphin_libretro.dll"), "KESTREL_BBA_DNS"), "the Dolphin core reads the adapter's addresses");
             Expect(FileHas(Path.Combine(cores, "flycast_libretro.dll"), "KESTREL_DC_NETWORK"), "the Flycast core has the network-off switch");
+            Expect(FileHas(Path.Combine(cores, "ppsspp_libretro.dll"), "KESTREL_PPSSPP_ADHOC_SERVER"), "the PPSSPP core takes the chosen ad hoc server");
+            foreach (var list in new[] { "adhoc-servers.json", "infra-dns.json" })
+                Expect(File.Exists(Path.Combine(cores, "ppsspp_libretro_assets", "PPSSPP", list)), $"PPSSPP's {list} ships with the core");
         }
         catch (Exception error)
         {
