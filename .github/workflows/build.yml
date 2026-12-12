@@ -616,6 +616,68 @@ jobs:
           path: build/emulators/vita3k/
           if-no-files-found: error
 
+  # Disc tools for the game page's "Shrink": chdman (CD and DVD images to CHD) from MAME's source, and dolphin-tool
+  # (GameCube and Wii images to RVZ) from Dolphin's. Each is cached until its script changes.
+  emu-chdman:
+    name: tool chdman (CHD)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built tool
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/emulators/chdman
+          key: emu-chdman-${{ hashFiles('emulators/build-chdman.sh') }}
+      - uses: msys2/setup-msys2@v2
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          msystem: MINGW64
+          update: false
+          install: >-
+            git
+            make
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-python
+      - name: Build chdman from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash emulators/build-chdman.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu-chdman
+          path: build/emulators/chdman/
+          if-no-files-found: error
+
+  emu-dolphintool:
+    name: tool dolphin-tool (RVZ)
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built tool
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/emulators/dolphintool
+          key: emu-dolphintool-${{ hashFiles('emulators/build-dolphin-tool.ps1') }}
+      - name: Build dolphin-tool from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs/VC/Auxiliary/Build/vcvars64.bat`" > nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] }
+          }
+          ./emulators/build-dolphin-tool.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu-dolphintool
+          path: build/emulators/dolphintool/
+          if-no-files-found: error
+
   cores-msvc:
     name: core ${{ matrix.core }} (MSVC)
     runs-on: windows-latest
@@ -746,7 +808,7 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, cores-more, core-mame, cores-computers, cores-extras, cores-alternates, cores-msvc, n3ds-crypto, kestrel-ra, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
+    needs: [cores, cores-more, core-mame, cores-computers, cores-extras, cores-alternates, cores-msvc, n3ds-crypto, kestrel-ra, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, emu-chdman, emu-dolphintool, app]
     # A large core that doesn't build yet doesn't hold back the rest.
     if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest
@@ -1066,8 +1128,8 @@ jobs:
   # workflow by hand with "release" ticked to make one sooner.
   release:
     name: release
-    needs: [package, installer, cores, cores-more, cores-computers, cores-extras, cores-alternates, core-mame, cores-msvc, n3ds-crypto, kestrel-ra, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, app]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' && needs.installer.result == 'success' && needs.core-mame.result == 'success' && needs.cores-more.result == 'success' && needs.cores-computers.result == 'success' && needs.cores-extras.result == 'success' && needs.cores-alternates.result == 'success' && needs.cores-msvc.result == 'success' && needs.kestrel-ra.result == 'success' && needs.emu-xenia.result == 'success' && needs.emu-rpcs3.result == 'success' && needs.emu-ryujinx.result == 'success' && needs.emu-lichii.result == 'success' && needs.emu-cemu.result == 'success' && needs.emu-vita3k.result == 'success' }}
+    needs: [package, installer, cores, cores-more, cores-computers, cores-extras, cores-alternates, core-mame, cores-msvc, n3ds-crypto, kestrel-ra, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-cemu, emu-vita3k, emu-chdman, emu-dolphintool, app]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.package.result == 'success' && needs.installer.result == 'success' && needs.core-mame.result == 'success' && needs.cores-more.result == 'success' && needs.cores-computers.result == 'success' && needs.cores-extras.result == 'success' && needs.cores-alternates.result == 'success' && needs.cores-msvc.result == 'success' && needs.kestrel-ra.result == 'success' && needs.emu-xenia.result == 'success' && needs.emu-rpcs3.result == 'success' && needs.emu-ryujinx.result == 'success' && needs.emu-lichii.result == 'success' && needs.emu-cemu.result == 'success' && needs.emu-vita3k.result == 'success' && needs.emu-chdman.result == 'success' && needs.emu-dolphintool.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

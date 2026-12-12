@@ -1,0 +1,52 @@
+# Builds dolphin-tool, Dolphin's command-line disc tool (GPL-2.0+, github.com/libretro/dolphin at the revision the
+# Dolphin core pins), from source with Microsoft's compiler: the desktop build (not the libretro one, which turns the
+# tool off) with no Qt, no NoGUI player and no tests, and only the dolphin-tool target compiled. Kestrel Lab runs it to
+# shrink the player's own GameCube and Wii images to RVZ (convert) and to check them (verify). Run from a Visual Studio
+# x64 developer shell. Output: build/emulators/dolphintool (dolphin-tool.exe, LICENSE.txt, SOURCE.txt).
+$ErrorActionPreference = 'Stop'
+$root = Resolve-Path "$PSScriptRoot/.."
+$repo = 'libretro/dolphin'; $rev = '0863ee3700978e826b0d95b72d4742e537a7325b'
+$src = "$root/build/src-dolphintool"
+$work = "$root/build/cmake-dolphintool"
+$out = "$root/build/emulators/dolphintool"
+New-Item -ItemType Directory -Force $out | Out-Null
+
+if (-not (Test-Path "$src/.git")) {
+  git init -q $src
+  git -C $src remote add origin "https://github.com/$repo.git"
+}
+git -C $src fetch -q --depth=1 origin $rev
+git -C $src -c advice.detachedHead=false checkout -q --detach $rev
+# The submodules the Dolphin core uses (Externals/Qt and Externals/FFmpeg-bin are prebuilt binaries: left out).
+$modules = @('Externals/SFML/SFML', 'Externals/Vulkan-Headers', 'Externals/VulkanMemoryAllocator', 'Externals/bzip2/bzip2',
+  'Externals/cpp-optparse/cpp-optparse', 'Externals/curl/curl', 'Externals/enet/enet', 'Externals/fmt/fmt',
+  'Externals/glslang/glslang', 'Externals/imgui/imgui', 'Externals/implot/implot', 'Externals/libspng/libspng',
+  'Externals/lz4/lz4', 'Externals/mGBA/mgba', 'Externals/minizip-ng/minizip-ng', 'Externals/pugixml/pugixml',
+  'Externals/spirv_cross/SPIRV-Cross', 'Externals/tinygltf/tinygltf', 'Externals/xxhash/xxHash',
+  'Externals/zlib-ng/zlib-ng', 'Externals/zstd/zstd', 'Externals/cpp-ipc/cpp-ipc', 'Externals/rcheevos/rcheevos',
+  'Externals/cubeb/cubeb', 'Externals/hidapi/hidapi-src', 'Externals/libusb/libusb', 'Externals/watcher/watcher',
+  'Externals/wil', 'Externals/miniupnpc/miniupnp', 'Externals/SDL/SDL')
+git -C $src submodule update -q --init --recursive --depth 1 --jobs 8 -- @modules
+if ($LASTEXITCODE -ne 0) { throw 'submodules' }
+
+$options = @('-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
+  '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded', '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW', '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl',
+  '-DLIBRETRO=OFF', '-DENABLE_QT=OFF', '-DENABLE_NOGUI=OFF', '-DENABLE_CLI_TOOL=ON', '-DENABLE_TESTS=OFF',
+  '-DUSE_DISCORD_PRESENCE=OFF', '-DENABLE_AUTOUPDATE=OFF', '-DENCODE_FRAMEDUMPS=OFF', '-DENABLE_ANALYTICS=OFF',
+  '-DUSE_UPNP=OFF', '-DUSE_MGBA=OFF', '-DUSE_RETRO_ACHIEVEMENTS=OFF', '-DENABLE_LLVM=OFF')
+# [[clang::musttail]] is unknown to MSVC (warning C5030), and Dolphin builds with warnings as errors.
+$env:CXXFLAGS = '/wd5030'
+cmake -S $src -B $work @options
+if ($LASTEXITCODE -ne 0) { throw 'configure' }
+cmake --build $work --target dolphin-tool --parallel
+if ($LASTEXITCODE -ne 0) { throw 'build' }
+
+$exe = Get-ChildItem $work, "$src/Binary" -Recurse -Filter 'dolphin-tool.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $exe) { throw 'dolphin-tool.exe not found' }
+Copy-Item $exe.FullName "$out/dolphin-tool.exe"
+# Any DLLs it was linked against that sit beside it (none expected with the static runtime).
+Get-ChildItem $exe.DirectoryName -Filter *.dll -ErrorAction SilentlyContinue | Copy-Item -Destination $out
+Copy-Item "$src/COPYING" "$out/LICENSE.txt"
+"dolphin-tool from https://github.com/$repo at $rev (built by Kestrel Lab's emulators/build-dolphin-tool.ps1)" | Set-Content "$out/SOURCE.txt"
+& "$out/dolphin-tool.exe" 2>&1 | Select-Object -First 5
+Get-ChildItem $out | Format-Table Name, Length

@@ -108,6 +108,12 @@ public static class Program
             // Redump list (downloaded from libretro-database) without adding it to the library. Read only.
             return Kestrel.Models.GameVerification.CheckFile(args[1], args[2], args[3]);
         }
+        if (args.Length > 3 && args[0] == "--shrink")
+        {
+            // `KestrelLab.exe --shrink <game> <system> <report.txt>`: the game page's Shrink on one disc image (RVZ or
+            // CHD beside it, checked; the original to the Recycle Bin).
+            return Kestrel.Emulation.DiscShrink.Command(args[1], args[2], args[3]);
+        }
         if (args.Length > 1 && args[0] == "--vulkan-check")
         {
             // `KestrelLab.exe --vulkan-check <report.txt>`: whether this PC can run a Vulkan core (report only).
