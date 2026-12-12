@@ -28,20 +28,19 @@ public static class DesktopShortcut
         return path;
     }
 
-    /// The cover's middle square as a 256-pixel icon (a PNG inside an .ico); null without a cover.
+    /// The cover as a 256-pixel icon (a PNG inside an .ico); null without a cover.
     private static string? Icon(Game game)
     {
         try
         {
             if (CoverArt.PathFor(game) is not string cover) return null;
             using var art = new Bitmap(cover);
-            var side = Math.Min(art.PixelSize.Width, art.PixelSize.Height);
-            var from = new Rect((art.PixelSize.Width - side) / 2.0, (art.PixelSize.Height - side) / 2.0, side, side);
-            // DrawImage takes its source in the picture's own units, which follow its DPI.
-            var scale = art.Size.Width / art.PixelSize.Width;
+            // All of the cover, as large as fits; the rest stays clear.
+            var fit = 256.0 / Math.Max(art.Size.Width, art.Size.Height);
+            var shown = new Size(art.Size.Width * fit, art.Size.Height * fit);
             using var target = new RenderTargetBitmap(new PixelSize(256, 256));
             using (var context = target.CreateDrawingContext())
-                context.DrawImage(art, new Rect(from.X * scale, from.Y * scale, from.Width * scale, from.Height * scale), new Rect(0, 0, 256, 256));
+                context.DrawImage(art, new Rect(art.Size), new Rect(new Point((256 - shown.Width) / 2, (256 - shown.Height) / 2), shown));
             using var png = new MemoryStream();
             target.Save(png);
             var file = Path.Combine(AppPaths.Ensure(Path.Combine(AppPaths.Root, "Shortcuts")), game.Id.ToString().ToUpperInvariant() + ".ico");
