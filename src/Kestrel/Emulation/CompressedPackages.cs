@@ -377,6 +377,8 @@ public static class CompressedPackages
             var random = new Random(7);
             var nca = new byte[HeaderSize + 0x30000];
             random.NextBytes(nca);
+            // Half of each 8 KB zeroed, so zstd can shrink it, as it does a real game's.
+            for (var at = (int)HeaderSize; at < nca.Length; at += 0x2000) Array.Clear(nca, at, 0x1000);
             var key = new byte[16]; random.NextBytes(key);
             var counter = new byte[16]; random.NextBytes(counter);
             // The plain NCA body: section 1 (0x4000-0x10000) unencrypted, section 2 (0x10000-end) under CTR.
@@ -427,6 +429,7 @@ public static class CompressedPackages
                         if (i % 2 == 1) { packed.Add(piece); continue; }
                         var one = new MemoryStream();
                         using (var z = new CompressionStream(one)) z.Write(piece);
+                        if (one.Length >= piece.Length) throw new InvalidDataException("the test block didn't compress");
                         packed.Add(one.ToArray());
                     }
                     foreach (var p in packed) ms.Write(BitConverter.GetBytes((uint)p.Length));
