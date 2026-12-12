@@ -10,8 +10,9 @@ public sealed class GameArtwork : Grid
 {
     /// `wide`: wide art is asked for, else box art. The space's own shape then decides (CoverArt.LoadFor): landscape art
     /// in a landscape space, upright art in an upright one, when the game has it. `exact`: the kind asked for whatever
-    /// the space (the game page, whose frame is made for the picture).
-    public GameArtwork(Game game, bool showsTitle = true, bool showsSystemTag = true, bool wide = false, bool exact = false)
+    /// the space (the game page, whose frame is made for the picture). `standsLeft`: a cover that doesn't fill the space
+    /// stands at its left instead of the middle.
+    public GameArtwork(Game game, bool showsTitle = true, bool showsSystemTag = true, bool wide = false, bool exact = false, bool standsLeft = false)
     {
         ClipToBounds = true;
         var picture = (wide ? CoverArt.LoadWide(game) : null) ?? CoverArt.Load(game) ?? (exact || CoverArt.Declined(game) ? null : CoverArt.LoadWide(game));
@@ -44,6 +45,7 @@ public sealed class GameArtwork : Grid
                 var ratio = pictureAspect / (e.NewSize.Width / e.NewSize.Height);
                 var fill = ratio is > 0.85 and < 1.15;
                 cover.Stretch = fill ? Stretch.UniformToFill : Stretch.Uniform;
+                cover.HorizontalAlignment = standsLeft && !fill ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
                 blurred.IsVisible = !fill;
             };
             showsTitle = false;

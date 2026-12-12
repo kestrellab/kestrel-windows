@@ -143,6 +143,7 @@ public sealed partial class SettingsView : IPage
         else if (CloudFromSystem is string from) BuildCloudFromConsole(form, from);
         else if (CloudToSystem is string to) BuildCloudToConsole(form, to);
         else if (_detail == AddGamesPage) BuildAddGames(form);
+        else if (_detail == GameFilesPage) BuildGameFiles(form);
         else if (_detail == CrashReportsPage) BuildCrashReports(form);
         else if (After(_detail, CrashReportPrefix) != null) BuildCrashReport(form);
         else if (_detail == CommunityPage) BuildCommunityServers(form);
@@ -1086,6 +1087,8 @@ public sealed partial class SettingsView : IPage
         form.Children.Add(Section(null,
             "Mr. Boom, Jump 'n Bump, Craft, 2048 and DICE's discrete-logic games (Pong, Breakout and more) are free software built into Kestrel Lab. This adds them to the library.",
             Row("Add the free games", Chevron(""), () => _ = AfterwardsRebuild(_app.AddFreeGamesAsync()), Icons.Sparkle)));
+        form.Children.Add(Section(null, "The file types each console's games come in, and which need a BIOS or keys from your own console.",
+            Row(GameFilesPage, Chevron(""), () => { _detail = GameFilesPage; _focus = 0; Build(); }, Icons.Info)));
 
         var rows = new List<Control>();
         foreach (var drive in Drives())
@@ -1172,6 +1175,7 @@ public sealed partial class SettingsView : IPage
         else if (After(_detail, CrashReportPrefix) != null) { _detail = CrashReportsPage; _focus = 0; Build(); }
         else if (_detail == OnlineGuidePage && _guideFrom != null) { _detail = _guideFrom; _focus = 0; Build(); }
         else if (CloudParent is string parent) GoTo(parent);
+        else if (_detail == GameFilesPage) { _detail = AddGamesPage; _focus = 0; Build(); }
         else { _detail = DetailSystem != null ? ControlsPage : null; _focus = 0; Build(); }
     }
 
@@ -1847,7 +1851,7 @@ public sealed partial class SettingsView : IPage
 
     private void PadSearch()
     {
-        var box = _detail == null ? _search : _detail == ControlsPage ? _consoleSearch : CloudPicking ? _cloudSearchBox : null;
+        var box = _detail == null ? _search : _detail == ControlsPage ? _consoleSearch : _detail == GameFilesPage ? _filesSearchBox : CloudPicking ? _cloudSearchBox : null;
         if (box?.IsEffectivelyVisible != true) return;
         box.Focus();
         PadKeyboard.Open(box);

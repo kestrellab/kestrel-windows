@@ -39,22 +39,35 @@ public static class WiiMotion
     private static volatile int _aimPacked = unchecked((int)0x80008000);
 
     /// Aiming when motion is on, aiming is on and samples are arriving.
-    public static bool AimActive => (_aim && Stopwatch.GetTimestamp() - Volatile.Read(ref _lastSampleTicks) < Stopwatch.Frequency / 2)
-        || (Offered && Stopwatch.GetTimestamp() - Volatile.Read(ref _pointedTicks) < Stopwatch.Frequency * 2);
-    private static long _pointedTicks;
+    public static bool AimActive => _aim && Stopwatch.GetTimestamp() - Volatile.Read(ref _lastSampleTicks) < Stopwatch.Frequency / 2;
+    private static readonly long[] PointedTicks = new long[4];
+    private static readonly int[] Pointed = new int[4];
 
     /// A spot the Kestrel Lab iPhone app worked out itself (phone pads' "aim"): 0 to 1 across the picture from its
-    /// top left. It points Player 1's Wii Remote for 2 seconds after each one.
-    public static void Point(double x, double y)
+    /// top left. It points that phone's own player's Wii Remote (port 0 to 3) for 2 seconds after each one.
+    public static void Point(int port, double x, double y)
     {
-        if (!Offered) return;
+        if (!Offered || port is < 0 or > 3) return;
         var px = (short)Math.Round(Math.Clamp(x * 2 - 1, -1, 1) * 0x7FFF);
         var py = (short)Math.Round(Math.Clamp(y * 2 - 1, -1, 1) * 0x7FFF);
-        _aimPacked = (px << 16) | (ushort)py;
-        Volatile.Write(ref _pointedTicks, Stopwatch.GetTimestamp());
+        Volatile.Write(ref Pointed[port], (px << 16) | (ushort)py);
+        Volatile.Write(ref PointedTicks[port], Stopwatch.GetTimestamp());
     }
-    public static short AimX => (short)(_aimPacked >> 16);
-    public static short AimY => (short)_aimPacked;
+
+    /// Where this port's Wii Remote points by its phone, or by the motion source if it's the motion player's. False when
+    /// neither aims it.
+    public static bool TryAim(uint port, out short x, out short y)
+    {
+        x = y = 0;
+        if (!Offered || port > 3) return false;
+        int packed;
+        if (Stopwatch.GetTimestamp() - Volatile.Read(ref PointedTicks[port]) < Stopwatch.Frequency * 2) packed = Volatile.Read(ref Pointed[port]);
+        else if (port == Player && AimActive) packed = _aimPacked;
+        else return false;
+        x = (short)(packed >> 16);
+        y = (short)packed;
+        return true;
+    }
 
     /// Set before the core starts (Dolphin asks for sensors on its first frame) and when the player changes it.
     public static void Configure(Game? game, GamePreferences? prefs)
@@ -63,6 +76,7 @@ public static class WiiMotion
         lock (Lock)
         {
             Offered = game?.System == GameSystem.wii;
+            if (!Offered) Array.Clear(PointedTicks);
             Source = source;
             Player = Math.Clamp((prefs?.MotionPlayer ?? 1) - 1, 0, 3);
             _aim = source != GamePreferences.MotionSource.off && prefs!.AimWithMotion;

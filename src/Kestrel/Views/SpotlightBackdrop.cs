@@ -52,7 +52,10 @@ public sealed class SpotlightBackdrop : Grid
             _a.Source = Wash(_games[lower]);
             _b.Source = lower + 1 < _games.Count ? Wash(_games[lower + 1]) : null;
         }
-        _b.Opacity = Math.Clamp(position - lower, 0, 1);
+        var blend = Math.Clamp(position - lower, 0, 1);
+        _b.Opacity = blend;
+        // A next game without a picture covers nothing, so the one in front fades out itself rather than vanishing.
+        _a.Opacity = lower + 1 < _games.Count && _b.Source == null ? 1 - blend : 1;
     }
 
     private Bitmap? Wash(Game game)

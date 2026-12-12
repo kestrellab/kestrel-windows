@@ -479,12 +479,12 @@ internal sealed class PhonePad
         Emulation.WiiMotion.Feed(-F(a, 1), F(a, 0), -F(a, 2), F(g, 1) * radians, -F(g, 0) * radians, F(g, 2) * radians, dt);
     }
 
-    /// The iPhone app's Wii pointer (0 to 1 across the picture), for Player 1's Wii Remote.
+    /// The iPhone app's Wii pointer (0 to 1 across the picture), for this phone's player's Wii Remote.
     private void Aim(JsonElement m)
     {
-        if (_server.SystemName != "wii" || _server.PlayerOf(_padName) != 1) return;
+        if (_server.SystemName != "wii" || _server.PlayerOf(_padName) is not (var player and > 0)) return;
         if (m.TryGetProperty("x", out var x) && m.TryGetProperty("y", out var y) && x.TryGetDouble(out var px) && y.TryGetDouble(out var py))
-            Emulation.WiiMotion.Point(px, py);
+            Emulation.WiiMotion.Point(player - 1, px, py);
     }
 
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]

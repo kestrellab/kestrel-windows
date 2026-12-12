@@ -21,7 +21,8 @@ public static class DeckStyles
 }
 
 /// Recent games laid out in one of four ways, all from one continuous position in games (1.4 is 40% of the way from the
-/// second game to the third). Dragging, the mouse wheel or the arrow keys move it, and a spring settles it on a game;
+/// second game to the third). Dragging, the mouse wheel or the arrow keys move it, and a spring settles it on a game. It
+/// turns like a wheel (the iPhone's DeckWheel): let go while moving, it runs on, further the faster it went; a click stops it.
 /// every card's place, size, angle and order is worked out from the position on each frame, so it moves continuously.
 public sealed class JumpBackDeck : Canvas
 {
@@ -87,6 +88,13 @@ public sealed class JumpBackDeck : Canvas
         PointerPressed += OnPressed;
         PointerMoved += OnMoved;
         PointerReleased += OnReleased;
+        PointerCaptureLost += (_, _) =>
+        {
+            if (_pressAt == null) return;
+            _pressAt = null;
+            _dragging = false;
+            SettleTo((int)Math.Round(_position));
+        };
     }
 
     public DeckStyle Style
@@ -124,19 +132,52 @@ public sealed class JumpBackDeck : Canvas
     {
         if (_games.Count == 0) return;
         _target = Math.Clamp(index, 0, _games.Count - 1);
+        // SwiftUI's spring(response: 0.5, dampingFraction: 0.84).
+        _omega = 2 * Math.PI / 0.5;
+        _damping = 0.84;
         _spring.Start();
     }
+
+    /// Lets go of the wheel at `speed` games a second, taken hold of at `from`: it slows evenly to a stop on a game, and
+    /// a gentle swipe still moves one.
+    private void Spin(double from, double speed)
+    {
+        if (_games.Count == 0) return;
+        var v = Math.Clamp(speed, -16, 16);
+        double start = Math.Round(from), moved = _position - from, end = Math.Round(_position + v * (0.2 + 0.02 * Math.Abs(v)));
+        if (end == start)
+        {
+            if ((moved > 0.02 && speed > 1) || (moved > 0.2 && speed > -0.5)) end = start + 1;
+            else if ((moved < -0.02 && speed < -1) || (moved < -0.2 && speed < 0.5)) end = start - 1;
+        }
+        _target = Math.Clamp(end, 0, _games.Count - 1);
+        var way = _target - _position;
+        _damping = 1;
+        _omega = 9;
+        _velocity = 0;
+        if (way * v > 0)
+        {
+            _omega = Math.Clamp(v / way, Math.Abs(way) < 1.5 ? 5 : 2, 12.5);
+            _velocity = v;
+        }
+        _spring.Start();
+    }
+
+    /// 1 when the deck rests on a game, 0 between two. Games that fly past on the way to another keep their details.
+    private double Resting(double quickness) =>
+        Math.Abs(_target - _position) > 1.5 ? 0 : Math.Max(0, 1 - Math.Abs(_position - Math.Round(_position)) * quickness);
 
     public void StepBy(int delta) => SettleTo((int)Math.Round(_target) + delta);
 
     // MARK: Motion
 
+    private double _omega = 2 * Math.PI / 0.5, _damping = 0.84;
+
     private void Step()
     {
-        // SwiftUI's spring(response: 0.5, dampingFraction: 0.84).
-        const double omega = 2 * Math.PI / 0.5, damping = 0.84, dt = 0.015;
+        const double dt = 0.015;
         var before = Current;
-        _velocity += (-omega * omega * (_position - _target) - 2 * damping * omega * _velocity) * dt;
+        _velocity += (-_omega * _omega * (_position - _target) - 2 * _damping * _omega * _velocity) * dt;
         _position += _velocity * dt;
         if (Math.Abs(_position - _target) < 0.001 && Math.Abs(_velocity) < 0.01)
         {
@@ -146,14 +187,17 @@ public sealed class JumpBackDeck : Canvas
             Settled?.Invoke(Current);
         }
         LayoutCards();
-        if (Current != before) Settled?.Invoke(Current);
+        if (Current != before && Math.Abs(_target - _position) <= 1.5) Settled?.Invoke(Current);
     }
 
     private Point? _pressAt;
     private double _pressPosition;
     private bool _dragging;
+    /// The press stopped a turning wheel, so it isn't also a click on a card.
+    private bool _held;
+    private readonly List<(long at, double x)> _trail = new();
 
-    private double StepLength => (_style switch { DeckStyle.stacks => 190, DeckStyle.cinema => 150, DeckStyle.spines => 130, _ => 400 }) * _k;
+    private double StepLength => (_style switch { DeckStyle.stacks => 190, DeckStyle.cinema => 178, DeckStyle.spines => 130, _ => 400 }) * _k;
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -161,12 +205,22 @@ public sealed class JumpBackDeck : Canvas
         _pressAt = e.GetPosition(this);
         _pressPosition = _position;
         _dragging = false;
+        _trail.Clear();
+        _held = _spring.IsEnabled && Math.Abs(_position - _target) > 0.1;
+        if (!_held) return;
+        _spring.Stop();
+        _velocity = 0;
+        _target = _position;
+        LayoutCards();
     }
 
     private void OnMoved(object? sender, PointerEventArgs e)
     {
         if (_pressAt is not Point start || _games.Count < 2) return;
         var dx = e.GetPosition(this).X - start.X;
+        var now = System.Environment.TickCount64;
+        _trail.Add((now, dx));
+        _trail.RemoveAll(t => now - t.at > 100);
         if (!_dragging && Math.Abs(dx) < 10) return;
         if (!_dragging) { _dragging = true; e.Pointer.Capture(this); }
         _spring.Stop();
@@ -181,15 +235,24 @@ public sealed class JumpBackDeck : Canvas
         var dragged = _dragging;
         _pressAt = null;
         _dragging = false;
-        if (!dragged) return;
+        if (!dragged)
+        {
+            if (_held) SettleTo((int)Math.Round(_position));
+            return;
+        }
         e.Pointer.Capture(null);
         e.Handled = true;
-        SettleTo((int)Math.Round(_position));
+        // How fast it was moving over the last tenth of a second; nothing when it was held still before letting go.
+        double speed = 0;
+        if (_trail.Count > 1 && System.Environment.TickCount64 - _trail[^1].at < 60 && _trail[^1].at - _trail[0].at >= 8)
+            speed = -(_trail[^1].x - _trail[0].x) / StepLength * 1000 / (_trail[^1].at - _trail[0].at);
+        Spin(_pressPosition, speed);
     }
 
     /// A card was clicked: the front one opens its page, another comes to the front. Not at the end of a drag.
     private void Clicked(int index)
     {
+        if (_held) return;
         if (index == Current && Math.Abs(_position - index) < 0.05) _app.OpenGame(_games[index]);
         else SettleTo(index);
     }
@@ -199,7 +262,12 @@ public sealed class JumpBackDeck : Canvas
     private sealed class Card
     {
         public Border Host = null!, Face = null!, Dim = null!, Ring = null!;
-        public Control? Overlay, Buttons, SpineTitle, SpineShade;
+        public Control? Overlay, Buttons, SpineTitle;
+        public GameArtwork Art = null!;
+        public Border? SpineShade;
+        /// The spine's picture, width over height; 0 without one.
+        public double Shape;
+        public double BookWidth;
         public ContentControl SpineInfo = null!;
         public Game Game = null!;
     }
@@ -220,7 +288,15 @@ public sealed class JumpBackDeck : Canvas
             var game = _games[i];
             var card = new Card { Game = game };
             var grid = new Grid();
-            grid.Children.Add(new GameArtwork(game, showsTitle: false, wide: true));
+            card.Art = new GameArtwork(game, showsTitle: false, wide: true, standsLeft: _style == DeckStyle.spines);
+            if (_style == DeckStyle.spines)
+            {
+                // The picture is always as large as the open book, seen through a book as wide as it is now.
+                card.Art.IsHitTestVisible = false;
+                grid.Children.Add(new Canvas { Children = { card.Art } });
+                if (CoverArt.LoadFor(game, 2, wide: true) is { } cover) card.Shape = cover.PixelSize.Width / (double)Math.Max(1, cover.PixelSize.Height);
+            }
+            else grid.Children.Add(card.Art);
             card.Dim = new Border { Background = Brushes.Black, Opacity = 0, IsHitTestVisible = false };
             if (_style == DeckStyle.spotlight)
             {
@@ -228,9 +304,8 @@ public sealed class JumpBackDeck : Canvas
                 var shade = new Border
                 {
                     IsHitTestVisible = false,
-                    Background = KTheme.Vertical((Colors.Transparent, 0.25), (Colors.Black.Opacity(0.55), 0.6), (Colors.Black.Opacity(0.9), 1)),
+                    Background = KTheme.Vertical((Colors.Transparent, 0.42), (Colors.Black.Opacity(0.5), 0.7), (Colors.Black.Opacity(0.8), 1)),
                 };
-                grid.Children.Add(shade);
                 var text = Details(game, 21, buttons: false);
                 var buttons = Buttons(game);
                 var row = new DockPanel { Margin = new Thickness(16), VerticalAlignment = VerticalAlignment.Bottom };
@@ -238,18 +313,15 @@ public sealed class JumpBackDeck : Canvas
                 buttons.VerticalAlignment = VerticalAlignment.Bottom;
                 row.Children.Add(buttons);
                 row.Children.Add(text);
-                grid.Children.Add(row);
+                // Darker only where the words are, and only on the card in front, which is the one that shows them.
+                card.Overlay = new Grid { Children = { shade, row } };
+                grid.Children.Add(card.Overlay);
                 card.Buttons = buttons;
             }
             if (_style == DeckStyle.spines)
             {
-                card.SpineShade = new Border
-                {
-                    IsHitTestVisible = false,
-                    Background = KTheme.Linear(new RelativePoint(0, 0.5, RelativeUnit.Relative), new RelativePoint(1, 0.5, RelativeUnit.Relative),
-                        (Colors.Transparent, 0.3), (Colors.Black.Opacity(0.9), 0.62)),
-                };
-                grid.Children.Add(card.SpineShade);
+                card.SpineShade = new Border { IsHitTestVisible = false };
+                grid.Children.Add(new Canvas { Children = { card.SpineShade } });
                 // The title up the spine, read bottom to top as on a book's spine.
                 var title = KTheme.Display(game.DisplayTitle, 13);
                 title.TextWrapping = TextWrapping.NoWrap;
@@ -258,7 +330,7 @@ public sealed class JumpBackDeck : Canvas
                     HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 0, 0, 14) };
                 card.SpineTitle = holder;
                 grid.Children.Add(holder);
-                card.SpineInfo = new ContentControl { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
+                card.SpineInfo = new ContentControl { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
                 grid.Children.Add(card.SpineInfo);
             }
             grid.Children.Add(card.Dim);
@@ -266,7 +338,7 @@ public sealed class JumpBackDeck : Canvas
             grid.Children.Add(card.Ring);
             card.Face = new Border
             {
-                Child = grid, ClipToBounds = true,
+                Child = grid, ClipToBounds = true, Background = new SolidColorBrush(KTheme.Graphite),
                 BorderBrush = KTheme.Vertical((Colors.White.Opacity(0.38), 0), (Colors.White.Opacity(0.06), 1)),
                 BorderThickness = new Thickness(1),
             };
@@ -368,7 +440,7 @@ public sealed class JumpBackDeck : Canvas
         _k = Math.Clamp(w / 1000, 1.0, 1.5);
         switch (_style)
         {
-            case DeckStyle.stacks: LayoutStacks(w); break;
+            case DeckStyle.stacks: LayoutStacks(w, h); break;
             case DeckStyle.cinema: LayoutCinema(w, h); break;
             case DeckStyle.spines: LayoutSpines(w, h); break;
             default: LayoutSpotlight(w, h); break;
@@ -380,8 +452,10 @@ public sealed class JumpBackDeck : Canvas
     /// behind it so the front game is always seen whole and on top.
     private void LayoutSpotlight(double width, double height)
     {
-        var cw = SpotWidth(width);
-        var ch = cw / ArtKind.wide.AspectRatio();
+        // As tall as wide art half the row across, but narrower, so a cover fills more of the card.
+        var full = SpotWidth(width);
+        var ch = full / ArtKind.wide.AspectRatio();
+        var cw = Math.Max(ch * 1.88, Math.Min(full, 380));
         const double gap = 26;
         for (var i = 0; i < _cards.Count; i++)
         {
@@ -400,7 +474,7 @@ public sealed class JumpBackDeck : Canvas
             if (card.Buttons != null)
             {
                 var front = Math.Max(0, 1 - Math.Abs(d) * 3);
-                card.Buttons.Opacity = front;
+                card.Overlay!.Opacity = front;
                 card.Buttons.IsHitTestVisible = front > 0.9;
             }
         }
@@ -411,7 +485,7 @@ public sealed class JumpBackDeck : Canvas
     /// The front game heads a stack on the left, earlier games' edges showing up and to the left behind it; its
     /// details sit in the open space beside it. The games to come lean away in an "Up next" stack on the right, and the
     /// nearest comes across onto the front of the left stack as the deck moves on.
-    private void LayoutStacks(double width)
+    private void LayoutStacks(double width, double height)
     {
         var k = _k;
         var cw = Math.Min(width * 0.34, 330 * k);
@@ -445,11 +519,14 @@ public sealed class JumpBackDeck : Canvas
             card.Face.CornerRadius = card.Host.CornerRadius = new CornerRadius(16);
             card.Dim.Opacity = t.Dim;
         }
-        ShowInfo(26 * Math.Min(k, 1.2), Math.Max(180, rx - infoX - 18), infoX, y0 + 8);
+        // The words are gone before the crossing card reaches them, and under it (110) if they aren't.
+        ShowInfo(26 * Math.Min(k, 1.2), Math.Max(180, rx - infoX - 18), infoX, y0 + 8, Resting(5), 105);
         _upNext.IsVisible = Current < _games.Count - 1;
         SetLeft(_upNext, rx + 4);
-        SetTop(_upNext, y0 + ch * small + 40 * k);
-        _upNext.ZIndex = 200;
+        // Clear of the leaning card above it, whose near edge hangs lower than its far one.
+        SetTop(_upNext, Math.Min(y0 + ch * small + 54 * k, height - 16));
+        _upNext.Opacity = Resting(5);
+        _upNext.ZIndex = 40;
     }
 
     /// The game's art fills the stage, fading into the page at its left and bottom, its details over it on the left;
@@ -466,7 +543,7 @@ public sealed class JumpBackDeck : Canvas
         Place(_heroShade, 0, 0, width, height);
         _hero.ZIndex = 0;
         _heroShade.ZIndex = 1;
-        double tw = 123 * k, th = 69 * k, gap = 12; // the iPhone's sizes: the chosen tile 4% larger than the rest
+        double tw = 164 * k, th = tw * 9 / 16, gap = 14; // the chosen tile is 4% larger than the rest
         var stripX = width * 0.5;
         var stripY = height - th - 18;
         for (var i = 0; i < _cards.Count; i++)
@@ -480,14 +557,15 @@ public sealed class JumpBackDeck : Canvas
             card.Host.RenderTransformOrigin = new RelativePoint(0, 1, RelativeUnit.Relative);
             card.Host.RenderTransform = new ScaleTransform(1 + 0.04 * near, 1 + 0.04 * near);
             card.Host.ZIndex = 10 + (int)(near * 10);
-            card.Host.Opacity = d < -0.4 ? Math.Max(0, 1 + (d + 0.4) * 2.5) : 1;
+            // Games already passed are gone before the next game's details are back.
+            card.Host.Opacity = d < -0.3 ? Math.Max(0, 1 + (d + 0.3) * 3.3) : 1;
             card.Host.IsVisible = card.Host.Opacity > 0.01 && x < width + 20;
             card.Face.CornerRadius = card.Host.CornerRadius = new CornerRadius(12);
             card.Ring.Opacity = near;
             card.Ring.CornerRadius = new CornerRadius(12);
             card.Dim.Opacity = (1 - near) * 0.2;
         }
-        ShowInfo(28 * Math.Min(k, 1.2), width * 0.44, 20, height * 0.2);
+        ShowInfo(28 * Math.Min(k, 1.2), width * 0.44, 20, height * 0.2, Resting(2.4), 200);
     }
 
     private readonly Dictionary<Guid, Bitmap?> _heroes = new();
@@ -498,22 +576,24 @@ public sealed class JumpBackDeck : Canvas
         return picture;
     }
 
-    /// The others stand as slim spines with their titles up them; the chosen one opens out wide, its details beside
-    /// its art. Moving on closes it back to a spine as the next one opens.
+    /// The others stand as slim spines with their titles up them; the chosen one opens out wide, its cover
+    /// whole at the left and its details beside it. Moving on closes it back to a spine as the next one opens; the others
+    /// stand still, but for the shelf's own slow slide when it is longer than the window.
     private void LayoutSpines(double width, double height)
     {
         var k = _k;
         double spine = 44 * k, gap = 8;
-        var open = Math.Min(width * 0.56, 520 * k);
+        var open = Math.Min(width * 0.54, 470 * k);
         var h = height - 10;
-        var widths = Enumerable.Range(0, _cards.Count).Select(i => spine + (open - spine) * Math.Max(0, 1 - Math.Abs(i - _position))).ToArray();
+        double last = _cards.Count - 1, at = Math.Clamp(_position, 0, last);
+        // One book's worth of opening is shared by two neighbours, so the widths always add up to the same.
+        var widths = Enumerable.Range(0, _cards.Count).Select(i => spine + (open - spine) * Math.Max(0, 1 - Math.Abs(i - at))).ToArray();
         var xs = new double[widths.Length];
         double x = 0;
         for (var i = 0; i < widths.Length; i++) { xs[i] = x; x += widths[i] + gap; }
-        var lower = Math.Clamp((int)Math.Floor(_position), 0, _cards.Count - 1);
-        var frac = Math.Clamp(_position - lower, 0, 1);
-        var anchor = 20 + 2 * (spine + gap);
-        var shift = anchor - (xs[lower] + frac * (widths[lower] + gap));
+        var beyond = Math.Max(0, x - gap - (width - 40));
+        // Pulled past either end, the whole shelf gives a little.
+        var shift = 20 - beyond * (at / Math.Max(last, 1)) - (_position - at) * 60;
         for (var i = 0; i < _cards.Count; i++)
         {
             var card = _cards[i];
@@ -523,13 +603,37 @@ public sealed class JumpBackDeck : Canvas
             card.Host.ZIndex = (int)(e * 100);
             card.Face.CornerRadius = card.Host.CornerRadius = new CornerRadius(16);
             card.Host.IsVisible = xs[i] + shift < width + 40 && xs[i] + shift + widths[i] > -40;
-            card.Dim.Opacity = (1 - e) * 0.3;
-            if (card.SpineShade != null) card.SpineShade.Opacity = e;
-            if (card.SpineTitle != null) card.SpineTitle.Opacity = Math.Max(0, 1 - e * 2.5);
-            if (e > 0.4)
+            card.Dim.Opacity = (1 - e) * 0.35;
+            // The whole width for a game whose picture fills the book, or that has none.
+            var ratio = card.Shape / (open / h);
+            var cover = card.Shape <= 0 || ratio is > 0.85 and < 1.15 ? open : Math.Min(open, h * card.Shape);
+            // Never too narrow for Play and the two buttons beside it.
+            var words = Math.Min(Math.Max(open - cover - 28, Math.Min(220, open * 0.6)), open * 0.66);
+            card.Art.Width = open;
+            card.Art.Height = h;
+            // A closed book shows the middle of its cover.
+            SetLeft(card.Art, -Math.Min(Math.Max(cover / 2 - widths[i] / 2, 0), Math.Max(open - widths[i], 0)));
+            if (card.SpineShade != null)
             {
-                card.SpineInfo.Content ??= Details(card.Game, 21 * Math.Min(k, 1.2)).With(c => c.Width = open * 0.42);
-                card.SpineInfo.Opacity = e * e;
+                if (card.BookWidth != open)
+                {
+                    // Darker only under the words: the cover keeps its own colours.
+                    card.BookWidth = open;
+                    var from = Math.Max(0, Math.Min(cover, open - words - 32));
+                    card.SpineShade.Background = KTheme.Linear(new RelativePoint(0, 0.5, RelativeUnit.Relative), new RelativePoint(1, 0.5, RelativeUnit.Relative),
+                        (Colors.Transparent, from / open), (Colors.Black.Opacity(0.55), Math.Min(1, (from + 18) / open)));
+                }
+                card.SpineShade.Width = open;
+                card.SpineShade.Height = h;
+                SetLeft(card.SpineShade, widths[i] - open);
+                card.SpineShade.Opacity = e;
+            }
+            if (card.SpineTitle != null) card.SpineTitle.Opacity = Math.Max(0, 1 - e * 2.5);
+            if (e > 0.6 && Math.Abs(_target - _position) <= 1.5)
+            {
+                card.SpineInfo.Content ??= Details(card.Game, 21 * Math.Min(k, 1.2));
+                card.SpineInfo.Width = words;
+                card.SpineInfo.Opacity = Math.Pow((e - 0.6) / 0.4, 2);
                 card.SpineInfo.IsVisible = true;
             }
             else card.SpineInfo.IsVisible = false;
@@ -537,10 +641,12 @@ public sealed class JumpBackDeck : Canvas
     }
 
     /// The shared details (stacks and cinema): rebuilt when the deck rests on another game, faded while it moves.
-    private void ShowInfo(double titleSize, double width, double x, double y)
+    private void ShowInfo(double titleSize, double width, double x, double y, double opacity, int z)
     {
+        _info.Opacity = opacity;
+        _info.IsHitTestVisible = opacity > 0.5;
         var current = Current;
-        if (current != _infoFor)
+        if (current != _infoFor && (opacity > 0 || _infoFor < 0))
         {
             _infoFor = current;
             _info.Content = Details(_games[current], titleSize);
@@ -548,8 +654,6 @@ public sealed class JumpBackDeck : Canvas
         _info.Width = width;
         SetLeft(_info, x);
         SetTop(_info, y);
-        _info.ZIndex = 200;
-        // 1 when the deck rests on a game, 0 halfway between two.
-        _info.Opacity = Math.Max(0, 1 - Math.Abs(_position - Math.Round(_position)) * 2.4);
+        _info.ZIndex = z;
     }
 }

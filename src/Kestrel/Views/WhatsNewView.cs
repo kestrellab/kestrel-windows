@@ -17,6 +17,12 @@ public sealed class WhatsNewView : IPage
     {
         (Icons.Sliders, "Game settings on a game's page",
             "Set the picture, language, speed and cheats for a game before you start it. PS2 games also have Widescreen and Sharper picture."),
+        (Icons.Play, "Jump back in turns like a wheel",
+            "Drag it faster to pass more games, and click to stop it. Covers are bigger and brighter, and the other Spines stay still while one opens."),
+        (Icons.Info, "What each console takes",
+            "Add files has a guide to the file types each console's games come in, and which need a BIOS from your own console."),
+        (Icons.Controller, "Phones point in Wii games",
+            "Each phone used as a controller aims its own player's Wii Remote, not only Player 1's."),
         (Icons.Grid, "Number keypads",
             "Jaguar, Intellivision, ColecoVision and Atari 5200 games: the number keys press the controller's keypad, and the pause menu has it for a controller."),
         (Icons.Rewind, "Rewind on more consoles",
