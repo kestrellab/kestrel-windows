@@ -1004,6 +1004,15 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--vault-check', "$PWD/vault-check.txt" -Wait -PassThru
           if (Test-Path vault-check.txt) { Get-Content vault-check.txt } else { "no report" }
           if ($p.ExitCode -ne 0) { "::warning::Save history check failed"; exit 1 }
+      # Console storage saves (P4): made-up GameCube and Wii saves found by the games' IDs, exported and imported back.
+      - name: Console saves check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/storage-check-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--storage-check', "$PWD/storage-check.txt" -Wait -PassThru
+          if (Test-Path storage-check.txt) { Get-Content storage-check.txt } else { "no report" }
+          if ($p.ExitCode -ne 0) { "::warning::Console saves check failed"; exit 1 }
       # Cloud Sync: a made-up save between made-up devices, one of which is then forgotten (the newest save stays).
       - name: Cloud Sync check (report only)
         continue-on-error: true

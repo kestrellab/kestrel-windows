@@ -156,6 +156,14 @@ public static class SaveVault
         catch (Exception error) { Log.Write($"save history of {game.DisplayTitle}: {error.Message}"); }
     }
 
+    /// Before saves in the console's storage (a Switch save folder, a Wii title, a GCI file) are replaced by imported
+    /// ones: `units` as Unit names them, relative to the data folder.
+    public static void KeepBefore(Game game, IEnumerable<string> units, string reason)
+    {
+        try { lock (Gate) Keep(game.Id, units.ToList(), reason); }
+        catch (Exception error) { Log.Write($"save history of {game.DisplayTitle}: {error.Message}"); }
+    }
+
     private static void Keep(Guid game, List<string> units, string? reason)
     {
         var files = units.SelectMany(FilesOf).ToList();

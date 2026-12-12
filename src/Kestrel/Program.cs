@@ -108,6 +108,17 @@ public static class Program
             // package check). Needs KESTREL_DATA_FOLDER set to a throwaway folder.
             return Kestrel.Models.SaveVault.SelfCheck(args[1]);
         }
+        if (args.Length > 1 && args[0] == "--storage-check")
+        {
+            // `KestrelLab.exe --storage-check <report.txt>`: made-up GameCube and Wii saves found by the games' IDs,
+            // exported and imported back (ConsoleSaves, the package check). Needs KESTREL_DATA_FOLDER set to a throwaway folder.
+            return Kestrel.Emulation.ConsoleSaves.SelfCheck(args[1]);
+        }
+        if (args.Length > 4 && args[0] == "--saves")
+        {
+            // `KestrelLab.exe --saves units|export|import <game file> <zip> <report.txt>`: a library game's saves.
+            return Kestrel.Emulation.ConsoleSaves.Command(args[1], args[2], args[3], args[4]);
+        }
         if (args.Length > 1 && args[0] == "--sync-check")
         {
             // `KestrelLab.exe --sync-check <report.txt>`: a made-up save synced between made-up devices, one of which is
