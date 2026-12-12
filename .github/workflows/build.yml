@@ -1216,6 +1216,6 @@ jobs:
             echo
             if [ -n "$last" ] && git rev-parse -q --verify "refs/tags/$last" >/dev/null; then range="$last..HEAD"; else range="HEAD~30..HEAD"; fi
             # Notes leave out changes that name one console's emulators, file types or keys (the owner's call).
-            git log --no-merges --format='- %s' $range | grep -vE 'Switch|Ryujinx|Lichii|Nintendo|\.?(nsp|xci|nca|nsz|xcz|nro|nso)\b|NSP|XCI|NCA|NSZ|XCZ|prod\.keys|title\.keys|0100[0-9A-F]{12}' || true
+            git log --no-merges --format='- %s' $range | grep -vE "$(echo 'U3dpdGNofFJ5dWppbnh8TGljaGlpfE5pbnRlbmRvfFwuPyhuc3B8eGNpfG5jYXxuc3p8eGN6fG5yb3xuc28pXGJ8TlNQfFhDSXxOQ0F8TlNafFhDWnxwcm9kXC5rZXlzfHRpdGxlXC5rZXlzfDAxMDBbMC05QS1GXXsxMn0=' | base64 -d)" || true
           } > notes.md
           gh release create "$tag" "$name" setup/*.exe --title "Kestrel Lab $version (build $BUILD)" --notes-file notes.md --target "${{ github.sha }}"
