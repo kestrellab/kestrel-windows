@@ -1046,6 +1046,17 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         };
         watchdog.Recovered += seconds => Recovered?.Invoke(seconds);
         Watchdog = watchdog;
+        // Testing only (with KESTREL_TEST_SCRIPT): KESTREL_TEST_FREEZE="after,seconds" holds the game's thread, as a
+        // frozen core would, `seconds` long from `after` seconds in.
+        if (Environment.GetEnvironmentVariable("KESTREL_TEST_SCRIPT") != null
+            && Environment.GetEnvironmentVariable("KESTREL_TEST_FREEZE")?.Split(',') is [var after, var length]
+            && double.TryParse(after, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var start)
+            && double.TryParse(length, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hold))
+            _ = Task.Delay(TimeSpan.FromSeconds(start)).ContinueWith(_ => _jobs.Enqueue(() =>
+            {
+                Log.Write($"test: the game's thread is held for {hold} s");
+                Thread.Sleep(TimeSpan.FromSeconds(hold));
+            }));
     }
 
     /// Linear resampling from the core's rate to the output's 48 kHz, with the game volume.
