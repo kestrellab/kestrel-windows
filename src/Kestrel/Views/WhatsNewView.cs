@@ -15,6 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.StarFill, "Home design",
+            "Settings › Display › Home design: try colour themes, game tiles and Jump back in on a small copy of your home screen, then Apply or Undo."),
         (Icons.Drive, "Shrink disc games",
             "A disc game's page can make it smaller: RVZ for GameCube and Wii, CHD for PlayStation, PS2, PSP, Dreamcast and more. It plays the same, and the original goes to the Recycle Bin once the new file is checked."),
     };

@@ -108,6 +108,14 @@ public sealed partial class SettingsView : IPage
     private void Build()
     {
         _focusables.Clear();
+        // The sheet's own ground, edge and glow follow a theme picked while it is open.
+        _root.Background = new SolidColorBrush(KTheme.Substrate);
+        _root.BorderBrush = KTheme.Rim;
+        if (_frame != null)
+        {
+            _frame.BoxShadow = KTheme.SheetShadow;
+            _frame.Background = new SolidColorBrush(KTheme.Substrate);
+        }
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         var title = KTheme.Display(DetailSystem is GameSystem shown ? shown.Name() : CoreSystem is GameSystem cores ? cores.Name() + " cores" : _detail ?? "Settings", 17, FontWeight.SemiBold);
         title.HorizontalAlignment = HorizontalAlignment.Center;
