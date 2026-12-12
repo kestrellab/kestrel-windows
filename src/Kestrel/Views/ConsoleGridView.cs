@@ -57,6 +57,11 @@ public sealed class ConsoleGridView : IPage
     private bool _shelf;
     private bool _landscape;
     private bool _active;
+    /// The top bar with a controller: up from the first row reaches it.
+    private readonly PadWalk _barWalk;
+    private bool _inBar;
+    /// Shown in TV mode, where there's no title bar.
+    private readonly Border _closeButton;
 
     public Control View => _root;
 
@@ -71,8 +76,11 @@ public sealed class ConsoleGridView : IPage
         status.Height = 36;
         status.Tap(() => _app.Window.TogglePanel());
         var right = UI.HStack(12, _controllerChip, status,
-            UI.GlassIconButton(Icons.List, () => _app.SetLayout(AppSettings.LayoutMode.touch)),
-            UI.GlassIconButton(Icons.Gear, () => _app.Window.ShowSettings()));
+            UI.GlassIconButton(Icons.Search, () => _ = _app.SearchGamesAsync()).With(b => ToolTip.SetTip(b, "Search your games")),
+            UI.GlassIconButton(Icons.List, () => _app.SetLayout(AppSettings.LayoutMode.touch)).With(b => ToolTip.SetTip(b, "Switch to library layout")),
+            UI.GlassIconButton(Icons.Gear, () => _app.Window.ShowSettings()).With(b => ToolTip.SetTip(b, "Settings")),
+            _closeButton = UI.GlassIconButton(Icons.Close, () => _ = _app.CloseAppAsync()).With(b => { b.IsVisible = false; ToolTip.SetTip(b, "Close Kestrel Lab"); }));
+        _barWalk = new PadWalk(() => right);
         var topBar = new DockPanel { Margin = new Thickness(20, 8, 20, 0), LastChildFill = false };
         var brand = UI.HStack(12, MainWindow.MarkImage(30), UI.VStack(0, _brandName, _summary).With(s => s.VerticalAlignment = VerticalAlignment.Center));
         DockPanel.SetDock(brand, Dock.Left);
@@ -196,6 +204,7 @@ public sealed class ConsoleGridView : IPage
     public void Deactivate()
     {
         _active = false;
+        LeaveBar();
         _app.Pad.Pop("grid");
     }
 
@@ -223,6 +232,7 @@ public sealed class ConsoleGridView : IPage
         _brandName.IsVisible = !narrow;
         _summary.IsVisible = !narrow;
         _controllerChip.Narrow = narrow;
+        _closeButton.IsVisible = _app.Settings.TvMode;
         _hints.IsVisible = _app.Pad.IsConnected;
         BuildHints();
         _hintBar.IsVisible = !(_app.Settings.HideGameNames && !_app.Pad.IsConnected);
@@ -408,11 +418,24 @@ public sealed class ConsoleGridView : IPage
     {
         if (!_active) return;
         var last = Math.Max(_items.Count - 1, 0);
+        if (_inBar)
+        {
+            if (_barWalk.Handle(command)) return;
+            if (command is PadCommand.down or PadCommand.back) LeaveBar();
+            return;
+        }
         switch (command)
         {
+            case PadCommand.secondary:
+                if (_focus < _items.Count && _items[_focus] is Item.GameItem chosen && !_app.Locked)
+                    _ = PadList.MenuAsync(_app.Window, chosen.Game.DisplayTitle, GameContextMenu(chosen.Game));
+                break;
             case PadCommand.left: SetFocus(Math.Max(_focus - 1, 0)); break;
             case PadCommand.right: SetFocus(Math.Min(_focus + 1, last)); break;
-            case PadCommand.up: if (!_shelf && _focus - _columns >= 0) SetFocus(_focus - _columns); break;
+            case PadCommand.up:
+                if (!_shelf && _focus - _columns >= 0) SetFocus(_focus - _columns);
+                else { _inBar = true; if (_focus < _tiles.Count) _tiles[_focus].Focused = false; _barWalk.Start(); }
+                break;
             case PadCommand.down: if (!_shelf) SetFocus(Math.Min(_focus + _columns, last)); break;
             case PadCommand.confirm: if (_focus < _items.Count) Activate(_items[_focus]); break;
             case PadCommand.favorite:
@@ -430,6 +453,14 @@ public sealed class ConsoleGridView : IPage
                 }
                 break;
         }
+    }
+
+    private void LeaveBar()
+    {
+        if (!_inBar) return;
+        _inBar = false;
+        _barWalk.Clear();
+        SetFocus(_focus);
     }
 
     private void SwitchTab(int step)

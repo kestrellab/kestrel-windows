@@ -43,6 +43,8 @@ public sealed class HostedPlayerWindow : Window
     private (string text, bool fatal)? _message;
     private TaskCompletionSource<string?>? _textEntry;
     private TextBox? _textBox;
+    /// A controller's way around the text card (its box, OK and Cancel).
+    private PadWalk? _textWalk;
     private (string header, string sub)? _textPrompt;
     private Dictionary<Key, int>? _keys;
 
@@ -70,8 +72,8 @@ public sealed class HostedPlayerWindow : Window
         _root.Children.Add(_backdrop);
         _root.Children.Add(_view);
         _root.Children.Add(_loading = new GameLoadingView(Game, immediate: true));
-        _root.Children.Add(_layer);
-        _root.Children.Add(_toast);
+        _root.Children.Add(new TvScale(_layer));
+        _root.Children.Add(new TvScale(_toast));
         Content = _root;
 
         _view.PropertyChanged += (_, e) =>
@@ -246,7 +248,11 @@ public sealed class HostedPlayerWindow : Window
         return done.GetAwaiter().GetResult();
     }
 
-    private void FinishText(bool ok) => _textEntry?.TrySetResult(ok ? _textBox?.Text ?? "" : null);
+    private void FinishText(bool ok)
+    {
+        _textWalk?.Clear();
+        _textEntry?.TrySetResult(ok ? _textBox?.Text ?? "" : null);
+    }
 
     private void BuildCard()
     {
@@ -389,7 +395,7 @@ public sealed class HostedPlayerWindow : Window
 
     private void HandlePad(PadCommand command)
     {
-        if (!_paused || _textEntry != null) { if (_textEntry != null && command is PadCommand.back) FinishText(false); return; }
+        if (!_paused || _textEntry != null) { if (_textEntry != null && command is PadCommand.back) FinishText(false); else if (_textEntry != null) (_textWalk ??= new PadWalk(() => _layer)).Handle(command); return; }
         if (_settings && _message == null) { HandleSettingsPad(command); return; }
         var at = Math.Max(0, _order.IndexOf(_selected));
         switch (command)

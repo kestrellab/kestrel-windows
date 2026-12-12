@@ -426,7 +426,7 @@ public sealed class GameDetailView : IPage
     /// emulator looks (Xenia's content folder, Ryujinx's add-ons, RPCS3's install) rather than into the library.
     private async Task AddContentAsync()
     {
-        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var files = await Pick.FilesAsync(_app.Window, new FilePickerOpenOptions
         {
             Title = $"Updates and DLC for {_game.DisplayTitle}",
             AllowMultiple = true,
@@ -439,7 +439,7 @@ public sealed class GameDetailView : IPage
 
     private async Task AddManualAsync()
     {
-        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var files = await Pick.FilesAsync(_app.Window, new FilePickerOpenOptions
         {
             Title = $"Manual for {_game.DisplayTitle}",
             FileTypeFilter = new[] { new FilePickerFileType("Manuals") { Patterns = Manuals.Extensions.Select(e => "*." + e).ToList() } },
@@ -464,7 +464,7 @@ public sealed class GameDetailView : IPage
         string? path;
         if (zip)
         {
-            var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            var files = await Pick.FilesAsync(_app.Window, new FilePickerOpenOptions
             {
                 Title = $"HD texture pack for {_game.DisplayTitle} (.zip)",
                 FileTypeFilter = new[] { new FilePickerFileType("Texture packs") { Patterns = new[] { "*.zip" } } },
@@ -473,7 +473,7 @@ public sealed class GameDetailView : IPage
         }
         else
         {
-            var folders = await _app.Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            var folders = await Pick.FoldersAsync(_app.Window, new FolderPickerOpenOptions
             {
                 Title = $"HD texture pack folder for {_game.DisplayTitle}",
             });
@@ -514,12 +514,12 @@ public sealed class GameDetailView : IPage
     {
         var source = Emulation.EmulatorSession.BatteryFile(_game);
         var card = _game.System == GameSystem.ps1;
-        var file = await _app.Window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        var file = await Pick.SaveAsync(_app.Window, new FilePickerSaveOptions
         {
             Title = card ? $"Memory card of {_game.DisplayTitle}" : $"Save of {_game.DisplayTitle}",
             SuggestedFileName = Path.GetFileNameWithoutExtension(_game.Path) + (card ? ".mcr" : ".srm"),
         });
-        if (file?.TryGetLocalPath() is not string path) return;
+        if (file is not string path) return;
         try
         {
             File.Copy(source, path, overwrite: true);
@@ -536,7 +536,7 @@ public sealed class GameDetailView : IPage
         if (replaces && !_confirmImport) { _confirmImport = true; Rebuild(); return; }
         _confirmImport = false;
         Rebuild();
-        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"Save for {_game.DisplayTitle}" });
+        var files = await Pick.FilesAsync(_app.Window, new FilePickerOpenOptions { Title = $"Save for {_game.DisplayTitle}" });
         if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
         try
         {
@@ -557,12 +557,12 @@ public sealed class GameDetailView : IPage
         try
         {
             if (!await Task.Run(() => Emulation.ConsoleSaves.UnitsOf(_game).Count > 0)) { _app.Window.ShowToast("No saves on this PC for this game yet"); return; }
-            var file = await _app.Window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            var file = await Pick.SaveAsync(_app.Window, new FilePickerSaveOptions
             {
                 Title = $"Saves of {_game.DisplayTitle}",
                 SuggestedFileName = Path.GetFileNameWithoutExtension(_game.Path) + " saves.zip",
             });
-            if (file?.TryGetLocalPath() is not string path) return;
+            if (file is not string path) return;
             var count = await Task.Run(() => Emulation.ConsoleSaves.Export(_game, path));
             _app.Window.ShowToast(count > 0 ? "Saved " + Path.GetFileName(path) : "No saves on this PC for this game yet");
         }
@@ -573,7 +573,7 @@ public sealed class GameDetailView : IPage
     private async Task ImportStorageAsync()
     {
         if (_app.Playing == _game.Id) { _app.Window.ShowToast("Close the game first: it would write over the imported save"); return; }
-        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = $"Saves for {_game.DisplayTitle}" });
+        var files = await Pick.FilesAsync(_app.Window, new FilePickerOpenOptions { Title = $"Saves for {_game.DisplayTitle}" });
         if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
         if (_app.Playing == _game.Id) { _app.Window.ShowToast("Close the game first: it would write over the imported save"); return; }
         try

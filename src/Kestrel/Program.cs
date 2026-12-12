@@ -185,6 +185,7 @@ public sealed class App : Application
         Styles.Add(new FluentTheme());
         RequestedThemeVariant = ThemeVariant.Dark;
         Name = "Kestrel Lab";
+        Kestrel.Views.PadKeyboard.Install();
     }
 
     public override void OnFrameworkInitializationCompleted()

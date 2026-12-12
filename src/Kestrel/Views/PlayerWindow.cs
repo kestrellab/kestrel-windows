@@ -22,6 +22,8 @@ public sealed class PlayerWindow : Window
     private Vector _cheatScroll;
     private bool _cheatBusy;
     private TextBox? _cheatName, _cheatCode;
+    /// A controller's way around the typed cheat's form.
+    private PadWalk? _formWalk;
     private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, wholePixels, picture, fullScreen, graphics, core, coreOptions, controls, motion, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
@@ -161,8 +163,8 @@ public sealed class PlayerWindow : Window
         root.Children.Add(_fps);
         WatchAchievements();
         root.Children.Add(_tracker!);
-        root.Children.Add(_pauseLayer);
-        root.Children.Add(_toast);
+        root.Children.Add(new TvScale(_pauseLayer));
+        root.Children.Add(new TvScale(_toast));
         Content = root;
 
         AddHandler(KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
@@ -1418,7 +1420,7 @@ public sealed class PlayerWindow : Window
                 finally { _cheatBusy = false; }
                 break;
             case 1:
-                var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+                var files = await Pick.FilesAsync(this, new Avalonia.Platform.Storage.FilePickerOpenOptions
                 {
                     Title = "Choose a cheat file",
                     FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("Cheat files") { Patterns = new[] { "*.cht" } } },
@@ -1430,8 +1432,8 @@ public sealed class PlayerWindow : Window
                 SaveCheats();
                 break;
             case 2:
-                _cheatName = new TextBox { Watermark = "Name (optional)" };
-                _cheatCode = new TextBox { Watermark = "Code", AcceptsReturn = true, MinHeight = 70, FontFamily = new FontFamily("Consolas") };
+                _cheatName = new TextBox { Watermark = "Name (optional)", Tag = "field" };
+                _cheatCode = new TextBox { Tag = "field", Watermark = "Code", AcceptsReturn = true, MinHeight = 70, FontFamily = new FontFamily("Consolas") };
                 break;
             default:
                 var cheat = _cheats[index - CheatActions];
@@ -1456,6 +1458,7 @@ public sealed class PlayerWindow : Window
     private bool CloseCheatEntry()
     {
         if (_cheatName == null) return false;
+        _formWalk?.Clear();
         _cheatName = _cheatCode = null;
         Focus();
         BuildPauseCard();
@@ -1949,7 +1952,7 @@ public sealed class PlayerWindow : Window
         }
         if (_cheats != null)
         {
-            if (_cheatName != null) { if (command is PadCommand.back or PadCommand.menu) { _cheatName = _cheatCode = null; BuildPauseCard(); } return; }
+            if (_cheatName != null) { if (command is PadCommand.back or PadCommand.menu) { _formWalk?.Clear(); _cheatName = _cheatCode = null; BuildPauseCard(); } else (_formWalk ??= new PadWalk(() => _pauseLayer)).Handle(command); return; }
             var count = CheatActions + _cheats.Count;
             switch (command)
             {

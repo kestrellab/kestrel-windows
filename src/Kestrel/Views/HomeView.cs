@@ -65,6 +65,8 @@ public sealed class HomeView : IPage
         bar.Children.Add(buttons);
         bar.Children.Add(_search);
         _root.Children.Add(bar);
+        _barWalk = new PadWalk(() => bar);
+        _toolsWalk = new PadWalk(() => _tools);
 
         Grid.SetRow(_scroll, 1);
         _root.Children.Add(_scroll);
@@ -85,6 +87,8 @@ public sealed class HomeView : IPage
     public void Deactivate()
     {
         _active = false;
+        _barWalk.Clear();
+        _toolsWalk.Clear();
         _app.Pad.Pop("home");
     }
 
@@ -117,6 +121,8 @@ public sealed class HomeView : IPage
         _scroll.Content = page;
         _scroll.Offset = offset;
         Dispatcher.UIThread.Post(ShowFocus, DispatcherPriority.Loaded);
+        // The sort lists were built again: the ring goes to the new one.
+        if (_active && _zone == Zone.tools) { _toolsWalk.Clear(); _toolsWalk.Start(); }
     }
 
     private Control Header(string title, string? subtitle)
@@ -228,6 +234,7 @@ public sealed class HomeView : IPage
         sort.Margin = new Thickness(0);
         if (!_newly) tools.Children.Add(sort);
         heading.Children.Add(tools);
+        _tools = tools;
         section.Children.Add(heading);
 
         var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(20, 26, 20, 34) };
@@ -240,7 +247,7 @@ public sealed class HomeView : IPage
         {
             var chosen = list;
             var chip = Chip(list.Name, collection == list, () => { Clear(); _collection = chosen.Id; Refresh(); }, shown.Count(g => list.GameIds.Contains(g.Id)));
-            if (!_app.Locked) chip.ContextMenu = CollectionMenu(list);
+            if (!_app.Locked) chip.ContextMenu = CollectionMenu(list).With(m => m.Tag = chosen.Name);
             chips.Children.Add(chip);
         }
         var counts = shown.GroupBy(g => g.System).ToDictionary(g => g.Key, g => g.Count());
@@ -435,7 +442,19 @@ public sealed class HomeView : IPage
     // MARK: Controller and keyboard
     // The Library home answers a pad as the console grid does: Jump back in, then the console chips, then the games.
 
-    private enum Zone { deck, chips, grid }
+    private enum Zone { bar, deck, tools, chips, grid }
+    private readonly PadWalk _barWalk, _toolsWalk;
+    private StackPanel? _tools;
+
+    /// Leaves the top bar or the sort lists for another row.
+    private void GoTo(Zone zone)
+    {
+        _barWalk.Clear();
+        _toolsWalk.Clear();
+        _zone = zone;
+    }
+
+    private static string ChipName(Border chip) => (chip.ContextMenu?.Tag as string) ?? "Collection";
     private Zone _zone = Zone.deck;
     private int _chipAt, _tileAt, _columns = 1;
     /// Set once a pad or key has moved the focus: until then the mouse's page shows no focus ring.
@@ -455,15 +474,26 @@ public sealed class HomeView : IPage
             if (_system != null || _newly || _favorites || _collection != null || _genre != null || _year != null || _developer != null) { Clear(); _genre = _year = _developer = null; Refresh(); }
             return;
         }
-        if (_zone == Zone.deck && _deck.Games.Count == 0) _zone = _chips.Count > 0 ? Zone.chips : Zone.grid;
+        if (_zone == Zone.deck && (_deck.Games.Count == 0 || _query.Length > 0)) _zone = _chips.Count > 0 ? Zone.chips : Zone.bar;
         switch (_zone)
         {
+            case Zone.bar:
+                if (_barWalk.Handle(command)) return;
+                if (command == PadCommand.down) GoTo(_deck.Games.Count > 0 && _query.Length == 0 ? Zone.deck : _chips.Count > 0 ? Zone.tools : Zone.bar);
+                if (_zone == Zone.tools) { _toolsWalk.Start(); return; }
+                break;
+            case Zone.tools:
+                if (command is not (PadCommand.up or PadCommand.down) && _toolsWalk.Handle(command)) return;
+                if (command == PadCommand.down) GoTo(Zone.chips);
+                else if (command == PadCommand.up) { GoTo(_deck.Games.Count > 0 && _query.Length == 0 ? Zone.deck : Zone.bar); if (_zone == Zone.bar) { _barWalk.Start(); return; } }
+                break;
             case Zone.deck:
                 switch (command)
                 {
+                    case PadCommand.up: GoTo(Zone.bar); _barWalk.Start(); return;
                     case PadCommand.left: _deck.StepBy(-1); break;
                     case PadCommand.right: _deck.StepBy(1); break;
-                    case PadCommand.down: _zone = Zone.chips; break;
+                    case PadCommand.down: GoTo(Zone.tools); _toolsWalk.Start(); return;
                     // A plays the front game, as its Play button does; Y (secondary) opens its page.
                     case PadCommand.confirm: _ = _app.PlayAsync(_deck.Games[_deck.Current]); break;
                     case PadCommand.secondary: _app.OpenGame(_deck.Games[_deck.Current]); break;
@@ -475,7 +505,10 @@ public sealed class HomeView : IPage
                 {
                     case PadCommand.left: _chipAt = Math.Max(0, _chipAt - 1); break;
                     case PadCommand.right: _chipAt = Math.Min(_chips.Count - 1, _chipAt + 1); break;
-                    case PadCommand.up: if (_deck.Games.Count > 0) _zone = Zone.deck; break;
+                    case PadCommand.up: GoTo(Zone.tools); ShowFocus(); _toolsWalk.Start(); return;
+                    case PadCommand.secondary:
+                        if (_chipAt < _chips.Count && _chips[_chipAt].chip is { ContextMenu: { } chipMenu } chip) _ = PadList.MenuAsync(_app.Window, ChipName(chip), chipMenu);
+                        return;
                     case PadCommand.down: if (_tiles.Count > 0) { _zone = Zone.grid; _tileAt = 0; } break;
                     case PadCommand.confirm: if (_chipAt < _chips.Count) _chips[_chipAt].act(); return;
                 }
@@ -491,6 +524,9 @@ public sealed class HomeView : IPage
                         break;
                     case PadCommand.down: _tileAt = Math.Min(_tiles.Count - 1, _tileAt + _columns); break;
                     case PadCommand.confirm: if (_tileAt < _tiles.Count) _app.OpenGame(_tiles[_tileAt].game); return;
+                    case PadCommand.secondary:
+                        if (_tileAt < _tiles.Count && _tiles[_tileAt].tile.ContextMenu is { } tileMenu) _ = PadList.MenuAsync(_app.Window, _tiles[_tileAt].game.DisplayTitle, tileMenu);
+                        return;
                     case PadCommand.favorite: if (_tileAt < _tiles.Count) _app.Library.ToggleFavorite(_tiles[_tileAt].game); return;
                 }
                 break;

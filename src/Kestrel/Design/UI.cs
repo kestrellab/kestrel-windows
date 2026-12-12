@@ -17,9 +17,15 @@ public static class UI
         return stack;
     }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, Action> s_taps = new();
+
+    /// What a click on this control does, when Tap gave it something (Views/PadInput.cs presses it for a controller).
+    public static Action? TapAction(Control control) => s_taps.TryGetValue(control, out var action) ? action : null;
+
     /// A plain button: the control itself, clickable, with a hand cursor and a light press effect.
     public static T Tap<T>(this T control, Action action) where T : Control
     {
+        s_taps.AddOrUpdate(control, action);
         control.Cursor = new Cursor(StandardCursorType.Hand);
         if (control is Border { Background: null } border) border.Background = Brushes.Transparent;
         if (control is Panel { Background: null } panel) panel.Background = Brushes.Transparent;

@@ -15,7 +15,7 @@ public sealed class ControllerManager
     /// A held direction fires once, then repeats after 0.38 s every 0.11 s so long lists scroll.
     private const double RepeatDelay = 0.38, RepeatInterval = 0.11;
 
-    private readonly List<(string id, bool capturesMenu, Action<PadCommand> run)> _handlers = new();
+    private readonly List<(string id, bool capturesMenu, Action<PadCommand> run, bool modal)> _handlers = new();
     private readonly List<IntPtr> _pads = new();
     /// What kind each open pad is (same order as _pads), so its buttons are read by their labels.
     private readonly List<PadKind> _kinds = new();
@@ -106,8 +106,15 @@ public sealed class ControllerManager
     /// True while a game has the controllers: no menu commands, only button states.
     public volatile bool GameHasInput;
 
+    /// True while the last thing pressed was on a controller, not the mouse or a keyboard: choosing a text box then opens
+    /// the on-screen keyboard, and choosing files the controller's own list.
+    public static volatile bool UsingPad;
+    /// The app's one manager, for dialogs that aren't given it.
+    public static ControllerManager? Current { get; private set; }
+
     public ControllerManager()
     {
+        Current = this;
         _thread = new Thread(Run) { IsBackground = true, Name = "Kestrel controllers" };
         _thread.Start();
         _ready.Wait(TimeSpan.FromSeconds(5));
@@ -115,10 +122,12 @@ public sealed class ControllerManager
 
     // MARK: Handler stack
 
-    public void Push(string id, Action<PadCommand> run, bool capturesMenu = false)
+    /// `modal`: a dialog or the on-screen keyboard, which stays in front of any page pushed while it is open.
+    public void Push(string id, Action<PadCommand> run, bool capturesMenu = false, bool modal = false)
     {
         _handlers.RemoveAll(h => h.id == id);
-        _handlers.Add((id, capturesMenu, run));
+        var firstModal = modal ? -1 : _handlers.FindIndex(h => h.modal);
+        _handlers.Insert(firstModal < 0 ? _handlers.Count : firstModal, (id, capturesMenu, run, modal));
     }
 
     public void Pop(string id) => _handlers.RemoveAll(h => h.id == id);
@@ -188,6 +197,7 @@ public sealed class ControllerManager
             _ => null,
         };
         if (command is not PadCommand pressed) return false;
+        UsingPad = false;
         Send(pressed);
         if (pressed is PadCommand.up or PadCommand.down or PadCommand.left or PadCommand.right)
         {
@@ -332,6 +342,7 @@ public sealed class ControllerManager
                 {
                     if (buttons[i] && !previous[i])
                     {
+                        UsingPad = true;
                         if (i == 7) { if (GameHasInput) Post(() => OnGuide?.Invoke()); else Post(() => Send(PadCommand.menu)); }
                         else if (!GameHasInput && commands[i] is PadCommand command) Post(() => Send(command));
                     }
@@ -350,7 +361,7 @@ public sealed class ControllerManager
                 if (direction != held)
                 {
                     held = direction;
-                    if (direction is PadCommand d) { Post(() => Send(d)); nextRepeat = t + RepeatDelay; }
+                    if (direction is PadCommand d) { UsingPad = true; Post(() => Send(d)); nextRepeat = t + RepeatDelay; }
                 }
                 else if (held is PadCommand h && t >= nextRepeat)
                 {

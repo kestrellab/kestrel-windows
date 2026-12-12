@@ -60,8 +60,21 @@ public sealed class CoverPickerView : IPage
         Search();
     }
 
-    public void Activate() { }
-    public void Deactivate() { _search?.Cancel(); }
+    /// A controller's way around the page.
+    private PadWalk? _walk;
+
+    public void Activate()
+    {
+        _walk ??= new PadWalk(() => _root);
+        _app.Pad.Push("coverPicker", command =>
+        {
+            if (command == Kestrel.Controller.PadCommand.back) Back();
+            else _walk.Handle(command);
+        });
+        _walk.Start();
+    }
+
+    public void Deactivate() { _walk?.Clear(); _app.Pad.Pop("coverPicker"); _search?.Cancel(); }
     public void Refresh() { }
 
     private static Control Button(string title, string glyph, Action action)
@@ -144,7 +157,7 @@ public sealed class CoverPickerView : IPage
 
     private async Task FromFileAsync()
     {
-        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var files = await Pick.FilesAsync(_app.Window, new FilePickerOpenOptions
         {
             Title = $"Box art for {_game.DisplayTitle}",
             FileTypeFilter = new[] { FilePickerFileTypes.ImageAll },

@@ -31,10 +31,24 @@ public static class TextPrompt
         ok.Click += (_, _) => { answer = true; dialog.Close(); };
         cancel.Click += (_, _) => dialog.Close();
         form.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), Children = { cancel, ok } });
-        dialog.Content = form;
+        AnswerPad(dialog, form, owner, ok);
         dialog.Opened += (_, _) => ok.Focus();
         await dialog.ShowDialog(owner);
         return answer;
+    }
+
+    /// The dialog at TV mode's size, and its controls reached with a controller; B cancels.
+    private static void AnswerPad(Window dialog, Control form, Window owner, Control first)
+    {
+        dialog.Content = TvScale.Dialog(form, owner);
+        var walk = new PadWalk(() => form);
+        Kestrel.Controller.ControllerManager.Current?.Push("prompt", command =>
+        {
+            if (command is Kestrel.Controller.PadCommand.back or Kestrel.Controller.PadCommand.menu) dialog.Close();
+            else walk.Handle(command);
+        }, capturesMenu: true, modal: true);
+        dialog.Opened += (_, _) => walk.Start(first);
+        dialog.Closed += (_, _) => Kestrel.Controller.ControllerManager.Current?.Pop("prompt");
     }
 
     public static async Task<string[]?> AskAsync(Window owner, string title, (string label, string initial)[] fields)
@@ -58,8 +72,10 @@ public static class TextPrompt
         ok.Click += (_, _) => { result = boxes.Select(b => b.Text ?? "").ToArray(); dialog.Close(); };
         cancel.Click += (_, _) => dialog.Close();
         form.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0), Children = { cancel, ok } });
-        dialog.Content = form;
-        dialog.Opened += (_, _) => { boxes[0].Focus(); boxes[0].SelectAll(); };
+        // Several fields: the on-screen keyboard's Done goes back to the form, and OK finishes it.
+        if (boxes.Length > 1) foreach (var box in boxes) box.Tag = "field";
+        AnswerPad(dialog, form, owner, boxes[0]);
+        dialog.Opened += (_, _) => { boxes[0].SelectAll(); boxes[0].Focus(); };
         await dialog.ShowDialog(owner);
         return result;
     }

@@ -52,8 +52,21 @@ public sealed class GoogleDriveView : IPage
         Show();
     }
 
-    public void Activate() { }
-    public void Deactivate() { if (!_downloading) _work?.Cancel(); }
+    /// A controller's way around the page.
+    private PadWalk? _walk;
+
+    public void Activate()
+    {
+        _walk ??= new PadWalk(() => _root);
+        _app.Pad.Push("googleDrive", command =>
+        {
+            if (command == Kestrel.Controller.PadCommand.back) _app.Window.CloseSheet();
+            else _walk.Handle(command);
+        });
+        _walk.Start();
+    }
+
+    public void Deactivate() { _walk?.Clear(); _app.Pad.Pop("googleDrive"); if (!_downloading) _work?.Cancel(); }
     public void Refresh() { }
 
     private static Control Button(string title, string glyph, Action action)

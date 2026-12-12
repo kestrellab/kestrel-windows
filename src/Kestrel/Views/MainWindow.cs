@@ -69,10 +69,8 @@ public sealed class MainWindow : Window
 
         var root = new Grid();
         root.Children.Add(Aurora);
-        root.Children.Add(_page);
-        root.Children.Add(_sheetLayer);
-        root.Children.Add(_panelLayer);
-        root.Children.Add(_toast);
+        // Everything but the background is drawn larger in TV mode.
+        root.Children.Add(new TvScale(new Grid { Children = { _page, _sheetLayer, _panelLayer, _toast } }));
         Content = root;
 
         // Files and folders dropped anywhere on the window are read the way the Add files page reads them.
@@ -99,7 +97,7 @@ public sealed class MainWindow : Window
             if (started) return;
             started = true;
             ShowHome();
-            if (Model.Locked) Model.ApplyKidMode();
+            if (Model.Locked) Model.ApplyKidMode(); else Model.ApplyWindowMode();
             // The welcome tour for a first start, What's New after an update (it records the version silently on a
             // fresh install, so it is asked either way).
             var whatsNew = WhatsNewView.ShouldShow(Model);

@@ -384,8 +384,42 @@ public sealed class AppModel
     public void ApplyKidMode()
     {
         Library.KidFilter = KidMode.Filter(Settings, Library);
-        if (Settings.KidKiosk) Window.WindowState = Locked && TestScripts.Script == null ? WindowState.FullScreen : WindowState.Normal;
+        ApplyWindowMode();
         Library.NotifyChanged();
+    }
+
+    /// Full screen for TV mode and for kid mode set to stay open; leaving both goes back to a window.
+    public void ApplyWindowMode()
+    {
+        TvScale.Set(Settings.TvMode);
+        var full = Settings.TvMode || (Locked && Settings.KidKiosk);
+        if (full && TestScripts.Script == null) Window.WindowState = WindowState.FullScreen;
+        else if (!full && Window.WindowState == WindowState.FullScreen) Window.WindowState = WindowState.Normal;
+    }
+
+    /// TV mode starts on the console grid, the home made for a controller; the other home can still be chosen.
+    public void SetTvMode(bool on)
+    {
+        Settings.TvMode = on;
+        if (on) Settings.Layout = AppSettings.LayoutMode.grid;
+        Settings.Save();
+        ApplyWindowMode();
+        Window.ShowHome();
+    }
+
+    /// Finds a game by name with a controller: the on-screen keyboard, then the games that match.
+    public async Task SearchGamesAsync()
+    {
+        if (await TextPrompt.AskAsync(Window, "Search your games", "Part of the name") is not string words || words.Trim().Length == 0) return;
+        var found = Library.Shown.Where(g => g.DisplayTitle.Contains(words.Trim(), StringComparison.CurrentCultureIgnoreCase)).OrderBy(g => g.DisplayTitle).ToList();
+        if (found.Count == 0) { Window.ShowToast($"No games match \"{words.Trim()}\""); return; }
+        var picked = await PadList.ChooseAsync(Window, "Search: " + words.Trim(), found.Select(g => $"{g.DisplayTitle}  ({g.System.Tag()})").ToList());
+        if (picked >= 0) OpenGame(found[picked]);
+    }
+
+    public async Task CloseAppAsync()
+    {
+        if (await TextPrompt.ConfirmAsync(Window, "Close Kestrel Lab?", "Back to Windows.", "Close", "Stay")) Window.Close();
     }
 
     /// Asks for the PIN, turns kid mode off, then goes on.
@@ -418,7 +452,7 @@ public sealed class AppModel
     /// The player picks a folder of their own games; it is scanned now and on every launch.
     public async Task AddFolderAsync()
     {
-        var folders = await Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        var folders = await Pick.FoldersAsync(Window, new FolderPickerOpenOptions
         {
             Title = "Add a folder",
             AllowMultiple = true,
@@ -436,7 +470,7 @@ public sealed class AppModel
                 .Concat(new[] { "png", "bin", "rom", "bios", "txt", "dat", "pup", "keys", "srm", "sav", "eep", "sra", "fla", "mcr", "mcd", "dsv", "state", "state1", "state2", "state3", "auto" })
                 .Distinct().Select(ext => "*." + ext).ToList(),
         };
-        var files = await Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var files = await Pick.FilesAsync(Window, new FilePickerOpenOptions
         {
             Title = "Add files",
             AllowMultiple = true,

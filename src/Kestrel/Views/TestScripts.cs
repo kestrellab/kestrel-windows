@@ -34,6 +34,12 @@ public static class TestScripts
                         up(window, new KeyEventArgs { Key = key, RoutedEvent = InputElement.KeyUpEvent });
                         await Task.Delay(250);
                         break;
+                    // A controller's button in the menus ("pad confirm").
+                    case "pad" when Enum.TryParse<Kestrel.Controller.PadCommand>(argument, out var button):
+                        Kestrel.Controller.ControllerManager.UsingPad = true;
+                        Kestrel.Controller.ControllerManager.Current?.Send(button);
+                        await Task.Delay(200);
+                        break;
                     case "game":
                         openGame?.Invoke(argument);
                         break;
@@ -43,6 +49,14 @@ public static class TestScripts
                         {
                             target.Render(window);
                             target.Save(Path.Combine(output, argument + ".png"));
+                        }
+                        // Its dialogs, and theirs (the on-screen keyboard over a prompt).
+                        var dialogs = window.OwnedWindows.SelectMany(w => w.OwnedWindows.Prepend(w)).ToList();
+                        for (var i = 0; i < dialogs.Count; i++)
+                        {
+                            using var picture = new RenderTargetBitmap(new PixelSize((int)dialogs[i].Bounds.Width, (int)dialogs[i].Bounds.Height));
+                            picture.Render(dialogs[i]);
+                            picture.Save(Path.Combine(output, $"{argument}-{i + 1}.png"));
                         }
                         break;
                     case "close":

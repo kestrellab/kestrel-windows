@@ -202,6 +202,8 @@ public sealed partial class SettingsView : IPage
             settings.Save();
             _app.Window.ShowHome();
         };
+        var tvMode = new ToggleSwitch { IsChecked = settings.TvMode, OnContent = null, OffContent = null };
+        tvMode.IsCheckedChanged += (_, _) => { if ((tvMode.IsChecked == true) != settings.TvMode) _app.SetTvMode(tvMode.IsChecked == true); };
         var artModes = new[] { ("automatic", "Automatic"), ("box", "Box art"), ("wide", "Wide art") };
         var pageArt = new ComboBox { ItemsSource = artModes.Select(m => m.Item2).ToArray(), MinWidth = 140,
             SelectedIndex = Math.Max(0, Array.FindIndex(artModes, m => m.Item1 == settings.DetailArtMode)) };
@@ -214,7 +216,8 @@ public sealed partial class SettingsView : IPage
             if (settings.DetailArt != "box") _app.FetchCovers();
         };
         if (Shows("Display")) form.Children.Add(Section(null,
-            "Home layout: Library is Jump back in above your games; Console grid is a tab for each console with big tiles. A controller, the mouse and the keyboard work in both. Home design has the colour theme, the game tiles and Jump back in, with a preview of your home screen before you apply them. Game page artwork: the cover or the wide art that leads a game's page; Automatic shows the wide art when the game has a full wide picture and the box art when it doesn't. Hiding names shows covers only.",
+            "Home layout: Library is Jump back in above your games; Console grid is a tab for each console with big tiles. A controller, the mouse and the keyboard work in both. Home design has the colour theme, the game tiles and Jump back in, with a preview of your home screen before you apply them. Game page artwork: the cover or the wide art that leads a game's page; Automatic shows the wide art when the game has a full wide picture and the box art when it doesn't. Hiding names shows covers only. TV mode fills the screen and draws everything larger, for playing from the sofa; with a controller, choosing a text box opens an on-screen keyboard in either mode.",
+            Row("TV mode", tvMode, () => tvMode.IsChecked = !(tvMode.IsChecked == true), Icons.Controller),
             Row("Home layout", layout, () => _app.CycleLayout()),
             Row("Home design", Chevron(KTheme.Palette.Label()), () => { _detail = HomeDesignPage; _focus = 0; Build(); }, Icons.StarFill),
             Row("Game page artwork", pageArt, () => pageArt.SelectedIndex = (pageArt.SelectedIndex + 1) % artModes.Length),
@@ -725,7 +728,7 @@ public sealed partial class SettingsView : IPage
 
     private async void ChooseRecordingFolder()
     {
-        var folders = await _app.Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose where recordings are saved" });
+        var folders = await Pick.FoldersAsync(_app.Window, new FolderPickerOpenOptions { Title = "Choose where recordings are saved" });
         if (folders.FirstOrDefault()?.TryGetLocalPath() is not string picked) return;
         _app.Settings.RecordingFolder = picked;
         _app.Settings.Save();
@@ -734,7 +737,7 @@ public sealed partial class SettingsView : IPage
 
     private async System.Threading.Tasks.Task ChooseDataFolder()
     {
-        var folders = await _app.Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose where Kestrel Lab keeps its data" });
+        var folders = await Pick.FoldersAsync(_app.Window, new FolderPickerOpenOptions { Title = "Choose where Kestrel Lab keeps its data" });
         var picked = folders.FirstOrDefault()?.TryGetLocalPath();
         if (picked == null) return;
         _app.Settings.Save();
@@ -1000,8 +1003,8 @@ public sealed partial class SettingsView : IPage
             return;
         }
         var picked = folder
-            ? (await _app.Window.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions { Title = "Choose your Wii's NAND folder" })).Select(p => p.TryGetLocalPath())
-            : (await _app.Window.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions { Title = "Choose nand.bin and keys.bin", AllowMultiple = true })).Select(p => p.TryGetLocalPath());
+            ? (await Pick.FoldersAsync(_app.Window, new Avalonia.Platform.Storage.FolderPickerOpenOptions { Title = "Choose your Wii's NAND folder" })).Select(p => p.TryGetLocalPath())
+            : (await Pick.FilesAsync(_app.Window, new Avalonia.Platform.Storage.FilePickerOpenOptions { Title = "Choose nand.bin and keys.bin", AllowMultiple = true })).Select(p => p.TryGetLocalPath());
         var paths = picked.OfType<string>().ToList();
         if (paths.Count == 0) return;
         _nandBusy = true;
@@ -1019,9 +1022,9 @@ public sealed partial class SettingsView : IPage
     {
         var title = $"Add the {file.System.Name()} {file.Title}";
         var picked = folder
-            ? (await _app.Window.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions { Title = title }))
+            ? (await Pick.FoldersAsync(_app.Window, new Avalonia.Platform.Storage.FolderPickerOpenOptions { Title = title }))
                 .Select(p => p.TryGetLocalPath())
-            : (await _app.Window.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+            : (await Pick.FilesAsync(_app.Window, new Avalonia.Platform.Storage.FilePickerOpenOptions
             {
                 Title = title,
                 AllowMultiple = file.AllowsMultiple,
@@ -1150,6 +1153,7 @@ public sealed partial class SettingsView : IPage
     // MARK: Controls
 
     private const string ControlsPage = "Controls";
+    private TextBox? _consoleSearch;
     private const string ConsolePrefix = "Controls:";
     private const string CoresPrefix = "Cores:";
 
@@ -1184,7 +1188,7 @@ public sealed partial class SettingsView : IPage
 
     private async Task InstallVitaPackageAsync()
     {
-        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var files = await Pick.FilesAsync(_app.Window, new FilePickerOpenOptions
         {
             Title = "PS Vita package",
             FileTypeFilter = new[] { new FilePickerFileType("PS Vita packages") { Patterns = new[] { "*.pkg" } } },
@@ -1308,6 +1312,7 @@ public sealed partial class SettingsView : IPage
                 Row(now.Name(), Chevron(_app.Controls.IsChanged(now) ? "Changed" : "Standard"),
                     () => { _detail = ConsolePrefix + now.RawValue(); _focus = 0; Build(); }, Icons.Controller)));
         var search = new TextBox { Watermark = "Search consoles (N64, GameCube, SNES…)", Text = _controlsSearch, Margin = new Thickness(4, 0, 4, 8) };
+        _consoleSearch = search;
         form.Children.Add(search);
         var playableSection = Section("Consoles in this build",
             "The d-pad and sticks keep their jobs. Start is Start; hold it to open the pause menu. Escape pauses.",
@@ -1525,7 +1530,7 @@ public sealed partial class SettingsView : IPage
     private async Task RestoreBackupAsync()
     {
         if (_app.Playing != null) { _app.Window.ShowToast("Close the game first: it writes its save when it closes"); return; }
-        var files = await _app.Window.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        var files = await Pick.FilesAsync(_app.Window, new Avalonia.Platform.Storage.FilePickerOpenOptions
         {
             Title = "Restore saves from a backup",
             SuggestedStartLocation = await _app.Window.StorageProvider.TryGetFolderFromPathAsync(SaveBackup.Folder),
@@ -1621,7 +1626,7 @@ public sealed partial class SettingsView : IPage
 
     private async System.Threading.Tasks.Task ChooseSyncFolder()
     {
-        var folders = await _app.Window.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose sync folder" });
+        var folders = await Pick.FoldersAsync(_app.Window, new FolderPickerOpenOptions { Title = "Choose sync folder" });
         var path = folders.FirstOrDefault()?.TryGetLocalPath();
         if (path == null) return;
         _app.Settings.SyncFolder = path;
@@ -1804,6 +1809,14 @@ public sealed partial class SettingsView : IPage
 
     public void Refresh() => Build();
 
+    private void PadSearch()
+    {
+        var box = _detail == null ? _search : _detail == ControlsPage ? _consoleSearch : CloudPicking ? _cloudSearchBox : null;
+        if (box?.IsEffectivelyVisible != true) return;
+        box.Focus();
+        PadKeyboard.Open(box);
+    }
+
     private void Handle(PadCommand command)
     {
         switch (command)
@@ -1812,6 +1825,8 @@ public sealed partial class SettingsView : IPage
             case PadCommand.down: _focus = Math.Min(_focusables.Count - 1, _focus + 1); UpdateFocus(); break;
             case PadCommand.confirm: if (_focus < _focusables.Count) _focusables[_focus].action(); break;
             case PadCommand.back: GoBack(); break;
+            // The search box on the pages that have one: the settings, the consoles and the cloud's games.
+            case PadCommand.secondary: PadSearch(); break;
             case PadCommand.nextTab when CloudPicking: _focus = _cloudBarFocus + 1; UpdateFocus(); break;
             case PadCommand.previousTab or PadCommand.nextTab when _detail == null && !Searching:
                 var at = Array.IndexOf(Categories, _category) + (command == PadCommand.nextTab ? 1 : -1);

@@ -15,8 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Key, "Kid mode",
-            "Settings › Library › Kid mode hands the library over for playing only, with the games you choose. A PIN turns it off."),
+        (Icons.Controller, "TV mode",
+            "Settings › Display › TV mode fills the screen and draws everything larger, for playing from the sofa."),
+        (Icons.Keyboard, "No keyboard or mouse needed",
+            "With a controller, text boxes open an on-screen keyboard, and files and folders are chosen from a list. Up from the first row reaches the buttons along the top, and X (Square) opens a game's menu."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

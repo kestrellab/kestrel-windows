@@ -221,6 +221,8 @@ public sealed class AppSettings
     public bool ResumeGames { get; set; }
     /// Games open in a window instead of full screen (F11 changes it while playing).
     public bool WindowedGames { get; set; }
+    /// TV mode: the library fills the screen and everything is drawn larger, for a controller from the sofa.
+    public bool TvMode { get; set; }
     public static readonly int[] AutoSaveChoices = { 0, 10, 30, 60, 120 };
     /// Settings' core for each console that has more than one (Emulation.CoreChoice): console (GameSystem's name) to the
     /// core's DLL name without ".dll". A console missing here is Automatic.
