@@ -474,12 +474,14 @@ public sealed class JumpBackDeck : Canvas
             var card = _cards[i];
             var d = i - _position;
             var near = Math.Max(0, 1 - Math.Abs(d));
-            Place(card.Host, stripX + d * (tw + gap), stripY, tw, th);
+            // The chosen tile grows to the right, so the ones after it move over by as much and keep their gap.
+            var x = stripX + d * (tw + gap) + Math.Clamp(d, 0, 1) * 0.1 * tw;
+            Place(card.Host, x, stripY, tw, th);
             card.Host.RenderTransformOrigin = new RelativePoint(0, 1, RelativeUnit.Relative);
             card.Host.RenderTransform = new ScaleTransform(1 + 0.1 * near, 1 + 0.1 * near);
             card.Host.ZIndex = 10 + (int)(near * 10);
             card.Host.Opacity = d < -0.4 ? Math.Max(0, 1 + (d + 0.4) * 2.5) : 1;
-            card.Host.IsVisible = card.Host.Opacity > 0.01 && stripX + d * (tw + gap) < width + 20;
+            card.Host.IsVisible = card.Host.Opacity > 0.01 && x < width + 20;
             card.Face.CornerRadius = card.Host.CornerRadius = new CornerRadius(12);
             card.Ring.Opacity = near;
             card.Ring.CornerRadius = new CornerRadius(12);
