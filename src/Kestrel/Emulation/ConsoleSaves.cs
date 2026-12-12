@@ -288,6 +288,10 @@ public static class ConsoleSaves
                 found.Add(places[unit]);
             }
             if (found.Count == 0) throw new InvalidDataException("There are no saves in this file for this game.");
+            // A Ryujinx save folder keeps its own ExtraData files: they name this PC's user and index, not the other's.
+            foreach (var unit in found.Where(u => u.StartsWith(RyujinxSaveRoot, StringComparison.OrdinalIgnoreCase)))
+                foreach (var extra in Files(Full(unit), "ExtraData*", SearchOption.TopDirectoryOnly))
+                    File.Copy(extra, Path.Combine(staging, unit.Replace('/', Path.DirectorySeparatorChar), Path.GetFileName(extra)), overwrite: true);
 
             SaveVault.KeepBefore(game, found, "Before importing");
             var aside = new List<(string from, string to)>();
