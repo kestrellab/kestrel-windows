@@ -40,7 +40,7 @@ public sealed class DeltaRewindHistory
     /// A buffer of exactly `size` bytes for the core to save into, reused when one is free.
     public byte[] Rent(int size)
     {
-        var spare = Interlocked.Exchange(ref _spare, null);
+        var spare = System.Threading.Interlocked.Exchange(ref _spare, null);
         return spare?.Length == size ? spare : GC.AllocateUninitializedArray<byte>(size);
     }
 
