@@ -250,7 +250,7 @@ public sealed class HomeView : IPage
             chips.Children.Add(Chip(system.Tag(), _system == system && !_newly && !_favorites && collection == null, () => { Clear(); _system = value; Refresh(); }, counts.GetValueOrDefault(system)));
         }
         // The strip has room for the chosen chip's glow inside the scroller, taken back by the margin, so it isn't clipped.
-        section.Children.Add(new ScrollViewer { Content = new Grid { Children = { ChipGlow(chips.Children.Count), chips } }, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, -26, 0, -34) });
+        section.Children.Add(new ScrollViewer { Content = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Children = { ChipGlow(chips.Children.Count), chips } }, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, -26, 0, -34) });
         // The Wii page: the Mii Channel from the player's imported Wii system storage (Settings › System files › Wii).
         if (_system == GameSystem.wii && Emulation.WiiNand.MiiChannelInstalled)
             section.Children.Add(Chip("Open the Mii Channel", false, () => _ = _app.PlayAsync(Emulation.WiiNand.MiiChannelGame())).With(c => c.Margin = new Thickness(20, 0)));
