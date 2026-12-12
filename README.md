@@ -22,7 +22,7 @@ pages, pause card and quick menu, the same colours and the same button timings.
   controller showing which of your buttons presses each one, in Settings and while playing.
 - **Sync** with the iPhone app through iCloud Drive, OneDrive, Dropbox or Google Drive: games, saves and states.
 
-See [docs/PLAN.md](docs/PLAN.md) for what comes next and [docs/sync-format.md](docs/sync-format.md) for the sync
+See [docs/sync-format.md](docs/sync-format.md) for the sync
 folder's format.
 
 ## No games or system files
