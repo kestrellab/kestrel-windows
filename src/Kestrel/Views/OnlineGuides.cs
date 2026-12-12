@@ -1,3 +1,4 @@
+using Avalonia.VisualTree;
 using Kestrel.Design;
 using Kestrel.Emulation;
 
