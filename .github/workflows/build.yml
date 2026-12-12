@@ -1057,6 +1057,15 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--storage-check', "$PWD/storage-check.txt" -Wait -PassThru
           if (Test-Path storage-check.txt) { Get-Content storage-check.txt } else { "no report" }
           if ($p.ExitCode -ne 0) { "::warning::Console saves check failed"; exit 1 }
+      # Crash reports and the watchdog (P2): a frozen loop is caught, a game left running becomes a report, no personal paths.
+      - name: Crash reports check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/crash-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--crash-check', "$PWD/crash.txt" -Wait -PassThru
+          if (Test-Path crash.txt) { Get-Content crash.txt } else { "no report (exit code $($p.ExitCode))" }
+          if ($p.ExitCode -ne 0) { "::warning::Crash reports check failed"; exit 1 }
       # Online play (P5): what each console's games start with, WiiLink's codes, and the cores' online patches.
       - name: Online play check (report only)
         continue-on-error: true

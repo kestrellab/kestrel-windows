@@ -18,6 +18,8 @@ public static class Program
         // `KestrelLab.exe --switch-check <report.txt>`: loads Ryujinx in-process and checks it refuses a non-firmware file (the package check).
         // `KestrelLab.exe --package-check <report.txt>`: compressed packages unpack to the bytes they were made from.
         if (args.Length > 1 && args[0] == "--package-check") return Kestrel.Emulation.CompressedPackages.SelfCheck(args[1], args.Length > 2 ? args[2] : null);
+        // `KestrelLab.exe --crash-check <report.txt>`: the watchdog and the crash reports (CrashReports).
+        if (args.Length > 1 && args[0] == "--crash-check") return Kestrel.Emulation.CrashReports.SelfCheck(args[1]);
         // `KestrelLab.exe --online-check <report.txt>`: online play's settings, servers and cores (OnlinePlay).
         if (args.Length > 1 && args[0] == "--online-check") return Kestrel.Emulation.OnlinePlay.SelfCheck(args[1]);
         // `KestrelLab.exe --n3ds-content-check <report.txt>`: 3DS updates and DLC told apart and installed by the core.
@@ -233,6 +235,13 @@ public sealed class App : Application
             Kestrel.Models.Log.Write("ui error: " + e.Exception);
             e.Handled = true;
         };
+        // A game the last Kestrel Lab never closed (a crash inside a core, ended in Task Manager): a crash report,
+        // offered on the game's page (CrashReports.Pending). In the background: it reads Windows' crash records.
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try { Kestrel.Emulation.CrashReports.CheckLastRun(); }
+            catch (Exception error) { Kestrel.Models.Log.Write("crash reports: " + error.Message); }
+        });
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new MainWindow();

@@ -399,6 +399,44 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     public event Action? MenuRequested;
     /// The game's thread stopped on an error (logged). Raised on the session thread.
     public event Action<string>? Crashed;
+    /// The game froze (no frames for EmulationWatchdog.StallSeconds), or the window stopped answering. Raised on the
+    /// watchdog's thread. The player can wait (Recovered follows if it moves again) or end it (EndFrozen, then
+    /// CrashReports.RestartApp).
+    public event Action<EmulationWatchdog.Stall>? Stalled;
+    /// A frozen game makes frames again, after this many seconds. Raised on the watchdog's thread.
+    public event Action<int>? Recovered;
+    /// Watches this game's thread while it plays (P2).
+    public EmulationWatchdog? Watchdog { get; private set; }
+    private DateTime _started = DateTime.Now;
+    /// The newest session, so a game that froze and is still stuck keeps another from loading into the same process.
+    private static EmulatorSession? _last;
+
+    /// The game froze and the player chose to end it. Keeps its save as far as a frozen core allows (the battery
+    /// memory, read from another thread, given 3 s), writes the crash report and returns it. A frozen core can't be
+    /// unloaded: the caller then restarts Kestrel Lab (CrashReports.RestartApp).
+    public CrashReport EndFrozen()
+    {
+        var what = Watchdog?.Snapshot ?? "frozen";
+        Log.Write($"frozen: {Game.DisplayTitle} ended by the player; the emulation thread was {what}");
+        var saver = new Thread(() =>
+        {
+            try
+            {
+                if (_playedAsGuest) return;
+                var ram = Core.SaveRam;
+                if (ram.IsEmpty) return;
+                var bytes = ram.ToArray();
+                AtomicFile.Write(BatteryPath, bytes);
+                if (_dsLegacySave != null) AtomicFile.Write(_dsLegacySave, bytes);
+                Log.Write($"frozen: the game's save ({bytes.Length} bytes) was kept");
+            }
+            catch (Exception error) { Log.Write("frozen: the save couldn't be kept: " + error.Message); }
+        }) { IsBackground = true, Name = "Kestrel frozen save" };
+        saver.Start();
+        if (!saver.Join(TimeSpan.FromSeconds(3))) Log.Write("frozen: the core didn't hand over its save in time");
+        _stopping = true;
+        return CrashReports.GameFrozen(Game, _coreName, Core.Version, what, _started, IsOnline);
+    }
     /// Set when the game's thread stopped on an error, for a window that subscribes after it happened.
     public string? Fault { get; private set; }
 
@@ -450,6 +488,9 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     /// Loads the core and the game on the session's own thread. Throws with a message for the player.
     public static Task<EmulatorSession> StartAsync(Game game, ControllerManager pad, int[] padTable, IReadOnlyDictionary<string, string>? optionsOverride = null)
     {
+        // A game that froze is still stuck in its core: nothing else can load into this Kestrel Lab.
+        if (_last is { Finished: false, _stopping: true } stuck && !SpinWait.SpinUntil(() => stuck.Finished, TimeSpan.FromSeconds(5)))
+            throw new InvalidOperationException("The last game froze and is still stuck, so another game can't start. Close Kestrel Lab and open it again.");
         var dll = CoreCatalog.CorePath(game) ?? throw new InvalidOperationException(CoreCatalog.Unplayable(game.System));
         // A DS game with Nintendo Wi-Fi on plays on melonDS DS, the DS core with Wi-Fi to the internet (OnlinePlay).
         if (game.System == GameSystem.nds && optionsOverride == null && OnlinePlay.UsesDsCore(game.Id))
@@ -541,6 +582,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 TimerResolution.Release();
                 return;
             }
+            _last = session;
+            session!.StartWatching();
             // A fault in the game's thread ends the game, not the app.
             try { session!.Loop(); }
             catch (Exception error)
@@ -548,6 +591,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 Log.Write($"session {game.Path}: {error}");
                 session!._stopping = true;
                 session.Fault = error.Message;
+                CrashReports.GameStopped(game, session._coreName, session.Core.Version, error, session._started, session.IsOnline);
                 session.Crashed?.Invoke(error.Message);
             }
             finally { session!.Finish(); TimerResolution.Release(); }
@@ -580,9 +624,11 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         var lastDisplayCheck = frameStart;
         while (!_stopping)
         {
+            Watchdog?.Mark(EmulationWatchdog.Stage.work, newLoop: true);
             while (_jobs.TryDequeue(out var job)) job();
             if (_paused)
             {
+                Watchdog?.Mark(EmulationWatchdog.Stage.paused);
                 Thread.Sleep(5);
                 frameStart = _clock.Elapsed.TotalSeconds;
                 // Keeps RetroAchievements' connection alive while the game is paused.
@@ -597,12 +643,14 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
             var net = Netplay is { Active: true } online ? online : null;
             if (net != null && !net.BeforeFrame(this))
             {
+                Watchdog?.Mark(EmulationWatchdog.Stage.waiting);
                 Thread.Sleep(1);
                 frameStart = _clock.Elapsed.TotalSeconds;
                 continue;
             }
             if ((RewindHeld || PadRewindHeld) && CanRewind && net == null)
             {
+                Watchdog?.Mark(EmulationWatchdog.Stage.rewind);
                 StepBack();
                 frameStart = _clock.Elapsed.TotalSeconds;
                 continue;
@@ -627,9 +675,11 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 for (var step = 0; step < steps && !_stopping; step++)
                 {
                     var runStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+                    Watchdog?.Mark(EmulationWatchdog.Stage.core);
                     RunFrame(alone: steps == 1 && net == null);
+                    Watchdog?.Mark(EmulationWatchdog.Stage.between, frame: true);
                     net?.AfterFrame();
-                    if (_achievements) Achievements.Frame();
+                    if (_achievements) { Watchdog?.Mark(EmulationWatchdog.Stage.achievements); Achievements.Frame(); }
                     _speedRunTicks += System.Diagnostics.Stopwatch.GetTimestamp() - runStarted;
                     _speedFrames++;
                     _framesRun++;
@@ -650,6 +700,9 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
             {
                 Log.Write("run: " + error);
                 _stopping = true;
+                Fault = error.Message;
+                CrashReports.GameStopped(Game, _coreName, Core.Version, error, _started, IsOnline);
+                Crashed?.Invoke(error.Message);
                 break;
             }
 
@@ -726,6 +779,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 if (frameStart > now)
                 {
                     // Sleep most of the way (1 ms timer resolution), then spin the last stretch for an even pace.
+                    Watchdog?.Mark(EmulationWatchdog.Stage.sleeping);
                     while (!_stopping && frameStart - _clock.Elapsed.TotalSeconds > 0.002) Thread.Sleep(1);
                     while (!_stopping && frameStart > _clock.Elapsed.TotalSeconds) Thread.SpinWait(64);
                 }
@@ -949,6 +1003,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     /// Shuts down on this thread, where the core has always run: after the loop ends, and after a fault too.
     private void Finish()
     {
+        Watchdog?.Mark(EmulationWatchdog.Stage.stopped);
+        Watchdog?.Dispose();
         DiscordPresence.Stopped();
         WiiMotion.Configure(null, null);
         LibretroCore.Rumble = null;
@@ -969,6 +1025,25 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         if (_audioDevice != 0) Sdl.SDL_CloseAudioDevice(_audioDevice);
         _audioDevice = 0;
         try { Core.Dispose(); } catch (Exception error) { Log.Write("core: " + error.Message); }
+        // Closed (normally, or after an error that was reported): not a crash at the next start.
+        CrashReports.GameClosed();
+    }
+
+    /// Starts the watchdog and the "a game is running" record, on the session's thread just before its loop.
+    private void StartWatching()
+    {
+        _started = DateTime.Now;
+        CrashReports.GameStarted(Game, _coreName, Core.Version, IsOnline);
+        var watchdog = new EmulationWatchdog(
+            () => $"{Game.DisplayTitle} on {_coreName}, {(DateTime.Now - _started).TotalMinutes:0.#} min in" + (IsOnline ? ", online" : ""),
+            action => Avalonia.Threading.Dispatcher.UIThread.Post(action));
+        watchdog.Stalled += stall =>
+        {
+            if (stall == EmulationWatchdog.Stall.noFrames) CrashReports.GameFroze(watchdog.Snapshot);
+            Stalled?.Invoke(stall);
+        };
+        watchdog.Recovered += seconds => Recovered?.Invoke(seconds);
+        Watchdog = watchdog;
     }
 
     /// Linear resampling from the core's rate to the output's 48 kHz, with the game volume.
