@@ -487,7 +487,10 @@ public sealed class EmulatorSession : IDisposable, Netplay.INetplayGame
                 core.Axis = session.GameAxis;
                 core.UsesComputerInput = game.System.HasKeyboard() || game.System.UsesMouse();
                 LibretroCore.Computer.ReleaseAll();
-                core.Start(content);
+                // A game on several discs starts from a playlist of them, on cores that read one.
+                var playlist = DiscSets.Playlist(game);
+                if (playlist != null && !core.Opens("m3u")) { Log.Write($"discs: {coreName} takes no playlist, so only the first disc is in"); playlist = null; }
+                core.Start(playlist ?? content);
                 SaveStateStore.Playing(game.Id, coreName, game.System, core.Version);
                 session.RefreshFastSpeed();
                 DiscordPresence.Playing(game);

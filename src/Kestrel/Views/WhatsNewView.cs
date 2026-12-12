@@ -15,12 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.History, "Save history",
-            "Each time you close a game, a copy of its own save is kept. The game's page has Save history: go back to an earlier save, name the ones that matter, or delete them."),
-        (Icons.Rewind, "Rewind on more consoles",
-            "Nintendo 64, GameCube, Wii, PSP, Dreamcast and Saturn games rewind now. Hold Backspace, or use the pause menu."),
-        (Icons.Search, "Browse by year and developer",
-            "The library can show one year, a decade or one developer, beside genre. Each game's page shows who made it."),
+        (Icons.Disc, "Multi-disc games in one place",
+            "PlayStation, GameCube, Dreamcast and Saturn games on several discs are one game in your library, with one memory card. Change disc is in the pause menu."),
+        (Icons.Sync, "One tile for every version",
+            "The same game from another region or of another revision is shown once. Switch between them on its page, or turn this off in Settings › Library."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

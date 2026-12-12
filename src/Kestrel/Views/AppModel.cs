@@ -204,6 +204,7 @@ public sealed class AppModel
             try { Sync.WifiSyncServer.Start(); }
             catch (Exception error) { Models.Log.Write("wifi sync: " + error.Message); }
         }
+        Library.DiscsFolded += _ => Window.ShowToast("Put the discs of multi-disc games together. Change disc is in the pause menu.");
         Library.DuplicatesRemoved += count => Window.ShowToast(count == 1 ? "Removed a duplicate game" : $"Removed {count} duplicate games");
 
     }

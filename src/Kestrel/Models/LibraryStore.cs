@@ -215,6 +215,8 @@ public sealed class AppSettings
     /// Versions of a game's own save kept as it's closed (SaveVault); 0 is off. Named ones aren't counted.
     public int SaveVersionsKept { get; set; } = 20;
     public static readonly int[] SaveVersionsKeptChoices = { 0, 10, 20, 50 };
+    /// A game's regions and revisions shown as one in the library (DiscSets.OnePerGame).
+    public bool GroupVersions { get; set; } = true;
     /// A game goes on from its newest save state when it starts, and is saved as it's left.
     public bool ResumeGames { get; set; }
     /// Games open in a window instead of full screen (F11 changes it while playing).
@@ -383,7 +385,7 @@ public sealed class LibraryStore
     }
 
     /// Every file the library already accounts for: each game's own file and the copies folded into it.
-    public IEnumerable<string> KnownPaths => Games.SelectMany(game => game.OtherCopies is { } others ? others.Prepend(game.Path) : new[] { game.Path });
+    public IEnumerable<string> KnownPaths => Games.SelectMany(game => new[] { game.Path }.Concat(game.OtherCopies ?? new()).Concat(game.MoreDiscs ?? new()));
 
     /// Adds every game file under a folder (and its subfolders). Files already in the library are kept as they are.
     /// The games in a folder that aren't listed yet; run off the UI thread, then Add them on it (the list is the UI's).
@@ -653,7 +655,7 @@ public sealed class LibraryStore
             catch (IOException) { }
         }
         // Duplicates are looked for every time: a second dump of the same edition needs no new hashes to match.
-        Dispatcher.UIThread.Post(() => { if (changed) NotifyChanged(); RemoveDuplicates(); });
+        Dispatcher.UIThread.Post(() => { if (changed) NotifyChanged(); RemoveDuplicates(); FoldDiscs(); });
     });
 
     /// Tags in a file name that don't make a different edition: a re-release or a budget reprint is the same game.
@@ -676,6 +678,24 @@ public sealed class LibraryStore
             .OrderBy(t => t, StringComparer.Ordinal);
         return game.Title.Trim().ToLowerInvariant() + "|" + string.Join(",", tags);
     }
+
+    /// Fewer entries, the same games: a game's discs in one (DiscSets).
+    private void FoldDiscs()
+    {
+        var gone = DiscSets.Fold(Games.ToList());
+        if (gone.Count == 0) return;
+        foreach (var game in gone)
+        {
+            Games.Remove(game);
+            foreach (var collection in Collections) collection.GameIds.Remove(game.Id);
+        }
+        SaveCollections();
+        NotifyChanged();
+        Save();
+        DiscsFolded?.Invoke(gone.Count);
+    }
+
+    public event Action<int>? DiscsFolded;
 
     private void RemoveDuplicates()
     {

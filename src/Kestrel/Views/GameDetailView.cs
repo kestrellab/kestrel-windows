@@ -123,6 +123,7 @@ public sealed class GameDetailView : IPage
         }
         if (game.PlaySeconds > 0) Chip(Icons.Hourglass, $"{Game.PlaytimeText(game.PlaySeconds)} played");
         Chip(Icons.Drive, game.SizeText);
+        if (game.MoreDiscs is { Count: > 0 } discs) Chip(Icons.Disc, $"{discs.Count + 1} discs");
         if (game.FactsText is string facts) Chip(Icons.Info, facts);
         if (!string.IsNullOrEmpty(game.Developer)) Chip(Icons.Code, game.Developer!);
         Chip(Icons.Calendar, $"Added {game.AddedAt.ToLocalTime():MMM d, yyyy}");
@@ -148,6 +149,13 @@ public sealed class GameDetailView : IPage
         _focus = _focusables.Count - 1;
 
         var cells = new UniformGrid { Columns = 2, Margin = new Thickness(-5) };
+        // The same game from another region or of another revision: each keeps its own saves and settings.
+        if (_app.Settings.GroupVersions && DiscSets.Versions(game, _app.Library.Games) is { Count: > 1 } editions)
+        {
+            var at = editions.IndexOf(game);
+            cells.Children.Add(Focusable(Cell($"{DiscSets.VersionLabel(game)} · version {at + 1} of {editions.Count}", Icons.Sync),
+                () => _app.Window.ShowSheet(new GameDetailView(_app, editions[(at + 1) % editions.Count])), 18, 1.03).Pad(5, 5, 5, 5));
+        }
         var external = Emulation.ExternalEmulator.For(game.System);
         cells.Children.Add(Focusable(Cell(external != null ? $"{external.Name} folder" : "Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));

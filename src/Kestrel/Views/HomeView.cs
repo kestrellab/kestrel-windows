@@ -101,6 +101,7 @@ public sealed class HomeView : IPage
             .Where(InYear)
             .Where(game => _developer == null || string.Equals(game.Developer, _developer, StringComparison.CurrentCultureIgnoreCase))
             .Where(game => _query.Length == 0 || game.DisplayTitle.Contains(_query, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        if (_app.Settings.GroupVersions) games = DiscSets.OnePerGame(games);
         var page = new StackPanel { Spacing = 26, Margin = new Thickness(0, 0, 0, 40) };
         page.Children.Add(KTheme.Display("Library", 34).With(t => t.Margin = new Thickness(20, 0, 20, -12)));
         if (_app.Library.Games.Count == 0)

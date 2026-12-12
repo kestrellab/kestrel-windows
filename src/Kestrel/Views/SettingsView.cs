@@ -413,6 +413,12 @@ public sealed partial class SettingsView : IPage
             "Consoles with more than one engine. Games use the console's choice unless they choose their own in Game settings › Core, while paused. Save states made on one core don't load on another.",
             coreSystems.Select(system => Row(system.Name(), Chevron(Emulation.CoreChoice.DefaultTitle(system)),
                 () => { _detail = CoresPrefix + system.RawValue(); _focus = 0; Build(); }, Icons.Controller)).ToArray()));
+        var grouped = new ToggleSwitch { IsChecked = settings.GroupVersions, OnContent = null, OffContent = null };
+        grouped.IsCheckedChanged += (_, _) => { settings.GroupVersions = grouped.IsChecked == true; settings.Save(); _app.Library.NotifyChanged(); };
+        if (Shows("Library")) form.Children.Add(Section(null,
+            "A game you have from several regions or in several revisions is shown once; its page switches between them. Each keeps its own saves.",
+            Row("Group versions of a game", grouped, () => grouped.IsChecked = !(grouped.IsChecked == true))));
+
         if (Shows("Library")) form.Children.Add(Section("Box art",
             "Covers are looked up by the game's name in the libretro-thumbnails collection on GitHub; only the name is sent. Your own picture wins: put a PNG or JPG with the same name beside the game, or in the Covers folder in the data folder.",
             Row("Find box art online", covers, () => covers.IsChecked = !(covers.IsChecked == true)),

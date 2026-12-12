@@ -25,6 +25,9 @@ public sealed class Game
     /// same edition such as a CHD and a BIN/CUE). Scans skip them so they don't come back as separate games.
     public List<string>? OtherCopies { get; set; }
 
+    /// The other discs of a game on several, in order after `Path` (DiscSets).
+    public List<string>? MoreDiscs { get; set; }
+
     /// The game's own ID as its emulator reported it while playing (a GameCube/Wii disc ID, a 3DS title ID), for
     /// files whose ID can't be read without the emulator (GCZ, WBFS, encrypted 3DS games). Texture packs use it.
     public string? MediaId { get; set; }
