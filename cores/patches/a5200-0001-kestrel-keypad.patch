@@ -1,0 +1,40 @@
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index f0fc879..85c5733 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -952,9 +952,26 @@ static unsigned a5200_get_analog_numpad_key(int input_x, int input_y)
+    return 0;
+ }
+ 
++/* Kestrel Lab: the app's on-screen keypad presses the 5200 keypad through
++ * the keyboard's number row (1-9, 0, minus for *, equals for #), as it does
++ * for the Jaguar. Returns the key's code, or 0 when none is down. */
++static unsigned a5200_keyboard_keypad(void)
++{
++   static const unsigned keys[12]  = { RETROK_1, RETROK_2, RETROK_3, RETROK_4, RETROK_5, RETROK_6,
++                                       RETROK_7, RETROK_8, RETROK_9, RETROK_MINUS, RETROK_0, RETROK_EQUALS };
++   static const unsigned codes[12] = { AKEY_5200_1, AKEY_5200_2, AKEY_5200_3, AKEY_5200_4, AKEY_5200_5, AKEY_5200_6,
++                                       AKEY_5200_7, AKEY_5200_8, AKEY_5200_9, AKEY_5200_ASTERISK, AKEY_5200_0, AKEY_5200_HASH };
++   size_t i;
++   for (i = 0; i < 12; i++)
++      if (input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, keys[i]))
++         return codes[i];
++   return 0;
++}
++
+ static void update_input(void)
+ {
+    size_t pad_idx;
++   unsigned keyboard_key;
+ 
+    key_code   = 0;
+    key_shift  = 0;
+@@ -1092,6 +1109,8 @@ static void update_input(void)
+          key_code += AKEY_5200_3;
+       else if (joypad_bits & (1 << RETRO_DEVICE_ID_JOYPAD_L3))
+          key_code += AKEY_5200_7;
++      else if ((keyboard_key = a5200_keyboard_keypad()) != 0)
++         key_code += keyboard_key;
+       else if (input_hack != INPUT_HACK_DUAL_STICK)
+       {
+          /* If dual stick hack is disabled, right analog

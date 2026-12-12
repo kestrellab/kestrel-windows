@@ -593,6 +593,7 @@ public sealed unsafe class LibretroCore : IDisposable
         _current = this;
         CollectGpuFrame();
         if (UsesComputerInput) Computer.Poll(_keyboardEvent);
+        else if (UsesKeypad) Computer.Poll(null);
         _vk?.BeginFrame();
         _run();
         _vk?.EndFrame();
@@ -601,6 +602,9 @@ public sealed unsafe class LibretroCore : IDisposable
     /// The keyboard and mouse of a home computer, for the systems that have them (set before the game starts).
     public static readonly ComputerInput Computer = new();
     public bool UsesComputerInput { get; set; }
+    /// The console's controller has a keypad (Keypads): its keys are polled as keyboard keys. A core's own keyboard
+    /// callback isn't called, as it would press them a second time.
+    public bool UsesKeypad { get; set; }
     /// The core's retro_keyboard_event_t, if it registered one.
     private delegate* unmanaged[Cdecl]<byte, uint, uint, ushort, void> _keyboardEvent;
 
@@ -1242,7 +1246,7 @@ public sealed unsafe class LibretroCore : IDisposable
                 return id < 16 && (buttons & (1 << (int)id)) != 0 ? (short)1 : (short)0;
             case DeviceAnalog:
                 return index < 2 && id < 2 ? core.Axis((int)port, (int)index, (int)id) : (short)0;
-            case DeviceKeyboard when core.UsesComputerInput:
+            case DeviceKeyboard when core.UsesComputerInput || core.UsesKeypad && port == 0:
                 return Computer.Key(id);
             case DeviceMouse when core.UsesComputerInput && port == 0:
                 return Computer.Mouse(id);

@@ -15,14 +15,14 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Arcade games know themselves",
-            "Arcade sets are recognised by their ROMs and get their real titles, even when the zip is renamed. A game's page says which files it still needs."),
-        (Icons.Key, "Neo Geo, arcade and NAOMI system files",
-            "Settings › System files now takes the Neo Geo's BIOS, arcade BIOS and device sets, and arcade discs. NAOMI disc games find their disc."),
-        (Icons.Music, "Your own menu music",
-            "Add up to three of your songs in Settings › Display › Menu music."),
-        (Icons.Info, "Cheats that freeze a game",
-            "If a game froze with cheats on, Kestrel Lab offers to turn them off the next time you play it."),
+        (Icons.Grid, "Number keypads",
+            "Jaguar, Intellivision, ColecoVision and Atari 5200 games: the number keys press the controller's keypad, and the pause menu has it for a controller."),
+        (Icons.Rewind, "Rewind on more consoles",
+            "Arcade, Neo Geo CD and Jaguar games rewind too. It turns itself off in a game that can't keep up."),
+        (Icons.Sliders, "Fill screen",
+            "Game settings › Aspect ratio can stretch the picture over the whole window."),
+        (Icons.Music, "Music from other apps",
+            "Skip, play or pause your music from the quick menu with a controller."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

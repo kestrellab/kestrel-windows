@@ -1,0 +1,39 @@
+diff --git a/src/libretro.c b/src/libretro.c
+index 5c135ab..ffc9fcb 100644
+--- a/src/libretro.c
++++ b/src/libretro.c
+@@ -1059,6 +1059,34 @@ static void update_input(void)
+ 	joypad1[15] = InputState(1, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
+ 	joypad1[16] = InputState(1, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
+ 	joypad1[17] = InputState(1, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
++
++	/* Kestrel Lab: the app's on-screen keypad presses the left player's keypad through the keyboard's
++	 * number row (1-9, 0, minus for Clear, equals for Enter), as it does for the Jaguar. Polled here
++	 * because the app has no keyboard callback; the key is held for as long as it is reported down. */
++	{
++		static const unsigned keypad_keys[12] = { RETROK_1, RETROK_2, RETROK_3, RETROK_4, RETROK_5, RETROK_6,
++		                                          RETROK_7, RETROK_8, RETROK_9, RETROK_MINUS, RETROK_0, RETROK_EQUALS };
++		static bool keypad_held = false;
++		int k;
++		int found = -1;
++		for (k = 0; k < 12; k++)
++		{
++			if (InputState(0, RETRO_DEVICE_KEYBOARD, 0, keypad_keys[k])) { found = k; break; }
++		}
++		if (found >= 0)
++		{
++			keyboardState = keypadStates[found];
++			keyboardDown = true;
++			keyboardChange = true;
++			keypad_held = true;
++		}
++		else if (keypad_held)
++		{
++			keypad_held = false;
++			keyboardDown = false;
++			keyboardChange = false;
++		}
++	}
+ }
+ 
+ static void check_variables(bool first_run)

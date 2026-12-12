@@ -379,7 +379,9 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     /// Consoles whose states run to megabytes (P3): their checkpoints go to DeltaRewindHistory, spaced by how long the
     /// core takes to save and taken when a frame has time to spare. KESTREL_REWIND=0 turns it off (for comparing speed).
     private bool LargeRewind => _largeRewind ??= (Game.System is GameSystem.n64 or GameSystem.psp or GameSystem.dreamcast
-        or GameSystem.saturn or GameSystem.gamecube or GameSystem.wii) && Environment.GetEnvironmentVariable("KESTREL_REWIND") != "0";
+        or GameSystem.saturn or GameSystem.gamecube or GameSystem.wii
+        // MAME's depend on the game's board; Geolith's CD states are about 7 MB and Virtual Jaguar's 2.5 MB.
+        or GameSystem.arcade or GameSystem.neoGeoCD or GameSystem.jaguar) && Environment.GetEnvironmentVariable("KESTREL_REWIND") != "0";
     private bool? _largeRewind;
     private readonly DeltaRewindHistory _large = new();
     /// The frame the next large checkpoint is due, and the frames between them (from the time a save takes).
@@ -543,6 +545,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = session.GameAxis;
                 core.UsesComputerInput = game.System.HasKeyboard() || game.System.UsesMouse();
+                // Online, only the controllers' buttons travel, so a keypad key would put the games out of step.
+                core.UsesKeypad = game.System.HasKeypad() && !online.IsOn;
                 LibretroCore.Computer.ReleaseAll();
                 // A game on several discs starts from a playlist of them, on cores that read one.
                 var playlist = DiscSets.Playlist(game);

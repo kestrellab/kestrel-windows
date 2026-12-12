@@ -9,7 +9,7 @@ namespace Kestrel.Views;
 /// controller. A small panel hanging from the top-right controls.
 public sealed class QuickPanel : IPage
 {
-    private enum Row { game, sounds, music, keepAwake, layout }
+    private enum Row { game, sounds, music, player, keepAwake, layout }
 
     private readonly AppModel _app;
     private readonly Border _root;
@@ -56,6 +56,7 @@ public sealed class QuickPanel : IPage
         _rows.Children.Add(Level(Row.game, "Game", Icons.Controller, _app.Settings.GameLevel, value => _app.Settings.GameLevel = value));
         _rows.Children.Add(Level(Row.sounds, "Sounds", Icons.Waveform, _app.Settings.SoundLevel, value => _app.Settings.SoundLevel = value));
         _rows.Children.Add(Level(Row.music, "Music", Icons.Music, _app.Settings.MusicLevel, value => { _app.Settings.MusicLevel = value; _app.Audio.MusicChanged(); }));
+        _rows.Children.Add(Player());
         var toggles = new UniformGrid { Columns = 2 };
         toggles.Children.Add(Toggle(Row.keepAwake, "Keep awake", _app.Settings.KeepAwake ? "On" : "Off", Icons.Moon, ToggleKeepAwake).Pad(0, 0, 5, 0));
         toggles.Children.Add(Toggle(Row.layout, "Layout", AppSettings.LayoutLabel(_app.Settings.Layout), Icons.Grid, () => _app.CycleLayout()).Pad(5, 0, 0, 0));
@@ -105,6 +106,31 @@ public sealed class QuickPanel : IPage
         });
     }
 
+    /// The player app's button a controller is on: back, play or pause, next.
+    private int _playerAt = 1;
+
+    /// Music from another app (Spotify, a browser): the keyboard's media keys, for a controller or the mouse (iOS
+    /// MusicTransportControls).
+    private Control Player()
+    {
+        var buttons = new UniformGrid { Columns = 3 };
+        var glyphs = new[] { Icons.Rewind, Icons.Play, Icons.FastForward };
+        for (var i = 0; i < glyphs.Length; i++)
+        {
+            var index = i;
+            var chosen = _selection == (int)Row.player && _playerAt == i && _app.Pad.IsConnected;
+            var button = new Border
+            {
+                Child = KTheme.Icon(glyphs[i], 15), Height = 36, Margin = new Thickness(3, 0), CornerRadius = new CornerRadius(10),
+                Background = KTheme.Tint(chosen ? 0.22 : 0.07),
+            }.Tap(() => { _selection = (int)Row.player; _playerAt = index; MediaKeys.Press(index); Build(); });
+            ToolTip.SetTip(button, new[] { "Previous song", "Play or pause", "Next song" }[i]);
+            buttons.Children.Add(button);
+        }
+        var label = KTheme.Body("Music from other apps", 13, FontWeight.SemiBold, 0.8);
+        return RowBackground(Row.player, UI.VStack(8, label, buttons));
+    }
+
     private void ToggleKeepAwake()
     {
         _app.Settings.KeepAwake = !_app.Settings.KeepAwake;
@@ -123,7 +149,7 @@ public sealed class QuickPanel : IPage
         switch (command)
         {
             case PadCommand.up:
-                _selection = _selection == (int)Row.layout ? (int)Row.music : Math.Max(0, _selection - 1);
+                _selection = _selection == (int)Row.layout ? (int)Row.player : Math.Max(0, _selection - 1);
                 Build();
                 break;
             case PadCommand.down:
@@ -140,6 +166,7 @@ public sealed class QuickPanel : IPage
                         _app.Settings.MusicLevel = Math.Clamp(Math.Round((_app.Settings.MusicLevel + step) * 10) / 10, 0, 1);
                         _app.Audio.MusicChanged();
                         break;
+                    case Row.player: _playerAt = Math.Clamp(_playerAt + (command == PadCommand.left ? -1 : 1), 0, 2); break;
                     case Row.keepAwake when command == PadCommand.right: _selection = (int)Row.layout; break;
                     case Row.layout when command == PadCommand.left: _selection = (int)Row.keepAwake; break;
                 }
@@ -149,12 +176,30 @@ public sealed class QuickPanel : IPage
             case PadCommand.confirm:
                 if (_selection == (int)Row.keepAwake) ToggleKeepAwake();
                 else if (_selection == (int)Row.layout) _app.CycleLayout();
+                else if (_selection == (int)Row.player) MediaKeys.Press(_playerAt);
                 Build();
                 break;
             case PadCommand.back or PadCommand.menu:
                 _app.Window.TogglePanel();
                 break;
         }
+    }
+}
+
+/// The keyboard's media keys, which Windows passes to the app that plays music.
+public static class MediaKeys
+{
+    [DllImport("user32.dll")]
+    private static extern void keybd_event(byte key, byte scan, uint flags, nuint extra);
+
+    private const uint Extended = 1, Up = 2;
+
+    /// 0 the previous song, 1 play or pause, 2 the next song.
+    public static void Press(int button)
+    {
+        var key = button switch { 0 => (byte)0xB1, 2 => (byte)0xB0, _ => (byte)0xB3 };
+        keybd_event(key, 0, Extended, 0);
+        keybd_event(key, 0, Extended | Up, 0);
     }
 }
 

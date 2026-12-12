@@ -13,7 +13,7 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, undoLoad, screenshot, record, disc, settings, cheats, playerOne, achievements, online }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, undoLoad, screenshot, record, disc, settings, cheats, playerOne, achievements, online, keypad }
     /// The cheats panel (iOS GameCheatsView): three actions, then the game's cheats.
     private List<GameCheat>? _cheats;
     private int _cheatIndex;
@@ -47,6 +47,10 @@ public sealed class PlayerWindow : Window
     private (int current, int count) _discs;
     /// The save picker (iOS "Saves"): the newest states, three across.
     private List<SaveSlot>? _picking;
+    /// The keypad key chosen while the pause menu's keypad is open.
+    private int? _keypadIndex;
+    /// The keypad works in this game; not online, where only the controllers' buttons travel.
+    private bool KeypadHere => _session.Core.UsesKeypad && _session.Netplay == null;
     private int _pickIndex;
     private const int PickColumns = 4, PickLimit = 60;
     /// Saves marked in the picker (X or Space), for Delete to remove together.
@@ -590,6 +594,7 @@ public sealed class PlayerWindow : Window
             return;
         }
         if (KeyboardButton(e.Key) is int id) { _app.Pad.SetKeyboardButton(id, true); return; }
+        if (KeypadHere && Keypads.Index(e.Key) is int keypadKey) { Keypads.Set(keypadKey, true); return; }
         // Keys the player hasn't given to a button: Tab fast-forwards, Backspace rewinds, while held.
         if (e.Key == Key.Tab) _session.FastForwardHeld = true;
         if (e.Key == Key.Back) _session.RewindHeld = true;
@@ -601,6 +606,7 @@ public sealed class PlayerWindow : Window
         if (_computerKeys) { LibretroCore.Computer.SetKey(e.Key, false); _app.Pad.KeyUp(e.Key); return; }
         _app.Pad.KeyUp(e.Key);
         if (KeyboardButton(e.Key) is int id) _app.Pad.SetKeyboardButton(id, false);
+        if (KeypadHere && Keypads.Index(e.Key) is int keypadKey) Keypads.Set(keypadKey, false);
         if (e.Key == Key.Tab) _session.FastForwardHeld = false;
         if (e.Key == Key.Back) _session.RewindHeld = false;
     }
@@ -618,6 +624,7 @@ public sealed class PlayerWindow : Window
         _selected = PauseItem.resume;
         _confirmRestart = _confirmExit = false;
         _picking = null;
+        _keypadIndex = null;
         _settingRows = null;
         _coreOptions = null;
         _controlsOpen = false;
@@ -754,7 +761,11 @@ public sealed class PlayerWindow : Window
         var identity = UI.HStack(12, cover, UI.VStack(3, system, title).With(s => s.VerticalAlignment = VerticalAlignment.Center));
 
         Control actions;
-        if (_cheats != null)
+        if (_keypadIndex is int chosenKey)
+        {
+            actions = KeypadPanel(chosenKey);
+        }
+        else if (_cheats != null)
         {
             actions = CheatsPanel();
         }
@@ -954,7 +965,12 @@ public sealed class PlayerWindow : Window
                     b.Background = KTheme.Tint(0.045);
                     b.Tag = "plain";
                 }) : null;
-            actions = UI.VStack(6, resume, heading, top, saves, undoRow, time, capture, discRow, settingsRow, achievementsRow, onlineRow, playerRow, hint);
+            Control? keypadRow = KeypadHere ? ActionRow(PauseItem.keypad, "Keypad", Icons.Grid).With(b =>
+            {
+                b.Background = KTheme.Tint(0.045);
+                b.Tag = "plain";
+            }) : null;
+            actions = UI.VStack(6, resume, heading, top, saves, undoRow, time, capture, keypadRow, discRow, settingsRow, achievementsRow, onlineRow, playerRow, hint);
         }
 
         var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
@@ -1621,7 +1637,8 @@ public sealed class PlayerWindow : Window
         switch (_settingRows[_settingIndex])
         {
             case SettingRow.aspect:
-                var modes = Enum.GetValues<GamePreferences.AspectMode>();
+                // The 3DS's two screens have a layout of their own to fill the window with.
+                var modes = Enum.GetValues<GamePreferences.AspectMode>().Where(m => m != GamePreferences.AspectMode.fill || system != GameSystem.n3ds).ToArray();
                 _prefs.Aspect = modes[(Array.IndexOf(modes, _prefs.Aspect) + step + modes.Length) % modes.Length];
                 break;
             case SettingRow.smooth: _prefs.SmoothPixels = !_prefs.SmoothPixels; break;
@@ -1866,6 +1883,7 @@ public sealed class PlayerWindow : Window
         RenderOptions.SetBitmapInterpolationMode(_image, _prefs.SmoothPixels ? BitmapInterpolationMode.HighQuality : BitmapInterpolationMode.None);
         _screen.Pixels = _prefs.WholePixels && _gpu == null && _bitmap != null ? _bitmap.PixelSize : default;
         _screen.Placement = Placement;
+        _screen.Fill = _prefs.Aspect == GamePreferences.AspectMode.fill && _session.Game.System != GameSystem.n3ds;
         if (_prefs.AspectRatio is double ratio) _screen.Aspect = ratio;
         else if (_session.Core.AspectRatio > 0) _screen.Aspect = _session.Core.AspectRatio;
     }
@@ -1902,6 +1920,47 @@ public sealed class PlayerWindow : Window
         if (!_marked.Remove(id)) _marked.Add(id);
         _confirmDelete = false;
         BuildPauseCard();
+    }
+
+    /// The console's keypad, for a controller or the mouse: the chosen key is pressed as the game goes on.
+    private Control KeypadPanel(int chosen)
+    {
+        var grid = new UniformGrid { Columns = 3, HorizontalAlignment = HorizontalAlignment.Center };
+        var labels = Keypads.Labels(_session.Game.System);
+        for (var i = 0; i < labels.Length; i++)
+        {
+            var index = i;
+            grid.Children.Add(new Border
+            {
+                Width = 84, Height = 52, Margin = new Thickness(3), CornerRadius = new CornerRadius(10),
+                Background = KTheme.Tint(i == chosen ? 0.12 : 0.045), BorderThickness = new Thickness(i == chosen ? 2 : 1),
+                BorderBrush = i == chosen ? new SolidColorBrush(KTheme.V) : KTheme.Tint(0.075),
+                Child = KTheme.Display(labels[i], labels[i].Length > 1 ? 14 : 19, FontWeight.Bold).With(t =>
+                {
+                    t.HorizontalAlignment = HorizontalAlignment.Center;
+                    t.VerticalAlignment = VerticalAlignment.Center;
+                }),
+            }.Tap(() => PressKeypad(index)));
+        }
+        var help = KTheme.Body($"Pick a key to press it and go back to the game. While you play, the keyboard's number keys press it too: - is {labels[9]} and = is {labels[11]}.", 11.5, opacity: 0.5);
+        help.TextWrapping = TextWrapping.Wrap;
+        return UI.VStack(8, KTheme.Display("Keypad", 17, FontWeight.SemiBold), grid, BackRow(CloseKeypad), help);
+    }
+
+    private void CloseKeypad()
+    {
+        _keypadIndex = null;
+        _selected = PauseItem.keypad;
+        BuildPauseCard();
+    }
+
+    private void PressKeypad(int index)
+    {
+        _keypadIndex = null;
+        Resume();
+        Keypads.Set(index, true);
+        // Held for a few frames, as a finger would.
+        DispatcherTimer.RunOnce(() => Keypads.Set(index, false), TimeSpan.FromMilliseconds(180));
     }
 
     private void ClosePicker()
@@ -1949,6 +2008,22 @@ public sealed class PlayerWindow : Window
         if (_placedBefore != null) { HandleAdjust(command); return; }
         if (_timeline != null) { _timeline.Handle(command); return; }
         if (_achievementList != null) { _achievementList.Handle(command); return; }
+        if (_keypadIndex is int key)
+        {
+            switch (command)
+            {
+                case PadCommand.left: if (key % 3 > 0) key--; break;
+                case PadCommand.right: if (key % 3 < 2) key++; break;
+                case PadCommand.up: if (key >= 3) key -= 3; break;
+                case PadCommand.down: if (key < 9) key += 3; break;
+                case PadCommand.confirm: PressKeypad(key); return;
+                case PadCommand.back or PadCommand.menu: CloseKeypad(); return;
+                default: return;
+            }
+            _keypadIndex = key;
+            BuildPauseCard();
+            return;
+        }
         if (_controlsOpen)
         {
             if (_capturingKey != null) return;
@@ -2041,12 +2116,13 @@ public sealed class PlayerWindow : Window
             PauseItem.rewind => (4, 1),
             PauseItem.screenshot => (5, 0),
             PauseItem.record => (5, 1),
-            PauseItem.disc => (6, 0),
-            PauseItem.settings => (7, 0),
-            PauseItem.achievements => (8, 0),
-            PauseItem.online => (9, 0),
-            PauseItem.playerOne => (10, 0),
-            _ => (7, 1),
+            PauseItem.keypad => (6, 0),
+            PauseItem.disc => (7, 0),
+            PauseItem.settings => (8, 0),
+            PauseItem.achievements => (9, 0),
+            PauseItem.online => (10, 0),
+            PauseItem.playerOne => (11, 0),
+            _ => (8, 1),
         };
         var places = _actionViews.Keys.ToList();
         var (r, c) = Place(_selected);
@@ -2059,7 +2135,7 @@ public sealed class PlayerWindow : Window
                 for (var row = r - 1; row >= 0; row--) if (Find(row, c) is PauseItem up) { _selected = up; break; }
                 break;
             case PadCommand.down:
-                for (var row = r + 1; row <= 10; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
+                for (var row = r + 1; row <= 11; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
                 break;
             case PadCommand.left: if (Find(r, c - 1) is PauseItem left && Place(left).column < c) _selected = left; break;
             case PadCommand.right: if (Find(r, c + 1) is PauseItem right && Place(right).column > c) _selected = right; break;
@@ -2105,6 +2181,10 @@ public sealed class PlayerWindow : Window
                 break;
             case PauseItem.achievements:
                 _achievementList = new AchievementsView(_session.Game, () => { _achievementList = null; _selected = PauseItem.achievements; BuildPauseCard(); }, live: true);
+                BuildPauseCard();
+                break;
+            case PauseItem.keypad:
+                _keypadIndex = 4;
                 BuildPauseCard();
                 break;
             case PauseItem.cheats:
@@ -2332,6 +2412,15 @@ public sealed class PlayerWindow : Window
             }
         }
 
+        private bool _fill;
+
+        /// The picture takes all of the space, out of shape if it must be ("Fill screen").
+        public bool Fill
+        {
+            get => _fill;
+            set { if (_fill != value) { _fill = value; InvalidateArrange(); } }
+        }
+
         private PixelSize _pixels;
 
         /// The console's own picture size, to show it at a whole number of its lines; empty to fill the window.
@@ -2355,7 +2444,7 @@ public sealed class PlayerWindow : Window
         {
             get
             {
-                if (Bounds.Width < 1 || Bounds.Height < 1) return 1;
+                if (_fill || Bounds.Width < 1 || Bounds.Height < 1) return 1;
                 var width = Math.Min(Bounds.Width, Bounds.Height * _aspect);
                 return Math.Max(Bounds.Width / width, Bounds.Height / (width / _aspect));
             }
@@ -2370,6 +2459,11 @@ public sealed class PlayerWindow : Window
 
         protected override Size ArrangeOverride(Size finalSize)
         {
+            if (_fill)
+            {
+                foreach (var child in Children) child.Arrange(Placed(new Rect(finalSize), finalSize));
+                return finalSize;
+            }
             var width = finalSize.Width;
             var height = width / _aspect;
             if (height > finalSize.Height)

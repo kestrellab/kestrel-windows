@@ -8,7 +8,7 @@ namespace Kestrel.Models;
 /// from a controller's gyro or a DSU server instead of the phone.
 public sealed class GamePreferences
 {
-    public enum AspectMode { original, standard, wide }
+    public enum AspectMode { original, standard, wide, fill }
 
     [JsonConverter(typeof(JsonStringEnumConverter<AspectMode>))]
     public AspectMode Aspect { get; set; } = AspectMode.original;
@@ -81,6 +81,7 @@ public sealed class GamePreferences
     {
         AspectMode.standard => "4:3",
         AspectMode.wide => "16:9",
+        AspectMode.fill => "Fill screen",
         _ => "Original",
     };
 
