@@ -125,7 +125,8 @@ public sealed class ShaderScreen : Control
     // MARK: The shader
 
     // Written once; SAMPLE and CHILD are filled in for the Skia the app runs on (the child shader's keyword and the
-    // sampling call changed between Skia versions).
+    // sampling call changed between Skia versions), and FETCH[t] reads the console pixel t. The app's Skia can't sample
+    // a child inside a helper function (the GPU program fails to build), so every read is in main.
     private const string Source = """
         CHILD image;
         uniform float2 source;  // the console's pixels
@@ -137,17 +138,10 @@ public sealed class ShaderScreen : Control
         // The older Skia lacks smoothstep, fract and mod.
         float ease(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
 
-        float3 fetch(float2 t) {
-            t = clamp(t, float2(0.0), source - float2(1.0));
-            return float3(SAMPLE(t + float2(0.5)).rgb);
-        }
-
-        // One console line's light at this height: wider for brighter lines.
-        float3 beam(float2 base, float offset, float fx, float y) {
-            float row = base.y + offset;
-            float3 c = mix(fetch(float2(base.x, row)), fetch(float2(base.x + 1.0, row)), fx);
+        // One console line's light at distance d (in lines) from its centre: wider for brighter lines.
+        float3 beam(float3 a, float3 b, float fx, float d) {
+            float3 c = mix(a, b, fx);
             c = c * c;
-            float d = y - 0.5 - row;
             float l = max(max(c.r, c.g), c.b);
             float sigma = mix(0.2, 0.42, l);
             return c * exp(-d * d / (2.0 * sigma * sigma)) / (sigma * 2.5066);
@@ -162,10 +156,15 @@ public sealed class ShaderScreen : Control
                 float lines = size.y * pixel / source.y;   // screen pixels a console line covers
                 float2 base = floor(s - float2(0.5));
                 float fx = ease(0.2, 0.8, s.x - 0.5 - base.x);
+                float d = s.y - 0.5 - base.y;
                 if (lines >= 2.0) {
-                    col = beam(base, -1.0, fx, s.y) + beam(base, 0.0, fx, s.y) + beam(base, 1.0, fx, s.y) + beam(base, 2.0, fx, s.y);
+                    col = beam(FETCH[float2(base.x, base.y - 1.0)], FETCH[float2(base.x + 1.0, base.y - 1.0)], fx, d + 1.0)
+                        + beam(FETCH[base], FETCH[float2(base.x + 1.0, base.y)], fx, d)
+                        + beam(FETCH[float2(base.x, base.y + 1.0)], FETCH[float2(base.x + 1.0, base.y + 1.0)], fx, d - 1.0)
+                        + beam(FETCH[float2(base.x, base.y + 2.0)], FETCH[float2(base.x + 1.0, base.y + 2.0)], fx, d - 2.0);
                 } else {
-                    float3 c = mix(fetch(float2(base.x, floor(s.y))), fetch(float2(base.x + 1.0, floor(s.y))), fx);
+                    float row = floor(s.y);
+                    float3 c = mix(FETCH[float2(base.x, row)], FETCH[float2(base.x + 1.0, row)], fx);
                     col = c * c;
                 }
                 // Aperture grille: one screen pixel of each colour.
@@ -180,7 +179,7 @@ public sealed class ShaderScreen : Control
             } else {
                 // LCD: each console pixel a cell, with a thin gap around it.
                 float2 t = floor(s);
-                col = fetch(t);
+                col = FETCH[t];
                 float cell = min(size.x * pixel / source.x, size.y * pixel / source.y);
                 if (cell >= 2.5) {
                     float2 f = s - t;
@@ -206,7 +205,8 @@ public sealed class ShaderScreen : Control
             ("in shader", "sample(image, "),
         })
         {
-            var text = Source.Replace("CHILD", child).Replace("SAMPLE(", sample.EndsWith(' ') ? sample : sample + "(");
+            var text = System.Text.RegularExpressions.Regex.Replace(Source, @"FETCH\[(.*?)\]", "float3(SAMPLE(clamp($1, float2(0.0), source - float2(1.0)) + float2(0.5)).rgb)")
+                .Replace("CHILD", child).Replace("SAMPLE(", sample.EndsWith(' ') ? sample : sample + "(");
             try
             {
                 var effect = SKRuntimeEffect.Create(text, out var error);
