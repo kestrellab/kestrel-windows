@@ -52,8 +52,16 @@ public static class SyncConsoles
     /// A system file (or a whole firmware) another device has.
     public sealed record Item(string Group, string System, long Size, bool Here, bool Arrived)
     {
+        /// The device that offers it without having uploaded it, and the hash of each of its files, to ask for it.
+        public string? Device { get; init; }
+        public Dictionary<string, string> Hashes { get; init; } = new();
         public string Title => SyncConsoles.Title(Group);
     }
+
+    /// This PC's own system files, to choose which to send.
+    public static List<Item> Mine() => SyncBios.Local().GroupBy(f => Group(f.Key))
+        .Select(set => new Item(set.Key, Of(set.First().Key), set.Sum(f => new FileInfo(f.Value).Length), true, true))
+        .OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).ToList();
 
     /// The other devices' system files this PC can use, each once: from the first device whose copy has all arrived, as
     /// installing does.
@@ -71,6 +79,10 @@ public static class SyncConsoles
                 result[set.Key] = new Item(set.Key, Of(set.First().Key), blobs.Values.Sum(b => b.Size), Installed(set.Key), have >= need);
             }
         }
+        foreach (var (writer, device, offers) in library.Offers.Where(o => o.Writer != own))
+            foreach (var set in offers.Files.Where(f => SyncBios.LocalPath(f.Key) != null).GroupBy(f => Group(f.Key)))
+                result.TryAdd(set.Key, new Item(set.Key, Of(set.First().Key), set.Sum(f => f.Value.Size), Installed(set.Key), false)
+                    { Device = device, Hashes = set.ToDictionary(f => f.Key, f => f.Value.Hash) });
         return result.Values.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).ToList();
     }
 }

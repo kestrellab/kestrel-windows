@@ -85,13 +85,29 @@ public sealed class AppModel
         var games = Library.Games.ToList();
         var send = Settings.SyncSendGames.ToHashSet();
         var busy = _playing is Guid id ? new HashSet<Guid> { id } : new HashSet<Guid>();
+        var ask = new Sync.SyncAsk
+        {
+            SendFiles = Settings.SyncSendFiles.ToHashSet(), OfferGames = Settings.SyncOfferGames, WantGames = Settings.SyncWantGames.ToHashSet(),
+            WantFiles = new Dictionary<string, string>(Settings.SyncWantFiles), Added = Settings.SyncAdded.ToHashSet(),
+            PairedPhones = Sync.SyncServed.Hosts(Sync.SyncLibrary.Root(folder)) ? Sync.WifiSyncServer.Phones().Count : 0,
+        };
+        if (!quiet) _cloudTried.Clear();
+        Sync.SyncReady? ready = null;
         Syncing = true;
         SyncProblem = null;
         SyncChanged?.Invoke();
         try
         {
             var result = await Task.Run(() => NewEngine(folder, writer)
-                .Run(games, busy, choice, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); }), send));
+                .Run(games, busy, choice, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); }), send, ask));
+            ready = result.Ready;
+            // What is here by now isn't asked for any more. Something asked for while this sync ran stays.
+            Settings.SyncWantGames.RemoveAll(key => ask.WantGames.Contains(key) && !ready.WantGames.Contains(key));
+            foreach (var path in ask.WantFiles.Keys.Where(p => !ready.WantFiles.ContainsKey(p))) Settings.SyncWantFiles.Remove(path);
+            Settings.SyncAdded.AddRange(ready.Here.Where(k => !Settings.SyncAdded.Contains(k)).Distinct().ToList());
+            Settings.Save();
+            CloudInLibrary = ready.InLibrary;
+            SyncOlder = ready.Older;
             SyncConflicts = result.Conflicts;
             LastSync = DateTime.Now;
             if (result.Conflicts.Count > 0) Window.ShowToast("Cloud Sync: choose a save version in Settings › Cloud Sync");
@@ -111,6 +127,62 @@ public sealed class AppModel
             SyncFraction = null;
             SyncChanged?.Invoke();
         }
+        if (ready != null) BringReady(ready);
+    }
+
+    /// Games of the cloud library this PC already has, as the last sync found them.
+    public HashSet<string> CloudInLibrary { get; private set; } = new();
+    /// Devices whose version can't ask for files, so this PC's system files are all uploaded.
+    public List<string> SyncOlder { get; private set; } = new();
+    /// Tried by itself since Kestrel Lab opened or the player last synced: one that fails isn't tried over and over.
+    private readonly HashSet<string> _cloudTried = new();
+
+    /// Adds what this PC asked for and what another device sent to it. Not while a game is played: the sync after it does.
+    private void BringReady(Sync.SyncReady ready)
+    {
+        if (_playing != null || Syncing) return;
+        var files = ready.Files.Where(f => !_cloudTried.Contains("file:" + f)).ToHashSet();
+        var room = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(AppPaths.Root))!).AvailableFreeSpace - (2L << 30);
+        var games = new List<Sync.SyncedGame>();
+        var noRoom = new List<string>();
+        foreach (var game in ready.Games.Where(g => !_cloudTried.Contains(g.Key)))
+        {
+            var size = game.Files.Values.Sum(f => f.Size);
+            _cloudTried.Add(game.Key);
+            if (size > room) { noRoom.Add(game.Title); continue; }
+            room -= size;
+            games.Add(game);
+        }
+        foreach (var file in files) _cloudTried.Add("file:" + file);
+        if (noRoom.Count > 0)
+            Window.ShowToast($"Not enough space for {(noRoom.Count == 1 ? noRoom[0] : noRoom.Count + " games")} your other device sent. Add them later in Settings › Cloud Sync.");
+        if (games.Count + files.Count > 0) _ = AddFromCloud(games, files);
+        else if (ready.Unread > 0)
+            // More of this PC's games to read before the other devices can see them all.
+            Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromMinutes(3));
+    }
+
+    /// Asks the other devices for games and system files they have and haven't uploaded. They come once one of them syncs.
+    public bool AskFor(IReadOnlyCollection<string> games, IReadOnlyDictionary<string, string> files)
+    {
+        if (!Settings.SyncBothWays)
+        {
+            Window.ShowToast("Turn on Sync saves both ways in Settings › Cloud Sync to ask your other devices for these");
+            return false;
+        }
+        foreach (var key in games)
+        {
+            if (!Settings.SyncWantGames.Contains(key)) Settings.SyncWantGames.Add(key);
+            CloudPickedGames.Remove(key);
+        }
+        foreach (var (path, hash) in files)
+        {
+            Settings.SyncWantFiles[path] = hash;
+            CloudPickedFiles.Remove(Sync.SyncConsoles.Group(path));
+        }
+        Settings.Save();
+        SyncChanged?.Invoke();
+        return true;
     }
 
     /// Downloads a game another device has into the data folder and adds it to the library.
@@ -161,6 +233,7 @@ public sealed class AppModel
                     _ = Library.HashMissingAsync();
                     done++;
                     CloudPickedGames.Remove(game.Key);
+                    if (!Settings.SyncAdded.Contains(game.Key)) { Settings.SyncAdded.Add(game.Key); Settings.Save(); }
                     if (asked == 1) Window.ShowToast(added > 0 ? $"Added {game.Title}" : $"{game.Title} is already in your library");
                 }
                 catch (Exception error)

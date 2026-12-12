@@ -49,6 +49,9 @@ public sealed record SyncCatalog(int Format, ulong Generation, Guid Writer, Dict
     /// nobody waits for them. Written by the device that forgot them; optional.
     public Dictionary<string, ulong> Forgotten { get; init; } = new();
 
+    /// The generations of the small files beside this list (SyncRequest.cs). Null: a version that doesn't know them.
+    public OnRequest? OnRequest { get; init; }
+
     public const string ConsoleKey = "console-saves";
 }
 
@@ -67,6 +70,8 @@ public sealed class SyncLibrary
     public List<DeviceCatalog> Catalogs { get; } = new();
     public Dictionary<string, SyncedGame> Games { get; } = new();
     public List<string> Problems { get; } = new();
+    /// What each device has and hasn't uploaded, which can be asked for.
+    public List<(Guid Writer, string Device, SideOffers Offers)> Offers { get; } = new();
 
     /// Where iCloud for Windows usually keeps iCloud Drive. The iPhone app's automatic sync uses its iCloud container,
     /// shown in iCloud Drive as "Kestrel", with the library in "Kestrel Lab Sync" inside it. Unverified on Windows:
@@ -162,6 +167,14 @@ public sealed class SyncLibrary
         }
     }
 
+    /// "Sam's iPhone" from "Devices/Sam's iPhone [<UUID>]".
+    public static string DeviceFolderName(string folder)
+    {
+        var name = folder[(folder.LastIndexOf('/') + 1)..];
+        var open = name.LastIndexOf(" [", StringComparison.Ordinal);
+        return open > 0 ? name[..open] : name;
+    }
+
     public static SyncLibrary Read(string picked)
     {
         var root = Root(picked);
@@ -190,6 +203,10 @@ public sealed class SyncLibrary
         {
             library.Catalogs.Add(device);
             foreach (var (key, game) in device.Catalog.Games) library.Games.TryAdd(key, game);
+            if (!device.FileName.StartsWith("Devices/", StringComparison.Ordinal)) continue;
+            var folder = device.FileName[..device.FileName.LastIndexOf('/')];
+            if (SyncSides.Read(Path.Combine(root, folder.Replace('/', Path.DirectorySeparatorChar)), device.Catalog.Writer).Offers is { } offers)
+                library.Offers.Add((device.Catalog.Writer, DeviceFolderName(folder), offers));
         }
         return library;
     }
@@ -237,7 +254,8 @@ public sealed class SyncLibrary
         var result = new Dictionary<string, HashSet<int>>();
         var root = Root(picked);
         if (!Directory.Exists(root)) return result;
-        foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        var files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories);
+        foreach (var file in SyncServed.Hosts(root) ? files.Concat(SyncServed.Names()) : files)
         {
             var name = Path.GetFileName(file);
             var at = name.LastIndexOf(".part-", StringComparison.Ordinal);
@@ -287,8 +305,38 @@ public sealed class SyncLibrary
 
     internal static SyncCatalog ParseCatalog(JsonElement json)
     {
+        var games = ParseGames(json);
+        var saves = ParseSaves(json);
+        // Early catalogs kept the Wii's Mii data beside the saves.
+        if (json.TryGetProperty("wiiMiis", out var miis) && miis.ValueKind == JsonValueKind.Object)
+        {
+            if (!saves.TryGetValue(SyncCatalog.ConsoleKey, out var console)) saves[SyncCatalog.ConsoleKey] = console = new();
+            console["wii-miis/RFL_DB.dat"] = ParseRevision(miis);
+        }
+        var extras = ParseExtras(json);
+        OnRequest? request = null;
+        if (json.TryGetProperty("onRequest", out var numbers) && numbers.ValueKind == JsonValueKind.Object)
+        {
+            ulong? Number(string name) => numbers.TryGetProperty(name, out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetUInt64(out var value) ? value : null;
+            request = new OnRequest(Number("wants"), Number("offers"), Number("saves"));
+        }
+        var forgotten = new Dictionary<string, ulong>();
+        if (json.TryGetProperty("forgotten", out var gone) && gone.ValueKind == JsonValueKind.Object)
+            foreach (var device in gone.EnumerateObject())
+                if (device.Value.ValueKind == JsonValueKind.Number && device.Value.TryGetUInt64(out var last)) forgotten[device.Name] = last;
+        return new SyncCatalog(json.GetProperty("format").GetInt32(), json.GetProperty("generation").GetUInt64(),
+            json.GetProperty("writer").GetGuid(), games, saves) { Extras = extras, Forgotten = forgotten, OnRequest = request };
+    }
+
+    internal static Dictionary<string, SyncedGame> ParseGames(JsonElement json)
+    {
         var games = new Dictionary<string, SyncedGame>();
         foreach (var property in json.GetProperty("games").EnumerateObject()) games[property.Name] = ParseGame(property.Value);
+        return games;
+    }
+
+    internal static Dictionary<string, Dictionary<string, SaveRevision>> ParseSaves(JsonElement json)
+    {
         var saves = new Dictionary<string, Dictionary<string, SaveRevision>>();
         foreach (var game in json.GetProperty("saves").EnumerateObject())
         {
@@ -296,22 +344,16 @@ public sealed class SyncLibrary
             foreach (var slot in game.Value.EnumerateObject()) slots[slot.Name] = ParseRevision(slot.Value);
             saves[game.Name] = slots;
         }
-        // Early catalogs kept the Wii's Mii data beside the saves.
-        if (json.TryGetProperty("wiiMiis", out var miis) && miis.ValueKind == JsonValueKind.Object)
-        {
-            if (!saves.TryGetValue(SyncCatalog.ConsoleKey, out var console)) saves[SyncCatalog.ConsoleKey] = console = new();
-            console["wii-miis/RFL_DB.dat"] = ParseRevision(miis);
-        }
+        return saves;
+    }
+
+    internal static Dictionary<string, Dictionary<string, SyncBlob>> ParseExtras(JsonElement json)
+    {
         var extras = new Dictionary<string, Dictionary<string, SyncBlob>>();
-        if (json.TryGetProperty("extras", out var extrasJson) && extrasJson.ValueKind == JsonValueKind.Object)
-            foreach (var kind in extrasJson.EnumerateObject())
+        if (json.TryGetProperty("extras", out var kinds) && kinds.ValueKind == JsonValueKind.Object)
+            foreach (var kind in kinds.EnumerateObject())
                 if (kind.Value.ValueKind == JsonValueKind.Object) extras[kind.Name] = ParseFiles(kind.Value);
-        var forgotten = new Dictionary<string, ulong>();
-        if (json.TryGetProperty("forgotten", out var gone) && gone.ValueKind == JsonValueKind.Object)
-            foreach (var device in gone.EnumerateObject())
-                if (device.Value.ValueKind == JsonValueKind.Number && device.Value.TryGetUInt64(out var last)) forgotten[device.Name] = last;
-        return new SyncCatalog(json.GetProperty("format").GetInt32(), json.GetProperty("generation").GetUInt64(),
-            json.GetProperty("writer").GetGuid(), games, saves) { Extras = extras, Forgotten = forgotten };
+        return extras;
     }
 
     private static SyncedGame ParseGame(JsonElement json) => new(

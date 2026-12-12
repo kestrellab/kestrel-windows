@@ -148,6 +148,7 @@ public static class SyncCheck
             Expect(SyncConsoles.Of("pcsx2/bios/x.bin") == "ps2" && SyncConsoles.Of("Switch/system/prod.keys") == "nintendoSwitch"
                 && SyncConsoles.Of("vice/C64/anything.bin") is var c64 && c64 == SyncConsoles.Other && SyncConsoles.Of("colecovision.rom") == "colecoVision"
                 && SyncConsoles.Group("Switch/bis/system/Contents/registered/a.nca/00") == SyncBios.FirmwarePrefix, "system files are matched to their consoles");
+            OnRequestCheck.Run(work, Expect);
         }
         catch (Exception error) { lines.Add("FAIL  " + error); failed = true; }
         finally { try { Directory.Delete(work, recursive: true); } catch (Exception) { } }

@@ -257,6 +257,15 @@ public sealed class AppSettings
     public List<Guid> SyncSendGames { get; set; } = new();
     /// Whether a sync brings every BIOS, key and firmware file this PC is missing. Off: only those marked in the picker.
     public bool SyncAllSystemFiles { get; set; }
+    /// This PC's system files the player chose to send (SyncConsoles.Group).
+    public List<string> SyncSendFiles { get; set; } = new();
+    /// Lets the other devices see this PC's other games and ask for them; nothing is uploaded until one does.
+    public bool SyncOfferGames { get; set; } = true;
+    /// Asked of the other devices and not here yet: games by key, system files by path and SHA-256.
+    public List<string> SyncWantGames { get; set; } = new();
+    public Dictionary<string, string> SyncWantFiles { get; set; } = new();
+    /// What came because another device sent it: added once, so removing it here doesn't bring it back.
+    public List<string> SyncAdded { get; set; } = new();
 
     /// With Wi-Fi sync on, the PC syncs with the folder it serves the iPhone; otherwise the chosen folder, or iCloud Drive's.
     [System.Text.Json.Serialization.JsonIgnore]

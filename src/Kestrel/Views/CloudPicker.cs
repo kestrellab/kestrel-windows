@@ -35,6 +35,12 @@ public sealed partial class SettingsView
     private Dictionary<string, HashSet<int>> _cloudPieces = new();
     private HashSet<string> _cloudHere = new();
     private string? _cloudReadProblem;
+    /// Games a device has and hasn't uploaded, and which device.
+    private readonly Dictionary<string, string> _cloudOffered = new();
+    private List<SyncConsoles.Item>? _cloudMine;
+    private List<SyncConsoles.Item> CloudMine => _cloudMine ??= SyncConsoles.Mine();
+    private bool Asked(SyncConsoles.Item file) => file.Hashes.Count > 0 && file.Hashes.All(f => _app.Settings.SyncWantFiles.GetValueOrDefault(f.Key) == f.Value);
+    private bool CanMark(SyncConsoles.Item file) => !file.Here && (file.Arrived || file.Device != null) && !Asked(file);
 
     /// The sync folder as last read: walking it for every page would be slow on a cloud drive.
     private SyncLibrary? CloudLibrary()
@@ -47,8 +53,12 @@ public sealed partial class SettingsView
             var library = SyncLibrary.Read(folder);
             _cloudPieces = SyncLibrary.Pieces(folder);
             _cloudFiles = SyncConsoles.Files(library, _app.Settings.SyncDeviceId, _cloudPieces);
+            _cloudOffered.Clear();
+            foreach (var (writer, device, offers) in library.Offers.Where(o => o.Writer != _app.Settings.SyncDeviceId))
+                foreach (var (key, game) in offers.Games)
+                    if (library.Games.TryAdd(key, game)) _cloudOffered[key] = device;
             var local = _app.Library.Games.Where(g => g.Sha256 != null).Select(g => SyncLibrary.SingleFileKey(g.System.RawValue(), g.Sha256!)).ToHashSet();
-            _cloudHere = library.Games.Where(g => local.Contains(g.Key) || SyncEngine.Downloaded(g.Value)).Select(g => g.Key).ToHashSet();
+            _cloudHere = library.Games.Where(g => local.Contains(g.Key) || _app.CloudInLibrary.Contains(g.Key) || SyncEngine.Downloaded(g.Value)).Select(g => g.Key).ToHashSet();
             // Marks on what isn't listed any more, or is here by now, go.
             _app.CloudPickedGames.RemoveWhere(key => !library.Games.ContainsKey(key) || _cloudHere.Contains(key));
             _app.CloudPickedFiles.RemoveWhere(group => !_cloudFiles.Any(f => f.Group == group && !f.Here));
@@ -63,7 +73,7 @@ public sealed partial class SettingsView
 
     private void GoTo(string page)
     {
-        if (_detail == CloudPage) _cloudRead = null;
+        if (_detail == CloudPage) { _cloudRead = null; _cloudMine = null; }
         _cloudQuery = "";
         _detail = page;
         _focus = 0;
@@ -80,7 +90,7 @@ public sealed partial class SettingsView
     private bool CanMark(string key, SyncedGame game)
     {
         var (have, need) = SyncLibrary.Arrived(game, _cloudPieces);
-        return !_cloudHere.Contains(key) && have >= need;
+        return !_cloudHere.Contains(key) && !_app.Settings.SyncWantGames.Contains(key) && (have >= need || _cloudOffered.ContainsKey(key));
     }
 
     private void BuildCloudFrom(StackPanel form)
@@ -99,7 +109,7 @@ public sealed partial class SettingsView
         var files = _cloudFiles.GroupBy(f => f.System).ToDictionary(g => g.Key, g => g.ToList());
         var consoles = games.Keys.Union(files.Keys).OrderBy(s => s == SyncConsoles.Other).ThenBy(SyncConsoles.Label, StringComparer.OrdinalIgnoreCase).ToList();
         form.Children.Add(Section("Consoles",
-            "Each console shows the space everything not on this PC yet would take. Open one to mark its system files and games. What you mark stays marked while you look at the others; Add brings everything at once. Nothing already on this PC is replaced.",
+            "Each console shows the space everything not on this PC yet would take. Open one to mark its system files and games. What you mark stays marked while you look at the others; Add brings everything at once. What a device hasn't uploaded comes after that device syncs next. Nothing already on this PC is replaced.",
             consoles.Count == 0 ? new[] { Labeled("Your other devices haven't synced anything here yet", "") } : consoles.Select(system =>
             {
                 var itsGames = games.GetValueOrDefault(system) ?? new();
@@ -132,12 +142,12 @@ public sealed partial class SettingsView
         if (library == null) { form.Children.Add(CloudProblem()); return; }
         var files = _cloudFiles.Where(f => f.System == system).ToList();
         var games = library.Games.Where(g => g.Value.System == system).OrderBy(g => g.Value.Title).ToList();
-        var freeFiles = files.Where(f => !f.Here && f.Arrived).Select(f => f.Group).ToList();
+        var freeFiles = files.Where(CanMark).Select(f => f.Group).ToList();
         var freeGames = games.Where(g => CanMark(g.Key, g.Value)).Select(g => g.Key).ToList();
         if (freeFiles.Count + freeGames.Count > 1)
         {
             var all = freeFiles.All(_app.CloudPickedFiles.Contains) && freeGames.All(_app.CloudPickedGames.Contains);
-            form.Children.Add(Section(null, null, Row(all ? "Unmark all" : "Mark all", Chevron(Counted(freeFiles.Count + freeGames.Count, "item", "items") + " · " + SpaceFor(games.Where(g => CanMark(g.Key, g.Value)), files.Where(f => f.Arrived))), () =>
+            form.Children.Add(Section(null, null, Row(all ? "Unmark all" : "Mark all", Chevron(Counted(freeFiles.Count + freeGames.Count, "item", "items") + " · " + SpaceFor(games.Where(g => CanMark(g.Key, g.Value)), files.Where(CanMark))), () =>
             {
                 // Asked again: marks made since the page was drawn count.
                 if (freeFiles.All(_app.CloudPickedFiles.Contains) && freeGames.All(_app.CloudPickedGames.Contains))
@@ -156,7 +166,8 @@ public sealed partial class SettingsView
         if (files.Count > 0)
             form.Children.Add(Section("BIOS and firmware", null, files.Select(file =>
                 file.Here ? Labeled(file.Title, "On this PC")
-                : !file.Arrived ? Labeled(file.Title, "Still uploading")
+                : Asked(file) ? WaitingRow(file.Title, file.Device ?? "your other device", Icons.Key, () => { foreach (var path in file.Hashes.Keys) _app.Settings.SyncWantFiles.Remove(path); })
+                : !file.Arrived && file.Device == null ? Labeled(file.Title, "Still uploading")
                 : MarkRow(file.Title, Game.FormatBytes(file.Size), _app.CloudPickedFiles, file.Group, Icons.Key)).ToArray()));
         if (games.Count == 0) return;
         if (games.Count > 12) form.Children.Add(CloudSearch($"Search {games.Count} games"));
@@ -179,6 +190,9 @@ public sealed partial class SettingsView
     {
         var console = withConsole ? (GameSystems.FromRawValue(game.System)?.Tag() ?? game.System) + " · " : "";
         if (_cloudHere.Contains(key)) return Labeled(game.Title, console + "On this PC");
+        if (_app.Settings.SyncWantGames.Contains(key))
+            return WaitingRow(game.Title, _cloudOffered.GetValueOrDefault(key, "your other device"), Icons.Cloud, () => _app.Settings.SyncWantGames.Remove(key));
+        if (_cloudOffered.ContainsKey(key)) return MarkRow(game.Title, console + Game.FormatBytes(game.Files.Values.Sum(f => f.Size)), _app.CloudPickedGames, key, Icons.Cloud);
         // A big game reaches the cloud in 32 MB pieces; until all of them have, it can't be downloaded here.
         var (have, need) = SyncLibrary.Arrived(game, _cloudPieces);
         if (have < need)
@@ -186,6 +200,15 @@ public sealed partial class SettingsView
                 _app.Window.ShowToast($"{game.Title} is still uploading from your other device: {have} of {need} pieces are in the cloud. Keep Kestrel Lab open on it, on Wi-Fi, and check its cloud storage isn't full."), Icons.Cloud);
         return MarkRow(game.Title, console + Game.FormatBytes(game.Files.Values.Sum(f => f.Size)), _app.CloudPickedGames, key, Icons.Cloud);
     }
+
+    /// Asked for, and not uploaded yet. Pressing it takes the request back.
+    private Control WaitingRow(string title, string device, string glyph, Action cancel) => Row(title, Chevron("Waiting for " + device), () =>
+    {
+        cancel();
+        _app.Settings.Save();
+        _app.Window.ShowToast("Not asking for " + title + " any more");
+        Build();
+    }, glyph);
 
     private Control MarkRow(string title, string detail, HashSet<string> marks, string key, string glyph)
     {
@@ -225,33 +248,67 @@ public sealed partial class SettingsView
     {
         var games = _app.Library.Games.Where(SyncEngine.CanSend).GroupBy(g => g.System).OrderBy(g => g.Key.Name(), StringComparer.OrdinalIgnoreCase).ToList();
         var chosen = _app.Settings.SyncSendGames.ToHashSet();
+        var bySystem = games.ToDictionary(g => g.Key.RawValue(), g => g.ToList());
+        var files = CloudMine.GroupBy(f => f.System).ToDictionary(g => g.Key, g => g.ToList());
+        var consoles = bySystem.Keys.Union(files.Keys).OrderBy(s => s == SyncConsoles.Other).ThenBy(SyncConsoles.Label, StringComparer.OrdinalIgnoreCase).ToList();
         form.Children.Add(Section("Consoles",
-            "Open a console to choose which of this PC's games go to your other devices, with their saves. Unmarking a game stops sending it; what's already in the sync folder stays.",
-            games.Count == 0 ? new[] { Labeled("No games that can be sent", "") } : games.Select(group =>
+            "Open a console to choose which of this PC's games and system files to send. They go to every device that uses this sync folder, which adds them to its library by itself, with their saves. Unmarking stops sending; what's already in the sync folder stays.",
+            consoles.Count == 0 ? new[] { Labeled("Nothing that can be sent", "") } : consoles.Select(system =>
             {
-                var sending = group.Count(g => chosen.Contains(g.Id));
-                return Row(group.Key.Name(), Chevron((sending > 0 ? sending + " marked · " : "") + Counted(group.Count(), "game", "games") + " · " + Game.FormatBytes(group.Sum(g => g.SizeBytes))),
-                    () => GoTo(CloudToPrefix + group.Key.RawValue()), Icons.Controller);
+                var itsGames = bySystem.GetValueOrDefault(system) ?? new();
+                var itsFiles = files.GetValueOrDefault(system) ?? new();
+                var sending = itsGames.Count(g => chosen.Contains(g.Id)) + itsFiles.Count(f => _app.Settings.SyncSendFiles.Contains(f.Group));
+                var parts = new List<string>();
+                if (sending > 0) parts.Add(sending + " marked");
+                if (itsGames.Count > 0) parts.Add(Counted(itsGames.Count, "game", "games"));
+                if (itsFiles.Count > 0) parts.Add(Counted(itsFiles.Count, "system file", "system files"));
+                parts.Add(Game.FormatBytes(itsGames.Sum(g => g.SizeBytes) + itsFiles.Sum(f => f.Size)));
+                return Row(SyncConsoles.Label(system), Chevron(string.Join(" · ", parts)), () => GoTo(CloudToPrefix + system), Icons.Controller);
             }).ToArray()));
+        var offer = new ToggleSwitch { IsChecked = _app.Settings.SyncOfferGames, OnContent = null, OffContent = null };
+        offer.IsCheckedChanged += (_, _) => { _app.Settings.SyncOfferGames = offer.IsChecked == true; _app.Settings.Save(); };
+        form.Children.Add(Section(null,
+            "On: your other devices see the names of this PC's other games and system files and can ask for them; nothing is uploaded until one does. Each game is read once for this, a little after each sync and never while you play. Off: they don't see the games you haven't marked."
+            + (_app.SyncOlder.Count == 0 ? "" : $" All of this PC's system files are uploaded for now, because of: {string.Join(", ", _app.SyncOlder)}. Update Kestrel Lab there, and sync it once, to send only what's chosen."),
+            Row("Show this PC's other games to your devices", offer, () => offer.IsChecked = !(offer.IsChecked == true), Icons.Cloud)));
     }
 
     private void BuildCloudToConsole(StackPanel form, string system)
     {
         var games = _app.Library.Games.Where(g => g.System.RawValue() == system && SyncEngine.CanSend(g)).OrderBy(g => g.DisplayTitle).ToList();
         var chosen = _app.Settings.SyncSendGames;
-        if (games.Count > 1)
+        var sendFiles = _app.Settings.SyncSendFiles;
+        var files = CloudMine.Where(f => f.System == system).ToList();
+        if (games.Count + files.Count > 1)
         {
-            var all = games.All(g => chosen.Contains(g.Id));
-            form.Children.Add(Section(null, null, Row(all ? "Unmark all" : "Mark all", Chevron(Counted(games.Count, "game", "games") + " · " + Game.FormatBytes(games.Sum(g => g.SizeBytes))), () =>
+            var ids = games.Select(g => g.Id).ToHashSet();
+            var groups = files.Select(f => f.Group).ToHashSet();
+            bool All() => ids.All(chosen.Contains) && groups.All(sendFiles.Contains);
+            form.Children.Add(Section(null, null, Row(All() ? "Unmark all" : "Mark all", Chevron(Counted(games.Count + files.Count, "item", "items") + " · " + Game.FormatBytes(games.Sum(g => g.SizeBytes) + files.Sum(f => f.Size))), () =>
             {
-                var ids = games.Select(g => g.Id).ToHashSet();
-                var unmark = ids.All(chosen.Contains);
+                var unmark = All();
                 chosen.RemoveAll(ids.Contains);
-                if (!unmark) chosen.AddRange(ids);
+                sendFiles.RemoveAll(groups.Contains);
+                if (!unmark) { chosen.AddRange(ids); sendFiles.AddRange(groups); }
                 _app.Settings.Save();
                 Build();
             }, Icons.Check)));
         }
+        if (files.Count > 0)
+            form.Children.Add(Section("BIOS and firmware", null, files.Select(file =>
+            {
+                var box = new CheckBox { IsChecked = sendFiles.Contains(file.Group), VerticalAlignment = VerticalAlignment.Center };
+                box.IsCheckedChanged += (_, _) =>
+                {
+                    sendFiles.Remove(file.Group);
+                    if (box.IsChecked == true) sendFiles.Add(file.Group);
+                    _app.Settings.Save();
+                    UpdateCloudBar();
+                };
+                return Row(file.Title, UI.HStack(10, KTheme.Body(Game.FormatBytes(file.Size), 14, opacity: 0.55).With(t => t.VerticalAlignment = VerticalAlignment.Center), box),
+                    () => box.IsChecked = !(box.IsChecked == true), Icons.Key);
+            }).ToArray()));
+        if (games.Count == 0) return;
         if (games.Count > 12) form.Children.Add(CloudSearch($"Search {games.Count} games"));
         var shown = games.Where(g => CloudMatches(g.DisplayTitle, null)).ToList();
         form.Children.Add(Section("Games", More(shown.Count), shown.Count == 0 ? new[] { Labeled("No games match", "") } : shown.Take(CloudShownAtOnce).Select(game =>
@@ -288,7 +345,7 @@ public sealed partial class SettingsView
         var clear = Row("Clear", null, () =>
         {
             if (PicksFrom) { _app.CloudPickedGames.Clear(); _app.CloudPickedFiles.Clear(); }
-            else { _app.Settings.SyncSendGames.Clear(); _app.Settings.Save(); }
+            else { _app.Settings.SyncSendGames.Clear(); _app.Settings.SyncSendFiles.Clear(); _app.Settings.Save(); }
             Build();
         });
         var add = Row(PicksFrom ? "Add" : "Send now", null, () => { if (PicksFrom) AddCloudMarked(); else SendCloudMarked(); }, Icons.Cloud);
@@ -310,7 +367,8 @@ public sealed partial class SettingsView
         {
             var chosen = _app.Settings.SyncSendGames.ToHashSet();
             var games = _app.Library.Games.Where(g => chosen.Contains(g.Id)).ToList();
-            _cloudBarText.Text = Summary(games.Count, 0, games.Sum(g => g.SizeBytes), games.Select(g => g.System.RawValue()));
+            var sending = CloudMine.Where(f => _app.Settings.SyncSendFiles.Contains(f.Group)).ToList();
+            _cloudBarText.Text = Summary(games.Count, sending.Count, games.Sum(g => g.SizeBytes) + sending.Sum(f => f.Size), games.Select(g => g.System.RawValue()).Concat(sending.Select(f => f.System)));
             return;
         }
         if (_cloudRead is not { } library) { _cloudBarText.Text = ""; return; }
@@ -333,10 +391,24 @@ public sealed partial class SettingsView
     {
         if (_app.Syncing) { _app.Window.ShowToast("A sync is running. Try again when it finishes."); return; }
         if (CloudLibrary() is not { } library) return;
-        var games = library.Games.Where(g => _app.CloudPickedGames.Contains(g.Key)).Select(g => g.Value).ToList();
-        var files = _app.CloudPickedFiles.ToHashSet();
+        var games = library.Games.Where(g => _app.CloudPickedGames.Contains(g.Key)).ToList();
+        var files = _cloudFiles.Where(f => _app.CloudPickedFiles.Contains(f.Group)).ToList();
         if (games.Count + files.Count == 0) { _app.Window.ShowToast("Mark the games or system files to add first."); return; }
-        _ = _app.AddFromCloud(games, files);
+        // What's in the folder comes now; the rest is asked for.
+        var askGames = games.Where(g => _cloudOffered.ContainsKey(g.Key)).Select(g => g.Key).ToList();
+        var askFiles = files.Where(f => f.Device != null).ToList();
+        var nowGames = games.Where(g => !_cloudOffered.ContainsKey(g.Key)).Select(g => g.Value).ToList();
+        var nowFiles = files.Where(f => f.Device == null).Select(f => f.Group).ToHashSet();
+        if (askGames.Count + askFiles.Count > 0)
+        {
+            var devices = askGames.Select(k => _cloudOffered[k]).Concat(askFiles.Select(f => f.Device!)).Distinct().ToList();
+            if (_app.AskFor(askGames, askFiles.SelectMany(f => f.Hashes).ToDictionary(h => h.Key, h => h.Value)))
+                _app.Window.ShowToast($"Asked for {Counted(askGames.Count + askFiles.Count, "item", "items")}. Open Kestrel Lab and sync on {string.Join(" or ", devices)} to send {(askGames.Count + askFiles.Count == 1 ? "it" : "them")}.");
+            else if (nowGames.Count + nowFiles.Count == 0) return;
+            Build();
+        }
+        if (nowGames.Count + nowFiles.Count > 0) _ = _app.AddFromCloud(nowGames, nowFiles);
+        else _app.SyncNow(quiet: true);
     }
 
     private void SendCloudMarked()

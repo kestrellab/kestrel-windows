@@ -23,7 +23,7 @@ public sealed record SyncChoice(SyncConflict Conflict, Guid VersionId);
 /// own games (a PC library can be hundreds of gigabytes); a cloud game is downloaded from Settings › Cloud Sync. Console
 /// storage (PSP, Wii, Wii U, Vita, GameCube and PS2 saves: ConsoleStorage) syncs as on iPhone; Mii data, 3DS extra data
 /// and other devices' entries of other kinds are left alone.
-public sealed class SyncEngine
+public sealed partial class SyncEngine
 {
     private readonly string _root;
     private readonly Guid _writer;
@@ -58,6 +58,7 @@ public sealed class SyncEngine
         _journal = SyncJournal.Load(_journalPath);
         _scratch = Path.Combine(folder, "Transfers-" + Upper(writer));
         _own = Empty(writer);
+        _hosting = SyncServed.Hosts(_root);
         _onSystemDrive = string.Equals(Path.GetPathRoot(Path.GetFullPath(_root)), Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase);
     }
 
@@ -65,6 +66,9 @@ public sealed class SyncEngine
     /// whatever sync reads or writes there is given back to the cloud afterwards (Explorer's "Free up space"), so the
     /// games and saves end up on the data folder's drive only. Elsewhere this does nothing.
     private readonly bool _onSystemDrive;
+    /// This PC serves the folder itself over Wi-Fi: games and system files it has are served from its own copy (SyncServed).
+    private readonly bool _hosting;
+    private readonly Dictionary<Guid, string> _catalogFolders = new();
     private void Release(string file) { if (_onSystemDrive) CloudFiles.Free(file); }
 
     private static string Upper(Guid id) => id.ToString().ToUpperInvariant();
@@ -217,6 +221,11 @@ public sealed class SyncEngine
             if (relative.Split('/').Any(p => p.StartsWith('.'))) continue; // uploads in progress, hidden files
             Register(relative);
         }
+        if (_hosting)
+        {
+            SyncServed.Prune();
+            foreach (var name in SyncServed.Names()) Register(name);
+        }
         foreach (var (file, id) in SyncLibrary.CatalogFiles(_root))
         {
             var relative = Path.GetRelativePath(_root, file).Replace('\\', '/');
@@ -231,7 +240,11 @@ public sealed class SyncEngine
             }
             if (catalog.Format is < 1 or > SyncLibrary.CurrentFormat) throw new SyncException("This cloud library needs a newer Kestrel Lab.");
             if (catalog.Writer != id) throw new SyncException("The cloud catalog has the wrong device name.");
-            if (!_catalogs.TryGetValue(id, out var seen) || catalog.Generation > seen.Generation) _catalogs[id] = catalog;
+            if (!_catalogs.TryGetValue(id, out var seen) || catalog.Generation > seen.Generation)
+            {
+                _catalogs[id] = catalog;
+                _catalogFolders[id] = relative.Contains('/') ? relative[..relative.LastIndexOf('/')] : "";
+            }
         }
         // A list that is gone because the player forgot that device (on a phone) isn't waited for. Pass keeps the saves
         // that only that list named.
@@ -261,6 +274,10 @@ public sealed class SyncEngine
         {
             try { File.Delete(Full(old)); } catch (IOException) { }
             _objects.Remove(old);
+            // The small files beside a list under this PC's earlier name.
+            if (old.Contains('/'))
+                foreach (var side in SyncSides.Names.Select(n => old[..(old.LastIndexOf('/') + 1)] + n).Where(_objects.Contains).ToList())
+                    try { File.Delete(Full(side)); _objects.Remove(side); } catch (IOException) { }
         }
         _ownCatalogFiles.Clear();
         _ownCatalogFiles.Add(name);
@@ -280,7 +297,7 @@ public sealed class SyncEngine
 
     /// `snapshot`: copy the file first and check it against its hash (saves, which a game may write meanwhile). Games
     /// are read in place, so a big one isn't copied whole into the sync folder's scratch space.
-    private void Upload(Dictionary<string, SyncBlob> files, Dictionary<string, string> paths, Func<string, SyncBlob, string> naming, bool snapshot = true)
+    private void Upload(Dictionary<string, SyncBlob> files, Dictionary<string, string> paths, Func<string, SyncBlob, string> naming, bool snapshot = true, bool serve = false)
     {
         foreach (var (key, blob) in files)
         {
@@ -288,6 +305,12 @@ public sealed class SyncEngine
             if (!Missing(blob)) continue;
             if (!paths.TryGetValue(key, out var source)) throw new SyncException("A local sync file is missing.");
             var name = naming(key, blob);
+            if (serve && _hosting)
+            {
+                Serve(name, blob, source);
+                Progress.Add(blob.Size, skipped: true);
+                continue;
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(Full(name))!);
             // A snapshot first: the file is checked against its hash, so a save written meanwhile waits for next time.
             Directory.CreateDirectory(_scratch);
@@ -324,6 +347,35 @@ public sealed class SyncEngine
         }
     }
 
+    /// Lists a file of this PC's as the folder's copy, and lets a second copy in the folder go. `source` has been read
+    /// through and matches `blob`.
+    private void Serve(string name, SyncBlob blob, string source)
+    {
+        var info = new FileInfo(source);
+        if (!info.Exists || info.Length != blob.Size) throw new SyncException("A file changed during sync. Try again.");
+        var pieces = Enumerable.Range(0, PartCount(blob)).ToDictionary(i => PartName(name, blob, i),
+            i => new SyncServed.Piece(info.FullName, i * PartSize, Math.Min(PartSize, blob.Size - i * PartSize), info.Length, info.LastWriteTimeUtc.Ticks));
+        SyncServed.Add(pieces);
+        foreach (var piece in pieces.Keys)
+        {
+            Register(piece);
+            // One being sent to a phone right now stays until the next sync.
+            try { if (File.Exists(Full(piece))) File.Delete(Full(piece)); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    /// The folder's own copy of something this PC has, if there is one: its name there.
+    private string? SecondCopy(SyncBlob blob) =>
+        _hosting && Locate(blob) is string name && Enumerable.Range(0, PartCount(blob)).Any(i => File.Exists(Full(PartName(name, blob, i)))) ? name : null;
+
+    /// Reads this PC's file through, and only when it is the same lets the folder's copy go.
+    private void KeepOne(SyncBlob blob, string source)
+    {
+        if (SecondCopy(blob) is not string name) return;
+        try { if (Hash(source) == blob) Serve(name, blob, source); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SyncException) { Log.Write("sync: " + error.Message); }
+    }
+
     private static void Copy(Stream input, Stream output, long bytes)
     {
         var buffer = new byte[1 << 20];
@@ -346,9 +398,18 @@ public sealed class SyncEngine
             for (var i = 0; i < PartCount(blob); i++)
             {
                 _cancel.ThrowIfCancellationRequested();
-                var part = Full(PartName(basePath, blob, i));
-                using (var input = File.OpenRead(part)) input.CopyTo(output, 1 << 20);
-                Release(part);
+                var name = PartName(basePath, blob, i);
+                var part = Full(name);
+                if (_hosting && !File.Exists(part))
+                {
+                    using var served = SyncServed.Open(name, out var length) ?? throw new SyncException("A file of this PC's changed during sync. Try again.");
+                    Copy(served, output, length);
+                }
+                else
+                {
+                    using (var input = File.OpenRead(part)) input.CopyTo(output, 1 << 20);
+                    Release(part);
+                }
                 Progress.Add(Math.Min(PartSize, blob.Size - i * PartSize));
             }
         if (Hash(temp) != blob)
@@ -359,7 +420,9 @@ public sealed class SyncEngine
         File.Move(temp, destination, overwrite: true);
     }
 
-    private void PublishBios(Action<string> status)
+    /// `hold`: every other device can ask, so only what was chosen here, asked for there, or uploaded before goes up. The
+    /// rest is offered. Returns what was chosen here.
+    private SortedDictionary<string, string> PublishBios(Action<string> status, bool hold)
     {
         status("Checking system files");
         var paths = SyncBios.Local();
@@ -369,16 +432,28 @@ public sealed class SyncEngine
             _cancel.ThrowIfCancellationRequested();
             blobs[path] = Fingerprint(new FileInfo(file));
         }
+        var asked = OtherSides.SelectMany(s => s.Sides.Wants?.Files ?? new()).Select(f => f.Key + "|" + f.Value).ToHashSet();
+        var before = _own.Extras.GetValueOrDefault("bios") ?? new();
+        var chosen = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (path, blob) in blobs) if (_ask.SendFiles.Contains(SyncConsoles.Group(path))) chosen[path] = blob.Hash;
+        if (hold)
+        {
+            _offeredFiles = blobs.Where(p => !chosen.ContainsKey(p.Key) && !asked.Contains(p.Key + "|" + p.Value.Hash)
+                && !(before.TryGetValue(p.Key, out var listed) && listed == p.Value)).ToDictionary(p => p.Key, p => p.Value);
+            foreach (var path in _offeredFiles.Keys) blobs.Remove(path);
+        }
+        foreach (var (path, blob) in blobs) KeepOne(blob, paths[path]);
         var pending = blobs.Where(p => Missing(p.Value)).ToList();
         if (pending.Count > 0)
         {
             Progress.Begin("Sending", 1, pending.Sum(p => p.Value.Size));
             Progress.Next("System files");
-            Upload(blobs, paths, (path, blob) => SyncLayout.Extra("BIOS", path, blob.Hash));
+            Upload(blobs, paths, (path, blob) => SyncLayout.Extra("BIOS", path, blob.Hash), serve: true);
             Progress.End();
         }
         if (blobs.Count > 0) _own.Extras["bios"] = blobs;
         else _own.Extras.Remove("bios");
+        return chosen;
     }
 
     /// `only`: what the player marked (SyncConsoles.Group names). Null: everything this PC is missing.
@@ -482,7 +557,7 @@ public sealed class SyncEngine
     {
         var all = _catalogs.Values.Where(c => c.Writer != _writer)
             .Select(c => c.Saves.TryGetValue(key, out var slots) && slots.TryGetValue(slot, out var r) ? r : null)
-            .Append(_own.Saves.TryGetValue(key, out var mine) && mine.TryGetValue(slot, out var own) ? own : null)
+            .Append(Own(key, slot))
             .OfType<SaveRevision>().ToList();
         return Heads(all);
     }
@@ -490,7 +565,7 @@ public sealed class SyncEngine
     private SaveRevision Record(Dictionary<string, SyncBlob> files, DateTime date, string key, string slot, IEnumerable<SaveRevision> parents)
     {
         var clock = JoinedClock(parents);
-        var previous = _own.Saves.TryGetValue(key, out var slots) && slots.TryGetValue(slot, out var r) && r.Clock.TryGetValue(_writer, out var t) ? t : 0;
+        var previous = Own(key, slot) is { } r && r.Clock.TryGetValue(_writer, out var t) ? t : 0;
         clock[_writer] = Math.Max(clock.TryGetValue(_writer, out var c) ? c : 0, previous) + 1;
         return new SaveRevision(Guid.NewGuid(), _writer, _deviceName, clock, date, files);
     }
@@ -506,22 +581,26 @@ public sealed class SyncEngine
 
     private void SetOwn(string key, string slot, SaveRevision revision, SyncedGame? game)
     {
-        if (game != null) _own.Games[key] = game;
-        if (!_own.Saves.TryGetValue(key, out var slots)) _own.Saves[key] = slots = new();
+        // The saves of a game whose files aren't in the folder go in saves.json: a list may only name games that are.
+        var only = game != null && !_listed.ContainsKey(key);
+        if (game != null && !only) _own.Games[key] = game;
+        var saves = only ? _onlySaves : _own.Saves;
+        if (!saves.TryGetValue(key, out var slots)) saves[key] = slots = new();
         slots[slot] = revision;
     }
 
     // MARK: One pass
 
-    public sealed record Result(List<SyncConflict> Conflicts, int Uploaded, int Restored);
+    public sealed record Result(List<SyncConflict> Conflicts, int Uploaded, int Restored, SyncReady Ready);
 
     /// `busy`: games being played, whose saves are left alone this time.
     /// Games and bytes sent or fetched, for the bar and the line shown while syncing.
     public readonly SyncProgress Progress = new();
 
     /// `send`: this PC's games the player chose to put in the cloud library for their other devices.
-    public Result Run(IReadOnlyList<Game> games, ISet<Guid> busy, SyncChoice? choice, Action<string> status, ISet<Guid>? send = null)
+    public Result Run(IReadOnlyList<Game> games, ISet<Guid> busy, SyncChoice? choice, Action<string> status, ISet<Guid>? send = null, SyncAsk? ask = null)
     {
+        _ask = ask ?? new SyncAsk();
         Directory.CreateDirectory(_scratch);
         try { return Pass(games, busy, choice, status, send ?? new HashSet<Guid>()); }
         finally
@@ -543,11 +622,27 @@ public sealed class SyncEngine
     {
         status("Checking cloud library");
         ReadCatalogs();
+        ReadSides(_catalogFolders);
+        var ready = new SyncReady();
+        foreach (var other in _catalogs.Values.Where(c => c.Writer != _writer && c.OnRequest == null))
+            ready.Older.Add(_deviceNames.GetValueOrDefault(other.Writer, "Another device"));
+        if (_hosting && _ask.PairedPhones > _catalogs.Keys.Count(id => id != _writer)) ready.Older.Add("A paired phone that hasn't synced yet");
+        var savesBefore = Copy(_onlySaves);
         var originalWire = SyncWire.Catalog(_own);
         var original = SyncLibrary.ParseCatalog(JsonDocument.Parse(originalWire).RootElement);
-        var library = new Dictionary<string, SyncedGame>();
-        foreach (var catalog in _catalogs.Values.OrderBy(c => Upper(c.Writer), StringComparer.Ordinal))
-            foreach (var (key, game) in catalog.Games) library.TryAdd(key, game);
+        // A game served from this PC's own file that has gone or changed isn't in the folder any more: off the list, its
+        // saves beside it, unless another device lists it too.
+        if (_hosting)
+            foreach (var (key, game) in _own.Games.ToList())
+            {
+                if (game.Files.Values.All(b => !Missing(b)) || _catalogs.Values.Any(c => c.Writer != _writer && c.Games.ContainsKey(key))) continue;
+                _own.Games.Remove(key);
+                if (_own.Saves.Remove(key, out var slots)) _onlySaves[key] = slots;
+            }
+        _listed = new();
+        foreach (var catalog in _catalogs.Values.Select(c => c.Writer == _writer ? _own : c).OrderBy(c => Upper(c.Writer), StringComparer.Ordinal))
+            foreach (var (key, game) in catalog.Games) _listed.TryAdd(key, game);
+        var library = new Dictionary<string, SyncedGame>(_listed);
 
         // Games the player chose to send: into Games/ in pieces, and into this PC's catalog, so other devices list them.
         // Pieces already there are skipped, so a big game that was interrupted carries on next time.
@@ -559,33 +654,45 @@ public sealed class SyncEngine
             status("Checking " + game.DisplayTitle);
             var blob = Fingerprint(new FileInfo(game.Path));
             var key = SyncLibrary.SingleFileKey(game.System.RawValue(), blob.Hash);
-            var name = Path.GetFileName(game.Path).TrimStart('.');
-            if (name.Length == 0 || System.Text.Encoding.UTF8.GetByteCount(name) > 255) name = "game" + Path.GetExtension(game.Path);
-            var entry = library.TryGetValue(key, out var known) ? known
-                : new SyncedGame(game.DisplayTitle, game.System.RawValue(), name, new Dictionary<string, SyncBlob> { [name] = blob }, null);
+            var entry = library.TryGetValue(key, out var known) ? known : Entry(game, blob);
             if (entry.Files.Count == 1) toSend.Add((game, entry, blob, key));
         }
+        var sendGames = new SortedSet<string>(toSend.Select(t => t.Key), StringComparer.Ordinal);
+        // The rest is offered, and goes up when another device asks for it.
+        var offered = Offered(games, send, busy.Count == 0, status, ready);
+        foreach (var key in sendGames) offered.Remove(key);
+        foreach (var key in OtherSides.SelectMany(s => s.Sides.Wants?.Games ?? new()).Distinct().ToList())
+            if (offered.Remove(key, out var wanted)) toSend.Add((wanted.Game, wanted.Entry, wanted.Entry.Files.Values.First(), key));
         var pending = toSend.Where(t => Missing(t.Blob)).ToList();
         Progress.Begin("Sending", pending.Count, pending.Sum(t => t.Blob.Size));
         foreach (var (game, entry, blob, key) in toSend)
         {
+            if (Missing(blob)) LookAgain();
             if (Missing(blob))
             {
                 Progress.Next(entry.Title);
                 Upload(entry.Files, new Dictionary<string, string> { [entry.Files.Keys.First()] = game.Path },
-                    (file, b) => SyncLayout.Game(entry.System, entry.Title, file, b.Hash), snapshot: false);
+                    (file, b) => SyncLayout.Game(entry.System, entry.Title, file, b.Hash), snapshot: false, serve: true);
             }
-            if (!library.ContainsKey(key)) { _own.Games[key] = entry; library[key] = entry; }
+            if (!_listed.ContainsKey(key)) { _own.Games[key] = entry; library[key] = entry; _listed[key] = entry; }
         }
         Progress.End();
+        var moved = MoveSaves();
+        foreach (var (key, offer) in offered) library.TryAdd(key, offer.Entry);
+        foreach (var (_, sides) in OtherSides)
+            foreach (var (key, game) in sides.Offers?.Games ?? new()) library.TryAdd(key, game);
 
         // BIOS, Switch keys and firmware, and PS3 system software: this PC's own, for its other devices.
-        PublishBios(status);
+        var sendFiles = PublishBios(status, hold: ready.Older.Count == 0);
+        WantAllFiles();
 
         // This PC's games that the cloud library has, matched by contents. Only files of a size some cloud game has
         // are hashed, so a large library costs nothing here.
         var sizes = library.Values.Where(g => g.Files.Count == 1 && g.CopyId == null)
             .Select(g => (g.System, g.Files.Values.First().Size)).ToHashSet();
+        // A console's discs are often all one size, so a game that is only offered would mean reading them all: some each time.
+        var listedSizes = _listed.Values.Where(g => g.Files.Count == 1 && g.CopyId == null).Select(g => (g.System, g.Files.Values.First().Size)).ToHashSet();
+        var reading = System.Diagnostics.Stopwatch.StartNew();
         var ids = new Dictionary<string, Guid>();
         foreach (var game in games)
         {
@@ -593,13 +700,19 @@ public sealed class SyncEngine
             if (!File.Exists(game.Path)) continue;
             var info = new FileInfo(game.Path);
             if (!sizes.Contains((game.System.RawValue(), info.Length))) continue;
+            if (!listedSizes.Contains((game.System.RawValue(), info.Length)) && Known(game, info) == null && (busy.Count > 0 || reading.Elapsed > TimeSpan.FromSeconds(60)))
+            {
+                ready.Unread++;
+                continue;
+            }
             status("Checking " + game.DisplayTitle);
-            var blob = game.Sha256 != null && info.Length <= 64L << 20 ? new SyncBlob(game.Sha256, info.Length) : Fingerprint(info);
+            var blob = Known(game, info) ?? Fingerprint(info);
             var key = SyncLibrary.SingleFileKey(game.System.RawValue(), blob.Hash);
             if (!library.ContainsKey(key) || ids.ContainsKey(key)) continue;
             if (_journal.Installed.TryGetValue(key, out var was) && was != game.Id) _journal.Seen.Remove(key);
             ids[key] = game.Id;
             _journal.Installed[key] = game.Id;
+            if (busy.Count == 0) KeepOne(blob, game.Path);
         }
 
         var uploaded = 0;
@@ -624,7 +737,7 @@ public sealed class SyncEngine
                     SyncLayout.Save(game.System, game.Title, name, file, _deviceName, current.Date, blob.Hash);
                 var basis = Seen(key, name);
                 var versions = HeadsFor(key, name);
-                var published = _own.Saves.TryGetValue(key, out var mine) && mine.TryGetValue(name, out var p) ? p : null;
+                var published = Own(key, name);
                 if (published != null && Same(published.Files, current.Blobs) && current.Blobs.Values.Any(Missing))
                     Upload(current.Blobs, current.Paths, Naming);
                 var alreadyPublished = published != null && Same(published.Files, current.Blobs) && !(basis != null && Includes(basis, published));
@@ -656,6 +769,10 @@ public sealed class SyncEngine
         (Dictionary<string, LocalFiles> Local, SortedSet<string> Names)? console = null;
         if (busy.Count == 0) console = ConsoleUploads(choice, status, ref uploaded);
 
+        ready.InLibrary.UnionWith(ids.Keys);
+        FindReady(ready, library, (key, game) => ids.ContainsKey(key) || Downloaded(game));
+        var tidy = WriteSides(offered.ToDictionary(p => p.Key, p => p.Value.Entry), sendGames, sendFiles, ready, savesBefore, moved);
+
         if (SyncWire.Catalog(_own).AsSpan().SequenceEqual(originalWire) is false
             // Written by an older build in a form this one doesn't write (one the iPhone app couldn't read).
             || (_ownStored != null && !_ownStored.AsSpan().SequenceEqual(originalWire))
@@ -668,6 +785,7 @@ public sealed class SyncEngine
             _journal.Generations[_writer] = _own.Generation;
             _journal.Save(_journalPath);
         }
+        tidy();
 
         // Other devices' BIOS files this PC doesn't have yet (never replacing one it has), when the player wants them all.
         try { if (AllSystemFiles) InstallBios(status); }
@@ -710,8 +828,12 @@ public sealed class SyncEngine
 
         // Retire save files this PC no longer uses and no device names any more (games are shared and kept).
         static IEnumerable<string> Hashes(SyncCatalog catalog) => catalog.Saves.Values.SelectMany(s => s.Values).SelectMany(r => r.Files.Values).Select(b => b.Hash);
+        static IEnumerable<string> OnlyHashes(Dictionary<string, Dictionary<string, SaveRevision>> saves) =>
+            saves.Values.SelectMany(s => s.Values).SelectMany(r => r.Files.Values).Select(b => b.Hash);
         var retired = Hashes(original).ToHashSet();
+        retired.UnionWith(OnlyHashes(savesBefore));
         retired.ExceptWith(Hashes(_own));
+        retired.ExceptWith(OnlyHashes(_onlySaves));
         foreach (var catalog in _catalogs.Values.Where(c => c.Writer != _writer))
         {
             retired.ExceptWith(Hashes(catalog));
@@ -731,7 +853,7 @@ public sealed class SyncEngine
         if (_onSystemDrive && CloudFiles.HasPlaceholders(_root)) CloudFiles.FreeFolder(_root);
         if (!_objects.Contains(SyncLayout.ReadMe))
             try { File.WriteAllText(Full(SyncLayout.ReadMe), SyncLayout.ReadMeText); } catch (IOException) { }
-        return new Result(conflicts.OrderBy(c => c.Title).ThenBy(c => c.Slot, StringComparer.Ordinal).ToList(), uploaded, restored);
+        return new Result(conflicts.OrderBy(c => c.Title).ThenBy(c => c.Slot, StringComparer.Ordinal).ToList(), uploaded, restored, ready);
     }
 
     // MARK: Console storage
@@ -760,7 +882,7 @@ public sealed class SyncEngine
             string Naming(string file, SyncBlob blob) => SyncLayout.ConsoleSave(name, file, _deviceName, current.Date, blob.Hash);
             var basis = Seen(key, name);
             var versions = HeadsFor(key, name);
-            var published = _own.Saves.TryGetValue(key, out var mine) && mine.TryGetValue(name, out var p) ? p : null;
+            var published = Own(key, name);
             if (published != null && Same(published.Files, current.Blobs) && current.Blobs.Values.Any(Missing))
                 Upload(current.Blobs, current.Paths, Naming);
             var alreadyPublished = published != null && Same(published.Files, current.Blobs) && !(basis != null && Includes(basis, published));
@@ -880,8 +1002,10 @@ public sealed class SyncEngine
             {
                 if (!SafePath(path)) throw new SyncException("Invalid file path in the cloud library.");
                 var target = Path.Combine(folder, path.Replace('/', Path.DirectorySeparatorChar));
-                if (File.Exists(target) && new FileInfo(target).Length == blob.Size && Hash(target) == blob) { Progress.Add(blob.Size, skipped: true); continue; }
-                Fetch(blob, target);
+                if (File.Exists(target) && new FileInfo(target).Length == blob.Size && Hash(target) == blob) Progress.Add(blob.Size, skipped: true);
+                else Fetch(blob, target);
+                // Read through and the same: this PC keeps this copy only.
+                if (SecondCopy(blob) is string second) Serve(second, blob, target);
             }
             Progress.End();
             return Path.Combine(folder, game.Launch.Replace('/', Path.DirectorySeparatorChar));
@@ -1011,6 +1135,8 @@ public sealed class SyncJournal
     public Dictionary<string, Guid> Installed { get; set; } = new();
     public Dictionary<string, Dictionary<string, SaveRevision>> Seen { get; set; } = new();
     public Dictionary<string, Print> Fingerprints { get; set; } = new();
+    /// This PC's last published saves.json, to write it again if it is lost.
+    public Dictionary<string, Dictionary<string, SaveRevision>> OnlySaves { get; set; } = new();
 
     public static SyncJournal Load(string path)
     {
@@ -1030,6 +1156,7 @@ public sealed class SyncJournal
             }
             foreach (var p in root.GetProperty("fingerprints").EnumerateObject())
                 journal.Fingerprints[p.Name] = new Print(p.Value.GetProperty("hash").GetString()!, p.Value.GetProperty("size").GetInt64(), p.Value.GetProperty("ticks").GetInt64());
+            if (root.TryGetProperty("onlySaves", out var only)) journal.OnlySaves = SyncLibrary.ParseSaves(only);
             return journal;
         }
         catch (Exception error)
@@ -1070,6 +1197,9 @@ public sealed class SyncJournal
                 w.WriteEndObject();
             }
             w.WriteEndObject();
+            w.WriteStartObject("onlySaves");
+            SyncWire.Saves(w, OnlySaves);
+            w.WriteEndObject();
             w.WriteEndObject();
         }
         AtomicFile.Write(path, stream.ToArray());
@@ -1089,19 +1219,7 @@ public static class SyncWire
             w.WriteNumber("format", catalog.Format);
             w.WriteNumber("generation", catalog.Generation);
             w.WriteString("writer", catalog.Writer.ToString().ToUpperInvariant());
-            w.WriteStartObject("games");
-            foreach (var (key, game) in catalog.Games.OrderBy(p => p.Key, StringComparer.Ordinal))
-            {
-                w.WriteStartObject(key);
-                w.WriteString("title", game.Title);
-                w.WriteString("system", game.System);
-                w.WriteString("launch", game.Launch);
-                w.WritePropertyName("files");
-                Files(w, game.Files);
-                if (game.CopyId is Guid copy) w.WriteString("copyID", copy.ToString().ToUpperInvariant());
-                w.WriteEndObject();
-            }
-            w.WriteEndObject();
+            Games(w, catalog.Games);
             // Mii data goes back in its old place, as SyncCatalog.encode writes it.
             var saves = catalog.Saves.ToDictionary(p => p.Key, p => new Dictionary<string, SaveRevision>(p.Value));
             SaveRevision? miis = null;
@@ -1110,27 +1228,15 @@ public static class SyncWire
                 miis = m;
                 if (console.Count == 0) saves.Remove(SyncCatalog.ConsoleKey);
             }
-            w.WriteStartObject("saves");
-            foreach (var (key, slots) in saves.OrderBy(p => p.Key, StringComparer.Ordinal))
-            {
-                w.WriteStartObject(key);
-                foreach (var (slot, revision) in slots.OrderBy(p => p.Key, StringComparer.Ordinal)) { w.WritePropertyName(slot); Revision(w, revision); }
-                w.WriteEndObject();
-            }
-            w.WriteEndObject();
+            Saves(w, saves);
             if (miis != null) { w.WritePropertyName("wiiMiis"); Revision(w, miis); }
-            if (catalog.Extras.Any(e => e.Value.Count > 0))
+            if (catalog.Extras.Any(e => e.Value.Count > 0)) Extras(w, catalog.Extras);
+            if (catalog.OnRequest is { } numbers)
             {
-                // The iPhone app (up to build 276) can't read extras that leave out a kind, so all three are always
-                // written, empty when this device has none.
-                w.WriteStartObject("extras");
-                var kinds = catalog.Extras.Where(e => e.Value.Count > 0).Select(e => e.Key)
-                    .Union(new[] { "bios", "manuals", "textures" }).OrderBy(k => k, StringComparer.Ordinal);
-                foreach (var kind in kinds)
-                {
-                    w.WritePropertyName(kind);
-                    Files(w, catalog.Extras.TryGetValue(kind, out var files) ? files : new Dictionary<string, SyncBlob>());
-                }
+                w.WriteStartObject("onRequest");
+                if (numbers.Wants is ulong wants) w.WriteNumber("wants", wants);
+                if (numbers.Offers is ulong offers) w.WriteNumber("offers", offers);
+                if (numbers.Saves is ulong only) w.WriteNumber("saves", only);
                 w.WriteEndObject();
             }
             if (catalog.Forgotten.Count > 0)
@@ -1142,6 +1248,49 @@ public static class SyncWire
             w.WriteEndObject();
         }
         return stream.ToArray();
+    }
+
+    public static void Games(Utf8JsonWriter w, Dictionary<string, SyncedGame> games)
+    {
+        w.WriteStartObject("games");
+        foreach (var (key, game) in games.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            w.WriteStartObject(key);
+            w.WriteString("title", game.Title);
+            w.WriteString("system", game.System);
+            w.WriteString("launch", game.Launch);
+            w.WritePropertyName("files");
+            Files(w, game.Files);
+            if (game.CopyId is Guid copy) w.WriteString("copyID", copy.ToString().ToUpperInvariant());
+            w.WriteEndObject();
+        }
+        w.WriteEndObject();
+    }
+
+    public static void Saves(Utf8JsonWriter w, Dictionary<string, Dictionary<string, SaveRevision>> saves)
+    {
+        w.WriteStartObject("saves");
+        foreach (var (key, slots) in saves.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            w.WriteStartObject(key);
+            foreach (var (slot, revision) in slots.OrderBy(p => p.Key, StringComparer.Ordinal)) { w.WritePropertyName(slot); Revision(w, revision); }
+            w.WriteEndObject();
+        }
+        w.WriteEndObject();
+    }
+
+    /// The iPhone app (up to build 276) can't read extras that leave out a kind, so all three are always written, empty
+    /// when this device has none.
+    public static void Extras(Utf8JsonWriter w, Dictionary<string, Dictionary<string, SyncBlob>> extras)
+    {
+        w.WriteStartObject("extras");
+        var kinds = extras.Where(e => e.Value.Count > 0).Select(e => e.Key).Union(new[] { "bios", "manuals", "textures" }).OrderBy(k => k, StringComparer.Ordinal);
+        foreach (var kind in kinds)
+        {
+            w.WritePropertyName(kind);
+            Files(w, extras.TryGetValue(kind, out var files) ? files : new Dictionary<string, SyncBlob>());
+        }
+        w.WriteEndObject();
     }
 
     public static void Revision(Utf8JsonWriter w, SaveRevision revision)

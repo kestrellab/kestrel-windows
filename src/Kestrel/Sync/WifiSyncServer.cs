@@ -244,11 +244,16 @@ public sealed class WifiSyncServer : IDisposable
                     var names = Directory.Exists(Folder)
                         ? Directory.EnumerateFiles(Folder, "*", SearchOption.AllDirectories)
                             .Select(f => Path.GetRelativePath(Folder, f).Replace('\\', '/'))
-                            .Where(n => !n.Split('/').Any(p => p.StartsWith('.'))).ToList()
+                            .Where(n => !n.Split('/').Any(p => p.StartsWith('.'))).Union(SyncServed.Names()).ToList()
                         : new List<string>();
                     await Send(200, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(names)), key);
                     break;
                 case ("GET", "/file"):
+                    if (Resolve(name) is { } inside && !File.Exists(inside) && SyncServed.Open(name!, out var length) is { } own)
+                    {
+                        await using (own) { status = 200; await ReplyPiece(stream, own, length); }
+                        break;
+                    }
                     if (Resolve(name) is not { } path || !File.Exists(path)) { await Send(404, Array.Empty<byte>(), null); break; }
                     if (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
                         await Send(200, await File.ReadAllBytesAsync(path), key);
@@ -263,7 +268,11 @@ public sealed class WifiSyncServer : IDisposable
                     if (name!.EndsWith("catalog.json", StringComparison.Ordinal)) { PhoneProgress = null; PhoneProgressChanged?.Invoke(); Notice?.Invoke($"{phone.Name} synced"); }
                     break;
                 case ("DELETE", "/file"):
-                    if (Resolve(name) is { } doomed && File.Exists(doomed)) File.Delete(doomed);
+                    if (Resolve(name) is { } doomed)
+                    {
+                        if (File.Exists(doomed)) File.Delete(doomed);
+                        SyncServed.Remove(name!); // the PC's own file stays
+                    }
                     await Send(200, Array.Empty<byte>(), key);
                     break;
                 case ("POST", "/move"):
@@ -274,6 +283,7 @@ public sealed class WifiSyncServer : IDisposable
                         if (File.Exists(to)) File.Delete(from); // the same bytes are there already (the name carries the hash)
                         else File.Move(from, to);
                     }
+                    else SyncServed.Rename(name!, QueryValue(request, "to")!);
                     await Send(200, Array.Empty<byte>(), key);
                     break;
                 default:
@@ -329,6 +339,20 @@ public sealed class WifiSyncServer : IDisposable
         await using var file = File.OpenRead(path);
         await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {file.Length}\r\nContent-Type: application/octet-stream\r\n\r\n"));
         await file.CopyToAsync(stream, 1 << 20);
+    }
+
+    /// A piece of one of this PC's own files (SyncServed).
+    private static async Task ReplyPiece(NetworkStream stream, FileStream file, long length)
+    {
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nContent-Type: application/octet-stream\r\n\r\n"));
+        var buffer = new byte[1 << 20];
+        while (length > 0)
+        {
+            var read = await file.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, length)));
+            if (read == 0) throw new IOException("a served file ended early");
+            await stream.WriteAsync(buffer.AsMemory(0, read));
+            length -= read;
+        }
     }
 
     // MARK: Pairing

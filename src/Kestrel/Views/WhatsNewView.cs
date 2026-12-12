@@ -15,12 +15,12 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Console tiles",
-            "The consoles in your Library are glass tiles with how many games each holds, and the theme glows softly behind them."),
-        (Icons.Cloud, "Space per console in Cloud Sync",
-            "Each console shows how much space all of its games and system files would take, before you choose."),
-        (Icons.StarFill, "Hidden names stay hidden",
-            "Hide game names now works with every game tile style, Own glow included."),
+        (Icons.Cloud, "See games before they're sent",
+            "Settings › Cloud Sync shows what your other devices have, even when it isn't uploaded yet. Mark what you want and it comes after that device syncs."),
+        (Icons.Controller, "Sent games add themselves",
+            "Games and system files you send go into your other devices' libraries by themselves, and theirs into this one."),
+        (Icons.Drive, "One copy of each game",
+            "Wi-Fi sync sends this PC's own game files, instead of keeping a second copy of each in its sync folder."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
