@@ -9,6 +9,7 @@ using Avalonia.Platform;
 using Kestrel.Controller;
 using Kestrel.Design;
 using Kestrel.Emulation;
+using Kestrel.Models;
 
 namespace Kestrel.Views;
 
