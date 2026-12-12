@@ -22,8 +22,7 @@ git -C "$src" -c advice.detachedHead=false checkout -q --detach "$rev"
 
 unset ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK ANDROID_NDK_LATEST_HOME
 export MINGW64=/mingw64
-params=(TOOLS=1 EMULATOR=0 NOWERROR=1 PYTHON_EXECUTABLE=python3 PTR64=1 NO_USE_PORTAUDIO=1 NO_USE_PULSEAUDIO=1
-  USE_QTDEBUG=0)
+params=(TOOLS=1 EMULATOR=0 NOWERROR=1 PYTHON_EXECUTABLE=python3 PTR64=1)
 # The generated sources (version.cpp and the like) and the tools set's makefile, as the windows_x64 rule makes them;
 # then chdman alone from that makefile.
 project=build/projects/windows/mame/gmake-mingw64-gcc

@@ -29,6 +29,14 @@ $modules = @('Externals/SFML/SFML', 'Externals/Vulkan-Headers', 'Externals/Vulka
 git -C $src submodule update -q --init --recursive --depth 1 --jobs 8 -- @modules
 if ($LASTEXITCODE -ne 0) { throw 'submodules' }
 
+# The desktop CMake build checks LIBUSB_FOUND, which only a system libusb sets; the bundled one (Externals/libusb)
+# defines the LibUSB::LibUSB target instead. Upstream's Windows build uses Visual Studio projects, not this path.
+git -C $src checkout -q -- Source
+Get-ChildItem "$src/Source" -Recurse -Filter CMakeLists.txt | ForEach-Object {
+  $text = Get-Content $_.FullName -Raw
+  if ($text -match 'LIBUSB_FOUND') { $text -replace 'LIBUSB_FOUND', 'TARGET LibUSB::LibUSB' | Set-Content $_.FullName -NoNewline; "libusb check: $($_.FullName)" }
+}
+
 $options = @('-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
   '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded', '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW', '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl',
   '-DLIBRETRO=OFF', '-DENABLE_QT=OFF', '-DENABLE_NOGUI=OFF', '-DENABLE_CLI_TOOL=ON', '-DENABLE_TESTS=OFF',
