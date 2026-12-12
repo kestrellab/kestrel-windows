@@ -15,26 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Photo, "Jump back in",
-            "The games you played last lead the Library, with the game's art behind them. Choose Spotlight, Stacks, Cinema or Spines from the arrow beside Jump back in."),
-        (Icons.Controller, "Controllers in every layout",
-            "The Library now works with a controller too: move through Jump back in, the consoles and your games. Settings › Display › Home layout picks the Library or the Console grid."),
-        (Icons.StarFill, "Tile styles",
-            "Settings › Display › Tile style: plain art, cards, a glow in each game's own colours, game cases or shelves."),
-        (Icons.Photo, "Game page artwork: Automatic",
-            "Shows a game's wide art when it has a full wide picture, and its box art when it doesn't."),
-        (Icons.Check, "Verify games",
-            "Checks your game files against the No-Intro and Redump lists, from a game's page or Settings › Library, and offers to move a game that's under the wrong console."),
-        (Icons.Sparkle, "Discord",
-            "Settings › Playing › Discord shows the game you're playing on your Discord profile. Off until you turn it on."),
-        (Icons.Speed, "Smooth frame pacing",
-            "Settings › Playing: frames at even intervals, for smoother scrolling on 120 Hz, 144 Hz and variable refresh rate monitors."),
-        (Icons.Photo, "Screen effects and bezels",
-            "CRT and LCD effects are now drawn by the graphics card, and a PNG in the Bezels folder (Settings › Display › Screen effects) frames a game's picture."),
-        (Icons.FastForward, "Fast-forward speed",
-            "Pick how fast fast-forward runs in Settings › Playing, or for one game in its Game settings."),
-        (Icons.Tray, "Xbox 360",
-            "Xenia's notice is now asked once in Kestrel Lab, so games load instead of stopping on it. The pause menu of Xbox 360, PS3, Wii U, Vita and Switch games has a Screenshot button."),
+        (Icons.Drive, "Shrink disc games",
+            "A disc game's page can make it smaller: RVZ for GameCube and Wii, CHD for PlayStation, PS2, PSP, Dreamcast and more. It plays the same, and the original goes to the Recycle Bin once the new file is checked."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
