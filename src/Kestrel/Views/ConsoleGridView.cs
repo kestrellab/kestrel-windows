@@ -300,7 +300,7 @@ public sealed class ConsoleGridView : IPage
             foreach (var item in _items)
             {
                 Control cell = new UI.AspectBox { Aspect = aspect, Child = Tile(item) };
-                cell = TileStyles.Dress(style, cell, item is Item.GameItem g ? g.Game : null, KTheme.V);
+                cell = TileStyles.Dress(style, cell, item is Item.GameItem g ? g.Game : null, KTheme.V, hideNames: _app.Settings.HideGameNames);
                 cell.Margin = new Thickness(_landscape ? 12 : 8);
                 cell.VerticalAlignment = VerticalAlignment.Top;
                 grid.Children.Add(cell);

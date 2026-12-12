@@ -231,24 +231,26 @@ public sealed class HomeView : IPage
         section.Children.Add(heading);
 
         var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(20, 26, 20, 34) };
+        var shown = library.GamesIn((GameSystem?)null).ToList();
         var plain = _system == null && !_newly && !_favorites && collection == null;
-        chips.Children.Add(Chip("All", plain, () => { Clear(); Refresh(); }));
-        chips.Children.Add(Chip("Newly added", _newly, () => { Clear(); _newly = true; Refresh(); }));
-        if (library.Games.Any(g => g.IsFavorite)) chips.Children.Add(Chip("\u2605 Favorites", _favorites, () => { Clear(); _favorites = true; Refresh(); }));
+        chips.Children.Add(Chip("All", plain, () => { Clear(); Refresh(); }, shown.Count));
+        chips.Children.Add(Chip("Newly added", _newly, () => { Clear(); _newly = true; Refresh(); }, library.NewlyAdded.Count()));
+        if (library.Games.Any(g => g.IsFavorite)) chips.Children.Add(Chip("\u2605 Favorites", _favorites, () => { Clear(); _favorites = true; Refresh(); }, shown.Count(g => g.IsFavorite)));
         foreach (var list in library.Collections)
         {
             var chosen = list;
-            var chip = Chip(list.Name, collection == list, () => { Clear(); _collection = chosen.Id; Refresh(); });
+            var chip = Chip(list.Name, collection == list, () => { Clear(); _collection = chosen.Id; Refresh(); }, shown.Count(g => list.GameIds.Contains(g.Id)));
             chip.ContextMenu = CollectionMenu(list);
             chips.Children.Add(chip);
         }
+        var counts = shown.GroupBy(g => g.System).ToDictionary(g => g.Key, g => g.Count());
         foreach (var system in library.SystemsInLibrary)
         {
             var value = system;
-            chips.Children.Add(Chip(system.Tag(), _system == system && !_newly && !_favorites && collection == null, () => { Clear(); _system = value; Refresh(); }));
+            chips.Children.Add(Chip(system.Tag(), _system == system && !_newly && !_favorites && collection == null, () => { Clear(); _system = value; Refresh(); }, counts.GetValueOrDefault(system)));
         }
         // The strip has room for the chosen chip's glow inside the scroller, taken back by the margin, so it isn't clipped.
-        section.Children.Add(new ScrollViewer { Content = chips, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, -26, 0, -34) });
+        section.Children.Add(new ScrollViewer { Content = new Grid { Children = { ChipGlow(chips.Children.Count), chips } }, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(0, -26, 0, -34) });
         // The Wii page: the Mii Channel from the player's imported Wii system storage (Settings › System files › Wii).
         if (_system == GameSystem.wii && Emulation.WiiNand.MiiChannelInstalled)
             section.Children.Add(Chip("Open the Mii Channel", false, () => _ = _app.PlayAsync(Emulation.WiiNand.MiiChannelGame())).With(c => c.Margin = new Thickness(20, 0)));
@@ -290,7 +292,7 @@ public sealed class HomeView : IPage
                 // A styled tile carries its own name and console under it.
                 art.Child = new GameArtwork(game, showsTitle: false, wide: wide);
                 art.BorderThickness = new Thickness(0);
-                tile.Children.Add(TileStyles.Dress(style, art, game, KTheme.V, 10));
+                tile.Children.Add(TileStyles.Dress(style, art, game, KTheme.V, 10, _app.Settings.HideGameNames));
             }
             else tile.Children.Add(art);
             if (style == TileStyle.plain && mixed && !_app.Settings.HideGameNames)
@@ -365,6 +367,59 @@ public sealed class HomeView : IPage
         var delete = new MenuItem { Header = "Delete collection (the games stay)" };
         delete.Click += (_, _) => { if (_collection == list.Id) _collection = null; _app.Library.DeleteCollection(list); };
         return new ContextMenu { Items = { rename, delete } };
+    }
+
+    /// The theme's colours glowing softly behind the console tiles (the iPhone's dockGlow, dimmer: the owner found 0.7
+    /// too bright): one layer for the row, faded to nothing before its edges.
+    private static Control ChipGlow(int tiles)
+    {
+        const double peak = 0.4;
+        static IBrush Across(params Color[] colors) => new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+            GradientStops = Stops(colors),
+        };
+        static GradientStops Stops(Color[] colors)
+        {
+            var stops = new GradientStops();
+            for (var i = 0; i < colors.Length; i++) stops.Add(new GradientStop(colors[i], i / (colors.Length - 1.0)));
+            return stops;
+        }
+        // The colours come round again every few tiles, so a long row has all of them on the screen at once.
+        var sweep = new[] { KTheme.Violet, KTheme.U, KTheme.V, KTheme.U };
+        var row = Enumerable.Range(0, Math.Max(3, tiles / 2 + 1)).Select(i => sweep[i % sweep.Length]).ToArray();
+        var ends = new[] { Across(row[0].Opacity(0), row[0]), Across(row), Across(row[^1], row[^1].Opacity(0)) };
+        var glow = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("34,*,34"), Margin = new Thickness(0, 8, 0, 16), IsHitTestVisible = false,
+            // A soft curve, strongest behind the tiles' middles.
+            OpacityMask = KTheme.Vertical(new[] { 0, 0.06, 0.21, 0.51, 0.83, 1, 0.83, 0.51, 0.21, 0.06, 0 }
+                .Select((strength, i) => (Colors.Black.Opacity(strength * peak), i / 10.0)).ToArray()),
+        };
+        for (var i = 0; i < 3; i++)
+        {
+            var part = new Border { Background = ends[i] };
+            Grid.SetColumn(part, i);
+            glow.Children.Add(part);
+        }
+        return glow;
+    }
+
+    /// A console as a small tile of darkened glass: its tag and how many games it holds (the iPhone's dockTile).
+    private Control Chip(string title, bool selected, Action action, int count)
+    {
+        var name = KTheme.Display(title, 14, FontWeight.Bold).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.NoWrap; });
+        var number = KTheme.Mono(count.ToString(), 11, FontWeight.Bold).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Opacity = selected ? 0.85 : 0.7; });
+        var tile = new Border
+        {
+            Child = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { name, number } },
+            Background = selected ? KTheme.Brand : KTheme.Vertical((Color.FromArgb(0x78, 0x14, 0x12, 0x1A), 0), (Color.FromArgb(0x96, 0x08, 0x07, 0x0C), 1)),
+            BorderBrush = new SolidColorBrush(Colors.White.Opacity(selected ? 0.4 : 0.22)), BorderThickness = new Thickness(1),
+            Height = 52, MinWidth = 72, Padding = new Thickness(14, 0), CornerRadius = new CornerRadius(15), VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (selected) tile.BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 3, Blur = 18, Color = KTheme.U.Opacity(0.4) });
+        _chips.Add((tile, action, selected));
+        return tile.Tap(action);
     }
 
     private Control Chip(string title, bool selected, Action action)

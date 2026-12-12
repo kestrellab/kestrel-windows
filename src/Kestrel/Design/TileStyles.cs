@@ -33,11 +33,11 @@ public static class TileStyles
     public static bool NamesBelow(this TileStyle style) => style != TileStyle.plain;
 
     /// A tile (the art, already sized: a focus ring or a clipped border) dressed in a style, with the game's name and
-    /// console under it where the style has them. `accent` colours the console line on cards.
-    public static Control Dress(TileStyle style, Control tile, Game? game, Color accent, double radius = 12)
+    /// console under it where the style has them, unless the player hides names. `accent` colours the console line on cards.
+    public static Control Dress(TileStyle style, Control tile, Game? game, Color accent, double radius = 12, bool hideNames = false)
     {
         if (style == TileStyle.plain) return tile;
-        var names = game != null ? Names(game, style, accent) : null;
+        var names = game != null && !hideNames ? Names(game, style, accent) : null;
         switch (style)
         {
             case TileStyle.card:

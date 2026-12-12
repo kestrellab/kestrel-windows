@@ -81,7 +81,7 @@ public sealed partial class SettingsView
         void Pick(Action set) { set(); Build(); }
         Control Tick(bool on) => KTheme.Icon(Icons.Check, 14, new SolidColorBrush(KTheme.V)).With(i => i.Opacity = on ? 1 : 0);
         var style = TileStyles.Parse(settings.TileStyle);
-        form.Children.Add(Section("Game tiles", "Every style but Plain names the game under its tile.",
+        form.Children.Add(Section("Game tiles", settings.HideGameNames ? "Names are hidden: Hide game names is on in Settings › Display." : "Every style but Plain names the game under its tile.",
             Enum.GetValues<TileStyle>().Select(s => Row(s.Title() + ": " + s.Detail().TrimEnd('.'), Tick(s == style), () => Pick(() => settings.TileStyle = s.ToString()))).ToArray()));
         form.Children.Add(Section("Tile shape", "Portrait shows box covers; Landscape shows wide game art (a game without any shows its cover).",
             Row("Portrait", Tick(!settings.LandscapeTiles), () => Pick(() => settings.LandscapeTiles = false)),

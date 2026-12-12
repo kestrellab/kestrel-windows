@@ -15,14 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Cloud, "Choose what to sync",
-            "Cloud Sync lists your other devices' files console by console: BIOS and firmware at the top, games below. Mark what you want across consoles and add it all at once. System files no longer come by themselves."),
-        (Icons.Drive, "Console saves",
-            "Saves from PSP, Wii, Wii U, PS Vita, GameCube and PS2 sync too. A game's page can export its console saves to a ZIP and import them on another PC, Switch and PS3 included."),
-        (Icons.Disc, "Multi-disc games in one place",
-            "PlayStation, GameCube, Dreamcast and Saturn games on several discs are one game in your library, with one memory card. Change disc is in the pause menu."),
-        (Icons.Sync, "One tile for every version",
-            "The same game from another region or of another revision is shown once. Switch between them on its page, or turn this off in Settings › Library."),
+        (Icons.Controller, "Console tiles",
+            "The consoles in your Library are glass tiles with how many games each holds, and the theme glows softly behind them."),
+        (Icons.StarFill, "Hidden names stay hidden",
+            "Hide game names now works with every game tile style, Own glow included."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
