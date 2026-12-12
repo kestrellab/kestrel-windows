@@ -262,6 +262,8 @@ public sealed class ControllerManager
         PadCommand? held = null;
         double nextRepeat = 0;
         var previous = new bool[16];
+        var known = IntPtr.Zero;
+        var settling = false;
         Sdl.Event e;
         while (true)
         {
@@ -300,6 +302,14 @@ public sealed class ControllerManager
             var first = _pads.Count > 0 ? _pads[0] : IntPtr.Zero;
             if (first != IntPtr.Zero)
             {
+                // A controller that has just connected (or become player 1) says nothing to the menus until what it seems to
+                // hold is let go once: its first reading can be a direction nobody pressed.
+                if (first != known)
+                {
+                    known = first;
+                    settling = true;
+                    Array.Fill(previous, true);
+                }
                 bool Down(Sdl.Button b) => Sdl.SDL_GameControllerGetButton(first, b) != 0;
                 // The pad read by its labels: confirm is A on Nintendo pads (and the GameCube's big A), the bottom
                 // button on the others; back is the button beside it.
@@ -334,7 +344,8 @@ public sealed class ControllerManager
                 else if (Bit(RetroDown)) direction = PadCommand.down;
                 else if (Bit(RetroLeft)) direction = PadCommand.left;
                 else if (Bit(RetroRight)) direction = PadCommand.right;
-                if (GameHasInput) direction = null;
+                if (direction == null) settling = false;
+                if (GameHasInput || settling) direction = null;
                 var t = clock.Elapsed.TotalSeconds;
                 if (direction != held)
                 {
@@ -350,6 +361,7 @@ public sealed class ControllerManager
             else
             {
                 held = null;
+                known = IntPtr.Zero;
                 Array.Clear(previous);
             }
             PollMotion();
