@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using Kestrel.Design;
 using Kestrel.Emulation;
 using Kestrel.Models;
@@ -33,10 +34,11 @@ public sealed class GameSettingsView : IPage
         _cheats = GameCheats.For(game.Id);
         var close = UI.GlassIconButton(Icons.Close, Back);
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
-        DockPanel.SetDock(close, Dock.Left);
+        // Above the choices, so a controller goes from one to the other.
+        DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
         header.Children.Add(KTheme.Display("Game settings", 18, FontWeight.SemiBold)
-            .With(t => { t.VerticalAlignment = VerticalAlignment.Center; t.Margin = new Thickness(14, 0, 0, 0); }));
+            .With(t => { t.VerticalAlignment = VerticalAlignment.Center; }));
         var name = KTheme.Body($"{game.DisplayTitle}. For this game only; they apply the next time it starts.", 13, opacity: 0.6);
         name.TextWrapping = TextWrapping.Wrap;
         name.Margin = new Thickness(0, 0, 0, 14);
@@ -68,7 +70,7 @@ public sealed class GameSettingsView : IPage
             if (command == Kestrel.Controller.PadCommand.back) Back();
             else _walk.Handle(command);
         });
-        _walk.Start();
+        _walk.Start(_rows.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault());
     }
 
     public void Deactivate() { _walk?.Clear(); _app.Pad.Pop("gameSettings"); }
@@ -190,7 +192,7 @@ public sealed class GameSettingsView : IPage
                 Choice("Motion controls", Enum.GetValues<GamePreferences.MotionSource>().Select(m => (m, GamePreferences.MotionTitle(m))).ToList(), _prefs.Motion, value => _prefs.Motion = value),
             }));
 
-        if (GameCheats.Supports(system)) _rows.Children.Add(CheatSection());
+        if (GameCheats.Supports(system)) AddCheats();
     }
 
     private static string Frames(int frames) => frames switch { 1 => "1 frame", 2 => "2 frames", _ => "Off" };
@@ -211,49 +213,80 @@ public sealed class GameSettingsView : IPage
     /// These are found by what the running game says it is (its disc and revision, its title ID).
     private bool FindsWhilePlaying => _game.System is GameSystem.gamecube or GameSystem.wii or GameSystem.n3ds;
 
-    private Control CheatSection()
+    /// The most cheats listed at once; a popular game has hundreds, found with the search.
+    private const int CheatsShown = 60;
+    private readonly StackPanel _cheatList = new();
+    private string _cheatFilter = "";
+
+    private void AddCheats()
     {
         var rows = new List<Control>();
-        foreach (var cheat in _cheats)
-        {
-            var remove = KTheme.Icon(Icons.Trash, 14, KTheme.Tint(0.6));
-            var bin = new Border { Child = remove, Padding = new Thickness(8), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent }
-                .Tap(() => { _cheats.Remove(cheat); SaveCheats(); });
-            ToolTip.SetTip(bin, "Remove this cheat");
-            rows.Add(Line(cheat.DisplayName, UI.HStack(6, bin, Switch(cheat.Enabled, on => { cheat.Enabled = on; GameCheats.Save(_game.Id, _cheats); }))));
-        }
         if (_cheatName != null && _cheatCode != null)
         {
-            var buttons = UI.HStack(8, Action("Add cheat", Icons.Check, AddTyped), Action("Cancel", Icons.Close, () => { _cheatName = _cheatCode = null; Build(); }));
             // Taken out of the page they were in before, when it was built again with them open.
             (_cheatName.Parent as Panel)?.Children.Clear();
-            rows.Add(UI.VStack(8, _cheatName, _cheatCode, buttons).Pad(16, 12, 16, 12));
+            rows.Add(UI.VStack(8, _cheatName, _cheatCode).Pad(16, 12, 16, 12));
+            rows.Add(Action("Add cheat", Icons.Check, AddTyped));
+            rows.Add(Action("Cancel", Icons.Close, () => { _cheatName = _cheatCode = null; Build(); }));
         }
         else
         {
-            var actions = new WrapPanel { Margin = new Thickness(12, 8) };
-            if (!FindsWhilePlaying) actions.Children.Add(Action(_searching ? "Looking for cheats…" : "Find cheats", Icons.Search, () => _ = FindAsync()));
-            actions.Children.Add(Action("Add from a .cht file", Icons.Folder, () => _ = AddFileAsync()));
-            actions.Children.Add(Action("Type a code", Icons.Pencil, () =>
+            if (!FindsWhilePlaying) rows.Add(Action(_searching ? "Looking for cheats…" : "Find cheats for this game", Icons.Search, () => _ = FindAsync()));
+            rows.Add(Action("Add from a .cht file", Icons.Folder, () => _ = AddFileAsync()));
+            rows.Add(Action("Type a code", Icons.Pencil, () =>
             {
                 _cheatName = new TextBox { Watermark = "Name (optional)" };
                 _cheatCode = new TextBox { Watermark = "Code, one per line", AcceptsReturn = true, MinHeight = 70, FontFamily = new FontFamily("Consolas") };
                 Build();
                 _cheatName.Focus();
             }));
-            rows.Add(actions);
         }
         var footer = FindsWhilePlaying
             ? "To look up cheats for this game, start it and open Cheats in the pause menu. They stay off online and in RetroAchievements hardcore."
             : "Find cheats looks in the libretro database on GitHub; only the game's name is sent. Cheats stay off online and in RetroAchievements hardcore.";
-        return Section("Cheats", footer, rows);
+        _rows.Children.Add(Section("Cheats", footer, rows));
+        if (_cheats.Count == 0) return;
+        var listed = new List<Control>();
+        if (_cheats.Count > 12)
+        {
+            var search = new TextBox { Text = _cheatFilter, Watermark = "Search these cheats" };
+            search.TextChanged += (_, _) => { _cheatFilter = search.Text ?? ""; FillCheats(); };
+            listed.Add(search.Pad(12, 8, 12, 8));
+        }
+        else _cheatFilter = "";
+        (_cheatList.Parent as Panel)?.Children.Remove(_cheatList);
+        listed.Add(_cheatList);
+        FillCheats();
+        _rows.Children.Add(Section($"{_cheats.Count} cheat{(_cheats.Count == 1 ? "" : "s")}", null, listed));
     }
 
+    /// The cheats that match the search, those that are on first.
+    private void FillCheats()
+    {
+        _cheatList.Children.Clear();
+        var words = _cheatFilter.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var found = _cheats.Where(c => words.All(w => c.DisplayName.Contains(w, StringComparison.OrdinalIgnoreCase))).OrderByDescending(c => c.Enabled).ToList();
+        foreach (var cheat in found.Take(CheatsShown))
+        {
+            // The switch comes first from above, so a controller never lands on the bin by itself.
+            var bin = new Border { Child = KTheme.Icon(Icons.Trash, 14, KTheme.Tint(0.6)), Padding = new Thickness(8), CornerRadius = new CornerRadius(8), Background = Brushes.Transparent }
+                .Tap(() => { _cheats.Remove(cheat); SaveCheats(); });
+            ToolTip.SetTip(bin, "Remove this cheat");
+            _cheatList.Children.Add(new Border
+            {
+                Child = Line(cheat.DisplayName, UI.HStack(0, Switch(cheat.Enabled, on => { cheat.Enabled = on; GameCheats.Save(_game.Id, _cheats); }), bin)),
+                BorderBrush = KTheme.Tint(0.08), BorderThickness = new Thickness(0, _cheatList.Children.Count > 0 ? 1 : 0, 0, 0),
+            });
+        }
+        if (found.Count == 0 || found.Count > CheatsShown)
+            _cheatList.Children.Add(KTheme.Body(found.Count == 0 ? "No cheat has that name." : $"{found.Count - CheatsShown} more. Search to find them.", 12.5, opacity: 0.55).Pad(16, 10, 16, 12));
+    }
+
+    /// As wide as the page, so a controller finds it between the choices on the right.
     private static Control Action(string title, string glyph, Action action) => new Border
     {
-        Child = UI.HStack(8, KTheme.Icon(glyph, 13), KTheme.Body(title, 13.5, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center)),
-        Padding = new Thickness(12, 8), Margin = new Thickness(4), CornerRadius = new CornerRadius(10), Background = KTheme.Tint(0.08),
-        Cursor = new Cursor(StandardCursorType.Hand),
+        Child = UI.HStack(12, KTheme.Icon(glyph, 15, new SolidColorBrush(KTheme.V)), KTheme.Body(title, 14.5).With(t => t.VerticalAlignment = VerticalAlignment.Center)).Pad(16, 0, 16, 0),
+        MinHeight = 44, CornerRadius = new CornerRadius(12), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand),
     }.Tap(action);
 
     private void SaveCheats()
