@@ -466,7 +466,7 @@ public sealed class JumpBackDeck : Canvas
         Place(_heroShade, 0, 0, width, height);
         _hero.ZIndex = 0;
         _heroShade.ZIndex = 1;
-        double tw = 116 * k, th = 65 * k, gap = 12;
+        double tw = 123 * k, th = 69 * k, gap = 12; // the iPhone's sizes: the chosen tile 4% larger than the rest
         var stripX = width * 0.5;
         var stripY = height - th - 18;
         for (var i = 0; i < _cards.Count; i++)
@@ -475,10 +475,10 @@ public sealed class JumpBackDeck : Canvas
             var d = i - _position;
             var near = Math.Max(0, 1 - Math.Abs(d));
             // The chosen tile grows to the right, so the ones after it move over by as much and keep their gap.
-            var x = stripX + d * (tw + gap) + Math.Clamp(d, 0, 1) * 0.1 * tw;
+            var x = stripX + d * (tw + gap) + Math.Clamp(d, 0, 1) * 0.04 * tw;
             Place(card.Host, x, stripY, tw, th);
             card.Host.RenderTransformOrigin = new RelativePoint(0, 1, RelativeUnit.Relative);
-            card.Host.RenderTransform = new ScaleTransform(1 + 0.1 * near, 1 + 0.1 * near);
+            card.Host.RenderTransform = new ScaleTransform(1 + 0.04 * near, 1 + 0.04 * near);
             card.Host.ZIndex = 10 + (int)(near * 10);
             card.Host.Opacity = d < -0.4 ? Math.Max(0, 1 + (d + 0.4) * 2.5) : 1;
             card.Host.IsVisible = card.Host.Opacity > 0.01 && x < width + 20;
