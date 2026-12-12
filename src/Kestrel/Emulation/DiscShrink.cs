@@ -115,10 +115,21 @@ public static class DiscShrink
     public static async Task<Result> RunAsync(Plan plan, IProgress<double>? progress = null, CancellationToken cancel = default)
     {
         var temporary = plan.Output + ".part";
+        var unpacked = plan.Output + ".iso.part";
         try
         {
             File.Delete(temporary);
             var source = plan.Inputs[0];
+            if (plan.Format == Format.rvz && Path.GetExtension(source).Equals(".wbfs", StringComparison.OrdinalIgnoreCase))
+            {
+                // WBFS keeps no disc size (Dolphin reads it as a 9.4 GB dual-layer disc), and an RVZ made straight from
+                // it records that size as the disc's: games that check the disc's end then refuse to start (Error
+                // #001). Unpacked first to a sparse ISO of the real size (single or dual layer), which converts exactly.
+                File.Delete(unpacked);
+                var size = await Task.Run(() => WbfsToIso(plan.Inputs, unpacked, cancel), cancel);
+                Log.Write($"shrink: WBFS unpacked to a {size / 1048576} MB disc for converting");
+                source = unpacked;
+            }
             var (tool, convert, check) = plan.Format switch
             {
                 Format.rvz => (DolphinToolPath, new[] { "convert", "-i", source, "-o", temporary, "-f", "rvz", "-b", "131072", "-c", "zstd", "-l", "5" },
@@ -142,7 +153,9 @@ public static class DiscShrink
             var after = new FileInfo(temporary).Length;
             Log.Write($"shrink: written {after / 1048576} MB in {(DateTime.UtcNow - started).TotalSeconds:0} s; checking it");
             var (checkCode, checkOutput) = await RunToolAsync(tool, check, _ => { }, () => { }, cancel);
-            if (checkCode != 0 || Regex.IsMatch(checkOutput, "Problems Found: Yes|Problems found: yes|Error|failed", RegexOptions.IgnoreCase))
+            // dolphin-tool lists problems by severity; Low ones (no update partition, unused blocks a WBFS left out,
+            // an unusual size) don't touch the game, so only Medium and High fail. chdman fails with its exit code.
+            if (checkCode != 0 || Regex.IsMatch(checkOutput, "Severity: (Medium|High)|^Error", RegexOptions.IgnoreCase | RegexOptions.Multiline))
                 return Fail(temporary, $"The new file didn't pass its check: {Last(checkOutput)}");
             if (after >= plan.InputBytes) return Fail(temporary, "It's already as small as it gets; nothing was changed.");
             File.Move(temporary, plan.Output);
@@ -163,6 +176,81 @@ public static class DiscShrink
         {
             return Fail(temporary, error.Message);
         }
+        finally
+        {
+            try { File.Delete(unpacked); } catch (Exception) { }
+        }
+    }
+
+    // MARK: WBFS
+
+    private const long WiiSector = 0x8000;
+    private const long SingleLayer = 143432 * WiiSector, DualLayer = 259740 * WiiSector;
+
+    /// Writes the disc a WBFS file (and its .wbf1, .wbf2... parts) holds as a plain ISO of the disc's real size: single
+    /// layer unless the data runs past it. Unused areas stay holes in a sparse file, so it takes only the data's space.
+    private static long WbfsToIso(IReadOnlyList<string> parts, string output, CancellationToken cancel)
+    {
+        var streams = parts.Select(p => new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20)).ToList();
+        try
+        {
+            var starts = new long[streams.Count];
+            for (var i = 1; i < streams.Count; i++) starts[i] = starts[i - 1] + streams[i - 1].Length;
+            void ReadAt(long offset, byte[] buffer, int count)
+            {
+                var done = 0;
+                while (done < count)
+                {
+                    var part = Array.FindLastIndex(starts, s => s <= offset + done);
+                    var stream = streams[part];
+                    stream.Position = offset + done - starts[part];
+                    var read = stream.Read(buffer, done, (int)Math.Min(count - done, stream.Length - stream.Position));
+                    if (read <= 0) throw new EndOfStreamException("The WBFS file ends early.");
+                    done += read;
+                }
+            }
+            var header = new byte[12];
+            ReadAt(0, header, 12);
+            if (header[0] != 'W' || header[1] != 'B' || header[2] != 'F' || header[3] != 'S') throw new InvalidDataException("Not a WBFS file.");
+            long hdSector = 1L << header[8], wbfsSector = 1L << header[9];
+            var entries = (int)(143432 * 2 * WiiSector / wbfsSector);
+            var table = new byte[entries * 2];
+            ReadAt(hdSector + 0x100, table, table.Length);
+            int Entry(int i) => (table[i * 2] << 8) | table[i * 2 + 1];
+            var last = -1;
+            for (var i = 0; i < entries; i++) if (Entry(i) != 0) last = i;
+            if (last < 0) throw new InvalidDataException("The WBFS file holds no disc.");
+            var size = (last + 1) * wbfsSector <= SingleLayer ? SingleLayer : DualLayer;
+            using var iso = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20);
+            MakeSparse(iso);
+            var buffer = new byte[wbfsSector];
+            for (var i = 0; i * wbfsSector < size; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                var count = (int)Math.Min(wbfsSector, size - i * wbfsSector);
+                if (i >= entries || Entry(i) == 0) continue;
+                ReadAt(Entry(i) * wbfsSector, buffer, count);
+                iso.Position = i * wbfsSector;
+                iso.Write(buffer, 0, count);
+            }
+            iso.SetLength(size);
+            return size;
+        }
+        finally
+        {
+            foreach (var stream in streams) stream.Dispose();
+        }
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle device, uint code, IntPtr input, int inputSize,
+        IntPtr output, int outputSize, out int returned, IntPtr overlapped);
+
+    private static void MakeSparse(FileStream stream)
+    {
+        const uint setSparse = 0x900C4;
+        // Without it (a drive that isn't NTFS) the holes are written as zeros: slower and bigger, but the same disc.
+        DeviceIoControl(stream.SafeFileHandle, setSparse, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
     }
 
     private static Result Fail(string temporary, string message)
