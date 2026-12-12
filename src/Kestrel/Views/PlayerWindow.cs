@@ -24,7 +24,7 @@ public sealed class PlayerWindow : Window
     private TextBox? _cheatName, _cheatCode;
     /// A controller's way around the typed cheat's form.
     private PadWalk? _formWalk;
-    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, wholePixels, picture, fullScreen, graphics, core, coreOptions, controls, motion, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, wholePixels, picture, fullScreen, graphics, core, coreOptions, controls, motion, motionPlayer, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     /// Game settings › Controller layout: what each button does on this console, changeable while playing.
@@ -1525,6 +1525,7 @@ public sealed class PlayerWindow : Window
         _settingRows.RemoveAll(row => row >= SettingRow.motion);
         _settingRows.Add(SettingRow.motion);
         if (_prefs.Motion == GamePreferences.MotionSource.off) return;
+        _settingRows.Add(SettingRow.motionPlayer);
         _settingRows.Add(SettingRow.aimMotion);
         if (_prefs.AimWithMotion) _settingRows.AddRange(new[] { SettingRow.sensitivity, SettingRow.invert, SettingRow.recenter });
     }
@@ -1532,6 +1533,7 @@ public sealed class PlayerWindow : Window
     private static string SettingTitle(SettingRow row) => row switch
     {
         SettingRow.motion => "Motion controls",
+        SettingRow.motionPlayer => "Motion goes to",
         SettingRow.aimMotion => "Aim with motion",
         SettingRow.sensitivity => "Aim sensitivity",
         SettingRow.invert => "Invert aim",
@@ -1586,6 +1588,7 @@ public sealed class PlayerWindow : Window
             SettingRow.motion => GamePreferences.MotionTitle(_prefs.Motion)
                 + (_prefs.Motion == GamePreferences.MotionSource.off || WiiMotion.Receiving ? ""
                     : _prefs.Motion == GamePreferences.MotionSource.dsu ? " · no server" : " · no gyro"),
+            SettingRow.motionPlayer => $"Player {Math.Clamp(_prefs.MotionPlayer, 1, 4)}",
             SettingRow.aimMotion => OnOff(_prefs.AimWithMotion),
             SettingRow.sensitivity => $"{_prefs.MotionSensitivity:0.##}×",
             SettingRow.invert => OnOff(_prefs.MotionInvert),
@@ -1698,6 +1701,7 @@ public sealed class PlayerWindow : Window
                 BuildPauseCard();
                 await _session.RefreshMotionAsync();
                 return;
+            case SettingRow.motionPlayer: _prefs.MotionPlayer = (Math.Clamp(_prefs.MotionPlayer, 1, 4) - 1 + step + 4) % 4 + 1; break;
             case SettingRow.aimMotion: _prefs.AimWithMotion = !_prefs.AimWithMotion; break;
             case SettingRow.invert: _prefs.MotionInvert = !_prefs.MotionInvert; break;
             case SettingRow.sensitivity:
@@ -1724,7 +1728,7 @@ public sealed class PlayerWindow : Window
                 break;
         }
         _prefs.Save(_session.Game.Id);
-        if (_settingRows[_settingIndex] is SettingRow.aimMotion or SettingRow.sensitivity or SettingRow.invert)
+        if (_settingRows[_settingIndex] is SettingRow.motionPlayer or SettingRow.aimMotion or SettingRow.sensitivity or SettingRow.invert)
         {
             WiiMotion.Configure(_session.Game, _prefs);
             AddMotionRows();

@@ -15,10 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Wifi, "More PSP online play",
-            "Pick from more servers, add your own, choose a nickname, and play games that used Sony's online service on fan-run servers. It's now in Settings › Playing › Online with the other consoles."),
-        (Icons.Controller, "Smoother 3DS games",
-            "With Vulkan, new effects no longer freeze the picture while they're prepared."),
+        (Icons.Controller, "Wii motion for any player",
+            "Choose which player's controller gives motion and aiming: pause a Wii game and look in Game settings, once Motion controls is on."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
