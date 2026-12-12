@@ -23,6 +23,8 @@ public sealed class WhatsNewView : IPage
             "In Load state, mark several saves with Space, X or a right-click and delete them together. Settings chooses how many automatic saves to keep."),
         (Icons.Sliders, "Window and whole-number size",
             "F11 switches a game between full screen and a window. Game settings has Whole-number size for even pixels on older consoles."),
+        (Icons.Play, "Desktop shortcuts",
+            "A game's page can put a shortcut on your desktop that opens straight into it."),
         (Icons.Search, "Search in Settings",
             "Type in the box at the top of Settings, or press Ctrl+F there, to find any setting."),
     };

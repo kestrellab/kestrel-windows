@@ -112,10 +112,17 @@ public sealed class MainWindow : Window
                 ShowSheet(settings);
                 foreach (var step in steps.Skip(steps.Length == 1 ? 1 : 0)) settings.Navigate(step);
             }
-            if (Program.PlayOnStart is string file && RomIdentifier.Classify(file) is GameSystem system)
-                // A game already in the library is played as itself, with its covers, saves, settings and cheats.
-                await Model.PlayAsync(Model.Library.Games.FirstOrDefault(g => string.Equals(Path.GetFullPath(g.Path), file, StringComparison.OrdinalIgnoreCase))
-                    ?? new Game { Title = ConsoleFolders.TitleFor(file, system), System = system, Path = file });
+            if (Program.PlayOnStart is string file)
+            {
+                // A game already in the library is played as itself, with its covers, saves, settings and cheats (whatever
+                // its console: a file alone doesn't always say).
+                var known = Model.Library.Games.FirstOrDefault(g => string.Equals(Path.GetFullPath(g.Path), file, StringComparison.OrdinalIgnoreCase));
+                if (!File.Exists(file) && !Directory.Exists(file)) ShowToast("That game's file isn't there. Is its drive connected?");
+                else if (known != null) await Model.PlayAsync(known);
+                else if (RomIdentifier.Classify(file) is GameSystem system)
+                    await Model.PlayAsync(new Game { Title = ConsoleFolders.TitleFor(file, system), System = system, Path = file });
+                else ShowToast("Kestrel Lab can't tell which console that file is for. Add it to the library first.");
+            }
             await Model.RescanAsync();
             Model.TidyDriveScanOnce();
             // The test script drives the main window unless a game was started (the player runs it then).

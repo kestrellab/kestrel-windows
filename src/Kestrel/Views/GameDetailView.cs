@@ -182,6 +182,11 @@ public sealed class GameDetailView : IPage
             menu.Open(listsCell!);
         }, 18, 1.03);
         cells.Children.Add(listsCell.Pad(5, 5, 5, 5));
+        cells.Children.Add(Focusable(Cell("Desktop shortcut", Icons.Play), () =>
+        {
+            try { DesktopShortcut.Create(_game); _app.Window.ShowToast("On your desktop: it opens this game"); }
+            catch (Exception error) { Models.Log.Write("shortcut: " + error.Message); _app.Window.ShowToast("Couldn't make the shortcut"); }
+        }, 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Year, genre, players", Icons.Info), () => _ = EditFactsAsync(), 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
         cells.Children.Add(CoverArt.PathFor(game) != null
