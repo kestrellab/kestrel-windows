@@ -806,6 +806,14 @@ public sealed unsafe class LibretroCore : IDisposable
                     wanted->Value = value;
                     return true;
                 }
+                // Kestrel Lab's own options that a core reads without listing them (kestrel_seed, from the shared
+                // online patches): only when the game's options or a test sets them.
+                if (name != null && name.StartsWith("kestrel_", StringComparison.Ordinal) && ChosenValue(name) is { } own)
+                {
+                    SetVariable(name, own);
+                    wanted->Value = _variables[name];
+                    return true;
+                }
                 wanted->Value = IntPtr.Zero;
                 return false;
             case EnvGetVariableUpdate:
