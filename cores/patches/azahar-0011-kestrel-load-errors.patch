@@ -1,0 +1,248 @@
+Kestrel Lab: 3DS games that can't start say why, in words a player can act on (after Texel 1.0.6's azahar-0014).
+
+Every way retro_load_game, or the load it starts in context_reset, can fail shows a plain sentence through
+RETRO_ENVIRONMENT_SET_MESSAGE: a .cia installer, an unknown format, encrypted, GBA Virtual Console, damaged, a New 3DS game
+on the original model, an update or DLC instead of a game, or graphics. kestrel_azahar_load_error() gives the code and a
+technical detail. Two failures are caught before the renderer starts: no program in the file, New 3DS only.
+
+diff --git a/src/citra_libretro/citra_libretro.cpp b/src/citra_libretro/citra_libretro.cpp
+index 54df4dc..7e05c21 100644
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -378,10 +378,166 @@ static void setup_memory_maps() {
+     }
+ }
+ 
++// Kestrel Lab: why the last load failed, in words a player can act on. Each way retro_load_game, or the load it starts
++// in context_reset, can fail shows one of these messages (RETRO_ENVIRONMENT_SET_MESSAGE) and keeps its code for the
++// frontend (kestrel_azahar_load_error, at the end of this file). From Texel's load-error reasons (its azahar-0014).
++#include <algorithm>
++#include <cstring>
++#include <string>
++
++namespace KestrelLoad {
++enum Code : int {
++    None = 0,
++    FileUnreadable = 1,     // the file can't be opened (missing, no permission, not downloaded)
++    InstallableArchive = 2, // a .cia: an installer, not something that can be started
++    UnknownFormat = 3,      // not a 3DS program format Azahar knows
++    Encrypted = 4,          // encrypted, without the keys to read it
++    InvalidFormat = 5,      // a 3DS header, but not what it should be
++    GbaVirtualConsole = 6,  // a GBA Virtual Console title
++    Damaged = 7,            // the program's headers or code couldn't be read
++    NewThreeDSOnly = 8,     // a New 3DS game with the original 3DS model selected
++    NotAProgram = 9,        // an update, DLC, manual or system archive
++    Graphics = 10,          // the frontend refused the pixel format or the hardware renderer
++    Other = 11,             // anything else; the detail names the status
++};
++static int code = None;
++static std::string detail;
++static std::string shown;
++
++static const char* Words(int which) {
++    switch (which) {
++    case FileUnreadable:
++        return "This game file can't be read. It may have been moved, or not finished downloading.";
++    case InstallableArchive:
++        return "This is a 3DS installer file (.cia), which has to be installed before it can be played.";
++    case UnknownFormat:
++        return "This isn't a 3DS game file the 3DS emulator knows. It plays .3ds, .cci, .cxi, .3dsx, .app and "
++               ".elf files.";
++    case Encrypted:
++        return "This game is encrypted, the way it left the console. It needs the console's keys (aes_keys.txt) "
++               "in System files, or a decrypted copy.";
++    case InvalidFormat:
++        return "This file starts like a 3DS game, but the rest isn't laid out as a game should be. It may be "
++               "damaged, or only part of a game.";
++    case GbaVirtualConsole:
++        return "This is a Game Boy Advance game packed for the 3DS (GBA Virtual Console), which the 3DS emulator "
++               "can't play. The Game Boy Advance file itself can be played.";
++    case Damaged:
++        return "The game's data couldn't be read. The file may be damaged or incomplete.";
++    case NewThreeDSOnly:
++        return "This game only runs on a New 3DS, and the emulator is set to the original 3DS.";
++    case NotAProgram:
++        return "This file holds no game to start: it's an update, DLC, a manual or system data. Add the game itself.";
++    case Graphics:
++        return "The 3DS emulator's graphics couldn't start on this device.";
++    default:
++        return "The 3DS emulator couldn't start this game.";
++    }
++}
++
++static void Say(int new_code, std::string new_detail) {
++    code = new_code;
++    detail = std::move(new_detail);
++    LOG_ERROR(Frontend, "Kestrel load error {}: {}", code, detail);
++    shown = Words(code);
++    LibRetro::DisplayMessage(shown.c_str());
++}
++
++static void Clear() {
++    code = None;
++    detail.clear();
++}
++
++/// GetLoader returned nothing: the file can't be opened, it's a .cia, or Azahar doesn't know the format.
++static void NoLoader(const std::string& path) {
++    FileUtil::IOFile file(path, "rb");
++    if (!file.IsOpen()) {
++        Say(FileUnreadable, "Can't open " + path);
++        return;
++    }
++    u32 header_size = 0;
++    std::string extension;
++    Common::SplitPath(path, nullptr, nullptr, &extension);
++    if ((file.ReadBytes(&header_size, sizeof(header_size)) == sizeof(header_size) && header_size == 0x2020) ||
++        Loader::GuessFromExtension(extension) == Loader::FileType::CIA) {
++        Say(InstallableArchive, "A .cia has no loader: " + path);
++        return;
++    }
++    Say(UnknownFormat, "No loader for " + path + " (size " + std::to_string(file.GetSize()) + ")");
++}
++
++static void FromLoader(Loader::ResultStatus status, const char* step) {
++    std::string where = std::string(step) + ": loader status " + std::to_string(static_cast<int>(status));
++    switch (status) {
++    case Loader::ResultStatus::ErrorEncrypted:
++        Say(Encrypted, where);
++        break;
++    case Loader::ResultStatus::ErrorInvalidFormat:
++        Say(InvalidFormat, where);
++        break;
++    case Loader::ResultStatus::ErrorGbaTitle:
++        Say(GbaVirtualConsole, where);
++        break;
++    case Loader::ResultStatus::Error:
++        Say(Damaged, where);
++        break;
++    default:
++        Say(Other, where);
++        break;
++    }
++}
++
++static void FromSystem(Core::System::ResultStatus status) {
++    std::string where = "System::Load status " + std::to_string(static_cast<int>(status));
++    using Status = Core::System::ResultStatus;
++    switch (status) {
++    case Status::ErrorGetLoader:
++        NoLoader(LibRetro::settings.file_path);
++        break;
++    case Status::ErrorLoader_ErrorEncrypted:
++        Say(Encrypted, where);
++        break;
++    case Status::ErrorLoader_ErrorInvalidFormat:
++        Say(InvalidFormat, where);
++        break;
++    case Status::ErrorLoader_ErrorGbaTitle:
++        Say(GbaVirtualConsole, where);
++        break;
++    case Status::ErrorLoader:
++        Say(Damaged, where);
++        break;
++    case Status::ErrorN3DSApplication:
++        Say(NewThreeDSOnly, where);
++        break;
++    default:
++        Say(Other, where);
++        break;
++    }
++}
++} // namespace KestrelLoad
++
++// Kestrel Lab: why the last retro_load_game failed, or the load it started when the renderer came up (context_reset,
++// on Vulkan after retro_load_game has returned true). 0 when nothing failed, otherwise a KestrelLoad::Code above; the
++// message shown for it is in RETRO_ENVIRONMENT_SET_MESSAGE. `detail` (may be null) gets a technical English
++// description for the log, cut to `capacity` bytes.
++extern "C" RETRO_API int kestrel_azahar_load_error(char* detail, size_t capacity) {
++    if (detail && capacity > 0) {
++        const size_t length = std::min(capacity - 1, KestrelLoad::detail.size());
++        std::memcpy(detail, KestrelLoad::detail.data(), length);
++        detail[length] = 0;
++    }
++    return KestrelLoad::code;
++}
++
+ static bool do_load_game() {
+     const Core::System::ResultStatus load_result{
+         Core::System::GetInstance().Load(*emu_instance->emu_window, LibRetro::settings.file_path)};
+ 
++    if (load_result != Core::System::ResultStatus::Success) {
++        KestrelLoad::FromSystem(load_result);
++        return false;
++    }
++
+     switch (load_result) {
+     case Core::System::ResultStatus::Success:
+         break; // Expected case
+@@ -523,6 +679,7 @@ bool retro_load_game(const struct retro_game_info* info) {
+ #endif
+ 
+     UpdateSettings();
++    KestrelLoad::Clear();
+ 
+     // If using HW rendering, don't actually load the game here. azahar wants
+     // the graphics context ready and available before calling System::Load.
+@@ -536,11 +693,13 @@ bool retro_load_game(const struct retro_game_info* info) {
+     {
+         auto loader = Loader::GetLoader(LibRetro::settings.file_path);
+         if (!loader) {
+-            LibRetro::DisplayMessage("Failed to obtain loader for the specified ROM.");
++            KestrelLoad::NoLoader(LibRetro::settings.file_path);
+             return false;
+         }
+         auto [memory_mode, result] = loader->LoadKernelMemoryMode();
+         if (result != Loader::ResultStatus::Success) {
++            KestrelLoad::FromLoader(result, "LoadKernelMemoryMode");
++            return false;
+             switch (result) {
+             case Loader::ResultStatus::ErrorEncrypted:
+                 LibRetro::DisplayMessage(
+@@ -558,12 +717,27 @@ bool retro_load_game(const struct retro_game_info* info) {
+             }
+             return false;
+         }
++        // Kestrel Lab: two failures System::Load would only meet once the renderer is set up (on Vulkan, after this
++        // function has returned true): a file that holds no program, and a New 3DS game on the original model.
++        bool executable = true;
++        if (const auto status = loader->IsExecutable(executable); status != Loader::ResultStatus::Success) {
++            KestrelLoad::FromLoader(status, "IsExecutable");
++            return false;
++        }
++        if (!executable) {
++            KestrelLoad::Say(KestrelLoad::NotAProgram, "Not executable: " + LibRetro::settings.file_path);
++            return false;
++        }
++        if (!Settings::values.is_new_3ds.GetValue() && loader->IsN3DSExclusive()) {
++            KestrelLoad::Say(KestrelLoad::NewThreeDSOnly, "New 3DS exclusive with the original 3DS model");
++            return false;
++        }
+         // Stash the loader so System::Load can reuse it instead of re-opening
+         Core::System::GetInstance().RegisterAppLoaderEarly(loader);
+     }
+ 
+     if (!LibRetro::SetPixelFormat(RETRO_PIXEL_FORMAT_XRGB8888)) {
+-        LibRetro::DisplayMessage("XRGB8888 is not supported.");
++        KestrelLoad::Say(KestrelLoad::Graphics, "The frontend refused XRGB8888");
+         return false;
+     }
+ 
+@@ -589,7 +763,7 @@ bool retro_load_game(const struct retro_game_info* info) {
+         emu_instance->hw_render.cache_context = false;
+         emu_instance->hw_render.bottom_left_origin = true;
+         if (!LibRetro::SetHWRenderer(&emu_instance->hw_render)) {
+-            LibRetro::DisplayMessage("Failed to set HW renderer");
++            KestrelLoad::Say(KestrelLoad::Graphics, "The frontend refused the hardware renderer");
+             return false;
+         }
+         LibRetro::SetFramebufferCallback(emu_instance->hw_render.get_current_framebuffer);
+@@ -610,7 +784,7 @@ bool retro_load_game(const struct retro_game_info* info) {
+         emu_instance->hw_render.context_destroy = context_destroy;
+         emu_instance->hw_render.cache_context = true;
+         if (!LibRetro::SetHWRenderer(&emu_instance->hw_render)) {
+-            LibRetro::DisplayMessage("Failed to set HW renderer");
++            KestrelLoad::Say(KestrelLoad::Graphics, "The frontend refused the hardware renderer");
+             return false;
+         }
+ 

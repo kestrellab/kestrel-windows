@@ -574,15 +574,22 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                     // MAME, Flycast and Geolith only say no: what the set is missing says why.
                     throw new InvalidOperationException(game.System.IsRomSet() ? ArcadeSets.LoadProblem(game) : NeoGeoBios.LoadProblem(game.System == GameSystem.neoGeoCD), error);
                 }
+                catch (InvalidOperationException error) when (game.System == GameSystem.n3ds && core.LastMessage is string why)
+                {
+                    // Azahar says why it turned the game down (cores/patches/azahar-0011): an installer, encrypted, a
+                    // New 3DS game, an update instead of the game.
+                    throw new InvalidOperationException(why, error);
+                }
                 SaveStateStore.Playing(game.Id, coreName, game.System, core.Version);
                 session.RefreshFastSpeed();
                 DiscordPresence.Playing(game);
                 // Ports that take another device than the joypad, and the keyboards on ports of their own (Fuse, 81),
                 // plugged in after the load.
                 foreach (var (port, device) in Computers.PortDevices(coreName).Concat(Engines.PortDevices(coreName))) core.SetPortDevice(port, device);
-                // Azahar opens the game while setting up its graphics and can only say so in a message.
+                // Azahar opens the game while setting up its graphics and can only say so in a message: a sentence that
+                // says why (cores/patches/azahar-0011).
                 if (game.System == GameSystem.n3ds && core.ContextResetMessage is string failure)
-                    throw new InvalidOperationException($"The 3DS core couldn't open this game ({failure.TrimEnd('!', '.', ' ')}). If it's encrypted, add your aes_keys.txt in Settings › System files.");
+                    throw new InvalidOperationException(failure);
                 // The game's ID as the emulator read it, for texture packs on files Kestrel Lab can't read an ID from.
                 var identity = core.CheatIdentity();
                 if (identity.DiscId is string disc) game.MediaId = disc;
