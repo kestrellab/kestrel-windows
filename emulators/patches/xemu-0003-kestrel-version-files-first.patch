@@ -1,8 +1,23 @@
-Kestrel Lab: xemu-version.sh reads XEMU_VERSION and XEMU_COMMIT files first, as in xemu's own source packages.
+Kestrel Lab: xemu's version header builds on Windows from a shallow source checkout.
 
-emulators/build-xemu.sh fetches only the release tag (depth 1) and writes both files, so the version doesn't depend
-on git describe working in a shallow checkout on Windows.
+- meson.build runs scripts/xemu-version.sh through the sh it already found (MSYS2's), not the bare 'bash' its shebang
+  names, which Windows can resolve to the WSL launcher in System32 (it fails with nothing on stderr).
+- xemu-version.sh reads XEMU_VERSION and XEMU_COMMIT files first, as in xemu's own source packages;
+  emulators/build-xemu.sh writes both from the pinned release.
 
+--- a/meson.build
++++ b/meson.build
+@@ -183,7 +183,9 @@
+ # xemu Version
+ ###########################################
+ 
+-xemu_version_cmd = [find_program('scripts/xemu-version.sh'),
++# Kestrel Lab: through the sh found above (MSYS2's bash), since a bare 'bash' from the shebang can start Windows' WSL
++# launcher in System32 instead.
++xemu_version_cmd = [sh, files('scripts/xemu-version.sh'),
+                     meson.current_source_dir()]
+ xemu_version = custom_target('xemu-version-macro.h',
+                              output: 'xemu-version-macro.h',
 --- a/scripts/xemu-version.sh
 +++ b/scripts/xemu-version.sh
 @@ -6,17 +6,17 @@
