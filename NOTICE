@@ -1,7 +1,8 @@
 Kestrel Lab for Windows
 Free software under the GNU General Public License, version 3 (see LICENSE). It is free and never charges.
 
-Kestrel Lab is a modified version of Texel (originally at github.com/hernan0078/Texel), which is free software under the
+Kestrel Lab is a modified version of Texel (git.intrapixel.com/texel/Texel, originally at
+github.com/hernan0078/Texel), which is free software under the
 GNU GPL, version 3. Kestrel Lab isn't made, endorsed or supported by Texel's authors. It uses its own name and
 icon, and doesn't use Texel's name, logo or artwork.
 
