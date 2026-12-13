@@ -28,6 +28,7 @@ using Ryujinx.Horizon.Sdk.Am.Types;
 using Ryujinx.Horizon.Sdk.Fssrv.Impl;
 using Ryujinx.Horizon.Sdk.Hid.Types;
 using Ryujinx.Horizon.Sdk.Hid.Types.Npad;
+using Ryujinx.Horizon.Sdk.Hid.Types.SharedMemory.TouchScreen;
 using Ryujinx.Horizon.Sdk.Ncm.Types;
 using Ryujinx.Horizon.Sdk.Settings.Types;
 using Ryujinx.Horizon.Services.Account;
@@ -173,6 +174,11 @@ namespace Kestrel.RyujinxHost
         private volatile bool _active;
         private volatile bool _renderingStarted;
         private int _width = 1280, _height = 720;
+        private AspectRatio _aspect = AspectRatio.Fixed16x9;
+        // The touch screen, from the mouse (Touch): where the pointer is in the picture's window, and whether it's down.
+        private volatile bool _touchDown;
+        private volatile int _touchX, _touchY;
+        private bool _wasTouching;
         private int _configuredPlayers = -1;
         private object _configuredHid;
         private int _inputErrors;
@@ -247,7 +253,7 @@ namespace Kestrel.RyujinxHost
                 new DirtyHacks(Array.Empty<ulong>()));
             HorizonConfig horizon = new(
                 On("ignoreMissingServices", false), false, "0", ldnPassphrase, true,
-                Choice("aspect", AspectRatio.Fixed16x9), Choice("vsync", VSyncMode.Switch), 120,
+                _aspect = Choice("aspect", AspectRatio.Fixed16x9), Choice("vsync", VSyncMode.Switch), 120,
                 TickSource.RealityTickScalar, 1f);
 
             new Switch(device, horizon, _fileSystem, _renderer.TryMakeThreaded(Choice("threading", BackendThreading.Auto)), this, CreateAudio(),
@@ -424,7 +430,7 @@ namespace Kestrel.RyujinxHost
                     HidService.HidImpl.Npads.Update(_states);
                     HidService.HidImpl.Npads.UpdateSixAxis(_motion);
                     HidService.HidImpl.Mouse.Update(0, 0);
-                    HidService.HidImpl.Touchscreen.Update();
+                    UpdateTouch();
                     HidService.HidImpl.DebugPad.Update();
                     Switch.Current?.TamperMachine?.UpdateInput(_states);
                 }
@@ -477,6 +483,56 @@ namespace Kestrel.RyujinxHost
 
         /// <summary>Docked (TV) or handheld, while the game runs, as undocking a Switch does.</summary>
         public void SetDocked(bool docked) => Switch.Current?.ChangeDockedModeState(docked);
+
+        /// <summary>
+        /// The mouse as the Switch's touch screen (after Texel 1.0.6's touch-screen mode): `x`, `y` are the pointer's
+        /// position in the child window's client area, in pixels, and `down` whether the button is held. A press outside
+        /// the picture (in the bars around it) doesn't touch.
+        /// </summary>
+        public void Touch(bool down, int x, int y)
+        {
+            _touchX = x;
+            _touchY = y;
+            _touchDown = down;
+        }
+
+        /// One touch point, or none, for HID: Start when the press begins, End when it lifts, as Ryujinx's own
+        /// TouchScreenManager sends them. Coordinates are the Switch screen's (1280 x 720), letterboxed as the picture is.
+        private void UpdateTouch()
+        {
+            bool down = _touchDown;
+            if (!down && !_wasTouching)
+            {
+                HidService.HidImpl.Touchscreen.Update();
+                return;
+            }
+            int width = _width, height = _height;
+            float left = 0, top = 0, shownWidth = width, shownHeight = height;
+            if (_aspect != AspectRatio.Stretched)
+            {
+                float aspect = _aspect.ToFloat();
+                if (width > height * aspect) { shownWidth = height * aspect; left = (width - shownWidth) / 2; }
+                else { shownHeight = width / aspect; top = (height - shownHeight) / 2; }
+            }
+            float u = (_touchX - left) / shownWidth, v = (_touchY - top) / shownHeight;
+            bool inside = u >= 0 && u < 1 && v >= 0 && v < 1;
+            if (!_wasTouching && !inside)
+            {
+                HidService.HidImpl.Touchscreen.Update();
+                return;
+            }
+            TouchAttribute attribute = !_wasTouching ? TouchAttribute.Start : !down ? TouchAttribute.End : TouchAttribute.None;
+            HidService.HidImpl.Touchscreen.Update(new TouchPoint
+            {
+                Attribute = attribute,
+                X = (uint)Math.Clamp(u * 1280, 0, 1279),
+                Y = (uint)Math.Clamp(v * 720, 0, 719),
+                DiameterX = 10,
+                DiameterY = 10,
+                Angle = 90,
+            });
+            _wasTouching = down;
+        }
 
         /// <summary>The picture's size in pixels (the child window's client size).</summary>
         public void Resize(int width, int height)

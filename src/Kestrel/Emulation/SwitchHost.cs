@@ -148,6 +148,22 @@ public static class SwitchHost
         Action<string, bool> message, Func<string, string, string, string?> askText, Action<int, float, float> rumble, Action firstFrame) =>
         Activator.CreateInstance(Bridge(), hwnd, path, readPad, players, message, askText, rumble, firstFrame)!;
 
+    /// The game's own name, title ID, publisher and version from its control data (.nsp, .xci, .nro), with its icon (a
+    /// JPEG) written to `iconFile`, for its library cover. Null when the file can't be read: no keys yet, or not a game.
+    /// Compressed games (.nsz, .xcz) need unpacking first (CompressedPackages.Playable), so they are left to the caller.
+    /// Blocks on file reading, so call it off the window's thread.
+    public static (string Name, string TitleId, string Publisher, string Version)? GameInfo(string path, string iconFile)
+    {
+        if (!Available) return null;
+        if (!IsHomebrew(path) && !File.Exists(SwitchKeysFile)) return null;
+        try
+        {
+            if (Call(Bridge(), "GameInfo", path, iconFile) is string[] { Length: 4 } info) return (info[0], info[1], info[2], info[3]);
+        }
+        catch (Exception error) { Log.Write($"Switch game info {Path.GetFileName(path)}: {error.Message}"); }
+        return null;
+    }
+
     /// Hands the game's update and DLC files (those added with it, SwitchContent) to Ryujinx. A failure is logged and
     /// the game starts without them.
     /// Compressed ones (.nsz) are handed over unpacked (CompressedPackages), as the game is (`playable`).
@@ -316,6 +332,11 @@ public sealed class SwitchGame : IHostedGame
     }
 
     public void Resize(int width, int height) => _switch?.Resize(width, height);
+
+    /// The mouse as the Switch's touch screen: the pointer's position in the game's window (the one handed to
+    /// StartAsync), in pixels of its client area, and whether the button is held. Call it on every move and press while
+    /// the game runs; a press in the bars around the picture doesn't touch. Any thread.
+    public void Touch(bool down, int x, int y) => _switch?.Touch(down, x, y);
 
     public Task<(int width, int height, byte[]? rgba)> CaptureAsync()
     {
