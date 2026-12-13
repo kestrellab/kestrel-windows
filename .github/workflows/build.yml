@@ -631,6 +631,8 @@ jobs:
             if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] }
           }
           $env:CMAKE_GENERATOR = 'Ninja'
+          # SDL 2.26's CMakeLists asks for CMake 3.0 compatibility, which CMake 4 removed.
+          $env:CMAKE_POLICY_VERSION_MINIMUM = '3.5'
           & "$env:ProgramFiles/Git/bin/bash.exe" emulators/build-touchhle.sh
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
