@@ -15,8 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Wifi, "Genesis and Sega CD with phones",
-            "These consoles now save their state the same way as on iPhone and Android, so online games between them can start. Save states made for them in earlier builds no longer load; in-game saves are unaffected."),
+        (Icons.Pencil, "Rename games",
+            "Give a game the name you want in your library: Rename on its page. The file keeps its own name."),
+        (Icons.Photo, "One picture shape for every game",
+            "Settings › Display › Screen effects now chooses the picture's shape for all games. A game can still choose its own in Game settings."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

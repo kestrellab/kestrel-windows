@@ -332,6 +332,7 @@ public sealed partial class AppModel
     public AppModel(MainWindow window)
     {
         Window = window;
+        GamePreferences.DefaultAspect = () => Settings.DefaultAspect;
         ApplyMotionSettings();
         ArcadeSets.Library = () => Library.Games.ToList().Where(game => game.System.IsRomSet()).Select(game => game.Path).ToList();
         Audio = new MenuAudio(() => Settings.SoundLevel, () => Settings.MusicLevel);

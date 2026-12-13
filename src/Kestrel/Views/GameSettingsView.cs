@@ -141,7 +141,7 @@ public sealed class GameSettingsView : IPage
 
         var picture = new List<Control>
         {
-            Choice("Aspect ratio", Enum.GetValues<GamePreferences.AspectMode>().Where(m => m != GamePreferences.AspectMode.fill || system != GameSystem.n3ds)
+            Choice("Aspect ratio", Enum.GetValues<GamePreferences.AspectMode>().OrderBy(m => m != GamePreferences.AspectMode.automatic).Where(m => m != GamePreferences.AspectMode.fill || system != GameSystem.n3ds)
                 .Select(m => (m, GamePreferences.AspectTitle(m))).ToList(), _prefs.Aspect, value => _prefs.Aspect = value),
         };
         if (GamePreferences.Resolutions(_game, _prefs) is { } resolution)

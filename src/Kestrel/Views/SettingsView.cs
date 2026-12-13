@@ -246,6 +246,19 @@ public sealed partial class SettingsView : IPage
         }
         var handheldEffect = EffectPicker(() => settings.HandheldEffect, e => settings.HandheldEffect = e, handheldOverlay);
         var tvEffect = EffectPicker(() => settings.TvEffect, e => settings.TvEffect = e, tvOverlay);
+        // Every game that doesn't choose its own shape in Game settings.
+        var aspects = new[] { GamePreferences.AspectMode.original, GamePreferences.AspectMode.standard, GamePreferences.AspectMode.wide, GamePreferences.AspectMode.fill };
+        var aspectPicker = new ComboBox
+        {
+            ItemsSource = aspects.Select(GamePreferences.AspectTitle).ToArray(),
+            SelectedIndex = Math.Max(0, Array.IndexOf(aspects, settings.DefaultAspect)), MinWidth = 160,
+        };
+        aspectPicker.SelectionChanged += (_, _) =>
+        {
+            if (aspectPicker.SelectedIndex < 0) return;
+            settings.DefaultAspect = aspects[aspectPicker.SelectedIndex];
+            settings.Save();
+        };
         var previews = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 16, HorizontalAlignment = HorizontalAlignment.Center,
@@ -280,10 +293,11 @@ public sealed partial class SettingsView : IPage
             $"Music for the menus: Kestrel Lab's own, or up to {UserMusic.Limit} of your songs (MP3, M4A, WAV, WMA or FLAC), copied into the data folder. It's quiet while a game plays. The level is in the quick menu.",
             musicRows.ToArray()));
         if (Shows("Display")) form.Children.Add(Section("Screen effects",
-            "How the picture of older consoles looks: an LCD grid like a handheld's screen, a CRT like a tube TV, or scanlines. The pictures above show each choice. A game can choose its own in Game settings while it's paused. Later consoles draw at high resolution and aren't offered one. Bezels: a PNG frame around the picture, from your own files in the Bezels folder, named after a game or its console.",
+            "How the picture of older consoles looks: an LCD grid like a handheld's screen, a CRT like a tube TV, or scanlines. The pictures above show each choice. A game can choose its own effect and picture shape in Game settings while it's paused. Later consoles draw at high resolution and aren't offered one. Bezels: a PNG frame around the picture, from your own files in the Bezels folder, named after a game or its console.",
             previews,
             Row("Handhelds (Game Boy, DS, PSP…)", handheldEffect, () => handheldEffect.SelectedIndex = (handheldEffect.SelectedIndex + 1) % ScreenEffects.All.Length),
             Row("TV consoles (NES to PlayStation)", tvEffect, () => tvEffect.SelectedIndex = (tvEffect.SelectedIndex + 1) % ScreenEffects.All.Length),
+            Row("Picture shape for all games", aspectPicker, () => aspectPicker.SelectedIndex = (aspectPicker.SelectedIndex + 1) % aspects.Length),
             Row("Open the Bezels folder", KTheme.Icon(Icons.Folder, 14), () => { Directory.CreateDirectory(BezelPanel.Folder); OpenFolder(BezelPanel.Folder); })));
 
         var covers = new ToggleSwitch { IsChecked = settings.FetchCovers, OnContent = null, OffContent = null };

@@ -130,6 +130,9 @@ public sealed class AppSettings
     public string DeckStyle { get; set; } = "spotlight";
     /// Screen effects' defaults for handheld and TV consoles (a game can choose its own in Game settings).
     public ScreenEffect HandheldEffect { get; set; }
+    /// The picture's shape for every game that doesn't choose its own (Texel's all-games picture fit).
+    [JsonConverter(typeof(JsonStringEnumConverter<GamePreferences.AspectMode>))]
+    public GamePreferences.AspectMode DefaultAspect { get; set; } = GamePreferences.AspectMode.original;
     public ScreenEffect TvEffect { get; set; }
     /// The language games are told to use; null is Automatic (Windows' display language).
     public GameLanguage? GameLanguage { get; set; }

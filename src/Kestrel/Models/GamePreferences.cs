@@ -6,12 +6,26 @@ namespace Kestrel.Models;
 /// One game's own settings (iOS GamePreferences), kept by library id in game-preferences.json in the data folder, so
 /// another game on the same core keeps its defaults. Only what a PC can do: no touch, TV or MetalFX rows; motion comes
 /// from a controller's gyro or a DSU server instead of the phone.
-public sealed class GamePreferences
+public sealed class GamePreferences : IJsonOnDeserializing, IJsonOnDeserialized
 {
-    public enum AspectMode { original, standard, wide, fill }
+    /// automatic: the shape Settings chooses for every game (Texel's all-games picture fit).
+    public enum AspectMode { original, standard, wide, fill, automatic }
 
     [JsonConverter(typeof(JsonStringEnumConverter<AspectMode>))]
-    public AspectMode Aspect { get; set; } = AspectMode.original;
+    public AspectMode Aspect { get; set; } = AspectMode.automatic;
+    /// Settings' shape for every game that follows it (set by the app at start).
+    public static Func<AspectMode> DefaultAspect = () => AspectMode.original;
+    /// The shape this game uses: its own, or Settings'.
+    [JsonIgnore]
+    public AspectMode EffectiveAspect => Aspect == AspectMode.automatic ? DefaultAspect() : Aspect;
+    /// 1 once Aspect knows "automatic". Saved before it, "original" was only the default, so it follows Settings now.
+    public int? AspectVersion { get; set; } = 1;
+    void IJsonOnDeserializing.OnDeserializing() => AspectVersion = null;
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (AspectVersion == null && Aspect == AspectMode.original) Aspect = AspectMode.automatic;
+        AspectVersion = 1;
+    }
     /// This game's screen effect; null follows Settings' default for its kind of console.
     public ScreenEffect? Effect { get; set; }
     /// This game's language; null follows Settings.
@@ -86,10 +100,11 @@ public sealed class GamePreferences
         AspectMode.standard => "4:3",
         AspectMode.wide => "16:9",
         AspectMode.fill => "Fill screen",
+        AspectMode.automatic => $"Default ({AspectTitle(DefaultAspect())})",
         _ => "Original",
     };
 
-    public double? AspectRatio => Aspect switch
+    public double? AspectRatio => EffectiveAspect switch
     {
         AspectMode.standard => 4.0 / 3,
         AspectMode.wide => 16.0 / 9,

@@ -230,6 +230,7 @@ public sealed class GameDetailView : IPage
                     _app.Window.ShowSheet(new GameDetailView(_app, _game));
                 }, 18, 1.03).Pad(5, 5, 5, 5));
             }
+            cells.Children.Add(Focusable(Cell("Rename", Icons.Pencil), () => _ = RenameAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(Focusable(Cell("Year, genre, developer", Icons.Info), () => _ = EditFactsAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             // Not for a game kept as a folder (PS3, PS Vita): those are always what they are.
             if (File.Exists(game.Path) && game.System is not (GameSystem.ps3 or GameSystem.vita))
@@ -725,6 +726,18 @@ public sealed class GameDetailView : IPage
     }
 
     /// The player's own year, genre and players (the iPhone's GameFactsEditor); an empty field is cleared.
+    /// The name shown in the library (Texel's rename): the file keeps its own name. Empty goes back to the game's name.
+    private async Task RenameAsync()
+    {
+        var game = _game;
+        var name = await TextPrompt.AskAsync(_app.Window, "Rename", $"Shown in your library. Leave it empty for \"{game.Title}\".", game.CustomTitle ?? game.Title);
+        if (name == null) return;
+        name = name.Trim();
+        game.CustomTitle = name.Length == 0 || name == game.Title ? null : name[..Math.Min(name.Length, 120)];
+        _app.Library.NotifyChanged();
+        _app.Window.ShowSheet(new GameDetailView(_app, _game));
+    }
+
     private async Task EditFactsAsync()
     {
         var game = _game;

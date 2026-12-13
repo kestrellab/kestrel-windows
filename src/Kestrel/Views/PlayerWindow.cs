@@ -1642,7 +1642,7 @@ public sealed class PlayerWindow : Window
         {
             case SettingRow.aspect:
                 // The 3DS's two screens have a layout of their own to fill the window with.
-                var modes = Enum.GetValues<GamePreferences.AspectMode>().Where(m => m != GamePreferences.AspectMode.fill || system != GameSystem.n3ds).ToArray();
+                var modes = Enum.GetValues<GamePreferences.AspectMode>().OrderBy(m => m != GamePreferences.AspectMode.automatic).Where(m => m != GamePreferences.AspectMode.fill || system != GameSystem.n3ds).ToArray();
                 _prefs.Aspect = modes[(Array.IndexOf(modes, _prefs.Aspect) + step + modes.Length) % modes.Length];
                 break;
             case SettingRow.smooth: _prefs.SmoothPixels = !_prefs.SmoothPixels; break;
@@ -1895,7 +1895,7 @@ public sealed class PlayerWindow : Window
         RenderOptions.SetBitmapInterpolationMode(_image, _prefs.SmoothPixels ? BitmapInterpolationMode.HighQuality : BitmapInterpolationMode.None);
         _screen.Pixels = _prefs.WholePixels && _gpu == null && _bitmap != null ? _bitmap.PixelSize : default;
         _screen.Placement = Placement;
-        _screen.Fill = _prefs.Aspect == GamePreferences.AspectMode.fill && _session.Game.System != GameSystem.n3ds;
+        _screen.Fill = _prefs.EffectiveAspect == GamePreferences.AspectMode.fill && _session.Game.System != GameSystem.n3ds;
         if (_prefs.AspectRatio is double ratio) _screen.Aspect = ratio;
         else if (_session.Core.AspectRatio > 0) _screen.Aspect = _session.Core.AspectRatio;
     }
