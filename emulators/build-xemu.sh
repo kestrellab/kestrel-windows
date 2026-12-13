@@ -72,13 +72,19 @@ if PATH="$out:$PATH" ldd "$out/xemu.exe" | grep -i 'not found'; then echo "xemu.
 # Its debug information (about 100 MB) stays out of the package.
 llvm-strip --strip-debug "$out/xemu.exe"
 # Its licence with every bundled library's (gen-license.py, as its own Windows packages carry); QEMU's alone if that fails.
-if ! python3 ./scripts/gen-license.py --platform windows > "$out/LICENSE.txt"; then
+if ! PKG_CONFIG=pkgconf python3 ./scripts/gen-license.py --platform windows > "$out/LICENSE.txt"; then
   echo "gen-license.py failed; LICENSE.txt is QEMU's licence only"
   cp LICENSE "$out/LICENSE.txt"
 fi
 cp COPYING "$out/COPYING.txt"
 cp "$dsp_src/LICENSE" "$out/dsp56300.LICENSE.txt"
+# The licence of every MSYS2 package a bundled DLL comes from (several are LGPL), from the package's own licence folder.
+for dll in "$out"/*.dll; do
+  pkg=$(pacman -Qqo "/clang64/bin/$(basename "$dll")" 2>/dev/null) || continue
+  [[ -d "/clang64/share/licenses/$pkg" ]] && mkdir -p "$out/licenses" && cp -r "/clang64/share/licenses/$pkg" "$out/licenses/"
+done
 echo "https://github.com/$repo/tree/$rev ($tag, built with emulators/build-xemu.sh from Kestrel Lab)" > "$out/SOURCE.txt"
 ls -la "$out"
 du -sh "$out"
 find "$out" -maxdepth 1 -type f -printf '%10s  %f\n' | sort -k2
+ls "$out/licenses" 2>/dev/null || true

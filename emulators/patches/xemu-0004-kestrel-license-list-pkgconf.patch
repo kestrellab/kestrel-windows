@@ -1,0 +1,25 @@
+Kestrel Lab: scripts/gen-license.py uses $PKG_CONFIG when it is set.
+
+It names the cross toolchain's x86_64-w64-mingw32.static-pkg-config for Windows; an MSYS2 clang64 build has pkgconf.
+Only the licence list it writes changes.
+
+--- a/scripts/gen-license.py
++++ b/scripts/gen-license.py
+@@ -8,6 +8,7 @@
+ # originate. For now the licenses from the project's website/repo and cached
+ # under licenses/
+ 
++import os
+ import subprocess
+ import os.path
+ import re
+@@ -163,7 +164,8 @@
+ 
+     @property
+     def modversion(self):
+-        pkg_config = {
++        # Kestrel Lab: $PKG_CONFIG first (MSYS2 builds have pkgconf, not the cross toolchain's static pkg-config).
++        pkg_config = os.environ.get("PKG_CONFIG") or {
+             linux: "pkg-config",
+             windows: "x86_64-w64-mingw32.static-pkg-config",
+             macos: "pkg-config",
