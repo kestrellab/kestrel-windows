@@ -15,14 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Pencil, "Rename games",
-            "Give a game the name you want in your library: Rename on its page. The file keeps its own name."),
-        (Icons.Photo, "One picture shape for every game",
-            "Settings › Display › Screen effects now chooses the picture's shape for all games. A game can still choose its own in Game settings."),
-        (Icons.Star, "Achievements for compressed discs",
-            "PlayStation games kept as CHD or PBP files, and PSP games as CSO, now find their RetroAchievements."),
-        (Icons.Sparkle, "Three new screen effects",
-            "Game Boy green for the Game Boy family, Soft LCD for handhelds (a faint trail, as early screens had) and Arcade CRT for TV consoles, in Settings › Display › Screen effects or a game's own settings."),
+        (Icons.Controller, "Tilt for 3DS games",
+            "Games that tilt the 3DS now follow your controller's gyro, or a phone or app sending DSU motion. Turn on Motion controls in the game's settings."),
+        (Icons.Info, "Help",
+            "Short answers to common questions, from adding games to playing online: Settings › About › Help."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

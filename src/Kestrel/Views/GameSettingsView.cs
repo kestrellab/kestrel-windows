@@ -192,6 +192,12 @@ public sealed class GameSettingsView : IPage
                 Choice("Motion controls", Enum.GetValues<GamePreferences.MotionSource>().Select(m => (m, GamePreferences.MotionTitle(m))).ToList(), _prefs.Motion, value => _prefs.Motion = value),
             }));
 
+        if (system == GameSystem.n3ds)
+            _rows.Children.Add(Section("Motion", "Tilt the console in the games that use it: from your controller's gyro, or a phone or app sending DSU motion.", new List<Control>
+            {
+                Choice("Motion controls", Enum.GetValues<GamePreferences.MotionSource>().Select(m => (m, GamePreferences.MotionTitle(m))).ToList(), _prefs.Motion, value => _prefs.Motion = value),
+            }));
+
         if (GameCheats.Supports(system)) AddCheats();
     }
 

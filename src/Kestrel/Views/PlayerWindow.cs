@@ -1552,10 +1552,11 @@ public sealed class PlayerWindow : Window
     /// Wii: motion, and once it's on, how it aims.
     private void AddMotionRows()
     {
-        if (_settingRows == null || _session.Game.System != GameSystem.wii) return;
+        if (_settingRows == null || _session.Game.System is not (GameSystem.wii or GameSystem.n3ds)) return;
         _settingRows.RemoveAll(row => row >= SettingRow.motion);
         _settingRows.Add(SettingRow.motion);
-        if (_prefs.Motion == GamePreferences.MotionSource.off) return;
+        // The 3DS: tilt only, from player 1.
+        if (_prefs.Motion == GamePreferences.MotionSource.off || _session.Game.System == GameSystem.n3ds) return;
         _settingRows.Add(SettingRow.motionPlayer);
         _settingRows.Add(SettingRow.aimMotion);
         if (_prefs.AimWithMotion) _settingRows.AddRange(new[] { SettingRow.sensitivity, SettingRow.invert, SettingRow.recenter });
@@ -1741,7 +1742,8 @@ public sealed class PlayerWindow : Window
                 WiiMotion.Configure(_session.Game, _prefs);
                 AddMotionRows();
                 BuildPauseCard();
-                await _session.RefreshMotionAsync();
+                // Dolphin asks again whether the remote has sensors; Azahar keeps what it asked for at load.
+                if (_session.Game.System == GameSystem.wii) await _session.RefreshMotionAsync();
                 return;
             case SettingRow.motionPlayer: _prefs.MotionPlayer = (Math.Clamp(_prefs.MotionPlayer, 1, 4) - 1 + step + 4) % 4 + 1; break;
             case SettingRow.aimMotion: _prefs.AimWithMotion = !_prefs.AimWithMotion; break;

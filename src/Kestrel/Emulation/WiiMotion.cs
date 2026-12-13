@@ -23,6 +23,9 @@ public static class WiiMotion
     /// A Wii game is running: Dolphin is given the sensor interface (it answers "no sensors" while motion is off),
     /// so motion can be turned on from the pause card. No other core is offered it.
     public static bool Offered { get; private set; }
+    /// A 3DS game: the console's own tilt (Texel 1.0.6's HandheldMotion). Azahar asks for both sensors once as the game
+    /// loads, so the request is always granted; while motion is off it reads a console lying still.
+    public static bool Handheld { get; private set; }
     /// Samples are arriving from the source.
     public static bool Receiving => Enabled && Stopwatch.GetTimestamp() - Volatile.Read(ref _lastSampleTicks) < Stopwatch.Frequency / 2;
 
@@ -72,14 +75,17 @@ public static class WiiMotion
     /// Set before the core starts (Dolphin asks for sensors on its first frame) and when the player changes it.
     public static void Configure(Game? game, GamePreferences? prefs)
     {
-        var source = game?.System == GameSystem.wii && prefs != null ? prefs.Motion : GamePreferences.MotionSource.off;
+        var handheld = game?.System == GameSystem.n3ds;
+        var source = (game?.System == GameSystem.wii || handheld) && prefs != null ? prefs.Motion : GamePreferences.MotionSource.off;
         lock (Lock)
         {
-            Offered = game?.System == GameSystem.wii;
-            if (!Offered) Array.Clear(PointedTicks);
+            Offered = game?.System == GameSystem.wii || handheld;
+            Handheld = handheld;
+            if (game?.System != GameSystem.wii) Array.Clear(PointedTicks);
             Source = source;
-            Player = Math.Clamp((prefs?.MotionPlayer ?? 1) - 1, 0, 3);
-            _aim = source != GamePreferences.MotionSource.off && prefs!.AimWithMotion;
+            // The 3DS has one player, holding the console.
+            Player = handheld ? 0 : Math.Clamp((prefs?.MotionPlayer ?? 1) - 1, 0, 3);
+            _aim = !handheld && source != GamePreferences.MotionSource.off && prefs!.AimWithMotion;
             var sensitivity = Math.Clamp(prefs?.MotionSensitivity ?? 1, 0.25, 4);
             _yawRange = 25 * Math.PI / 180 / sensitivity;
             _pitchRange = 15 * Math.PI / 180 / sensitivity;
@@ -161,7 +167,7 @@ public static class WiiMotion
         if (port != Player || action > 3) return 0;
         lock (Lock)
         {
-            if (!Enabled) return 0;
+            if (!Enabled && !Handheld) return 0;
             var on = action % 2 == 0;
             if (action < 2) _accelRequested = on; else _gyroRequested = on;
             return 1;
@@ -175,6 +181,15 @@ public static class WiiMotion
         if (port != Player || id > 5) return 0;
         lock (Lock)
         {
+            if (Handheld)
+            {
+                // The 3DS's axes (x left, y out of the lower screen, z toward the hinge), acceleration as gravity
+                // (Azahar's Android and Texel's mapping). From the remote's frame that is the acceleration turned
+                // round and the rotation as it is: a controller held flat is a 3DS held upright in front of you.
+                if (!Enabled || !Receiving) return id == 1 ? -1 : 0;
+                if (id < 3) return _accelRequested ? -Accel[id] : 0;
+                return _gyroRequested ? Gyro[id - 3] : 0;
+            }
             if (!Enabled) return id == 2 ? 1 : 0;
             if (id < 3) return _accelRequested ? Accel[id] : 0;
             return _gyroRequested ? Gyro[id - 3] : 0;

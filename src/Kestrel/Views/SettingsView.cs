@@ -118,7 +118,7 @@ public sealed partial class SettingsView : IPage
             _frame.Background = new SolidColorBrush(KTheme.Substrate);
         }
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-        var title = KTheme.Display(DetailSystem is GameSystem shown ? shown.Name() : CoreSystem is GameSystem cores ? cores.Name() + " cores" : After(_detail, CrashReportPrefix) != null ? "Crash report" : CloudTitle ?? _detail ?? "Settings", 17, FontWeight.SemiBold);
+        var title = KTheme.Display(DetailSystem is GameSystem shown ? shown.Name() : CoreSystem is GameSystem cores ? cores.Name() + " cores" : After(_detail, CrashReportPrefix) != null ? "Crash report" : After(_detail, HelpPrefix) != null ? HelpPage : CloudTitle ?? _detail ?? "Settings", 17, FontWeight.SemiBold);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.VerticalAlignment = VerticalAlignment.Center;
         var atTop = _detail == null || _detail == _openedOn;
@@ -153,6 +153,8 @@ public sealed partial class SettingsView : IPage
         else if (_detail == SystemFilesPage) BuildSystemFiles(form);
         else if (_detail == ManualsPage) BuildManuals(form);
         else if (_detail == AchievementsPage) BuildAchievements(form);
+        else if (_detail == HelpPage) BuildHelp(form);
+        else if (After(_detail, HelpPrefix) != null) BuildHelpArticle(form);
         else if (DetailSystem is GameSystem system) BuildConsoleControls(form, system);
         else if (CoreSystem is GameSystem coreSystem) BuildCoreDefault(form, coreSystem);
         else BuildMain(form);
@@ -675,6 +677,8 @@ public sealed partial class SettingsView : IPage
         };
         // Help and feedback (the iPhone's ContactDeveloperSection): an email with the details a reply needs, which the
         // player reviews and sends themselves; their logs can go with it by hand.
+        if (Shows("About")) form.Children.Add(Section(null, "Answers to common questions: adding games, system files, slow games, saves, controllers and online play.",
+            Row(HelpPage, Chevron(""), () => OpenHelp(), Icons.Info)));
         if (Shows("About")) form.Children.Add(Section("Help and feedback",
             "Opens an email to the developer in your mail app with your Kestrel Lab version, Windows version, language, controllers and how many games each console has: no game titles, file names or account details. Nothing is sent until you send it. For a problem, attach the newest file from the Logs folder.",
             Row("Send feedback", Chevron(""), () => Open(DeveloperContact.MailTo(false, _app)), Icons.Sparkle),
@@ -1189,6 +1193,7 @@ public sealed partial class SettingsView : IPage
         if (_detail == HomeDesignPage) DropDraft();
         if (_detail == null || _detail == _openedOn) _app.Window.CloseSheet();
         else if (After(_detail, CrashReportPrefix) != null) { _detail = CrashReportsPage; _focus = 0; Build(); }
+        else if (After(_detail, HelpPrefix) != null) OpenHelp();
         else if (_detail == OnlineGuidePage && _guideFrom != null) { _detail = _guideFrom; _focus = 0; Build(); }
         else if (CloudParent is string parent) GoTo(parent);
         else if (_detail == GameFilesPage) { _detail = AddGamesPage; _focus = 0; Build(); }
