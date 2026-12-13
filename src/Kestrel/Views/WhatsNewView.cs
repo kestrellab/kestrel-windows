@@ -19,6 +19,8 @@ public sealed class WhatsNewView : IPage
             "Give a game the name you want in your library: Rename on its page. The file keeps its own name."),
         (Icons.Photo, "One picture shape for every game",
             "Settings › Display › Screen effects now chooses the picture's shape for all games. A game can still choose its own in Game settings."),
+        (Icons.Sparkle, "Three new screen effects",
+            "Game Boy green for the Game Boy family, Soft LCD for handhelds (a faint trail, as early screens had) and Arcade CRT for TV consoles, in Settings › Display › Screen effects or a game's own settings."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

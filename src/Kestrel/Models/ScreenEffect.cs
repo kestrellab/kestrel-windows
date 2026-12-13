@@ -2,7 +2,8 @@ namespace Kestrel.Models;
 
 /// The look of the game picture, as on the iPhone: none, an LCD grid, a CRT, or scanlines. Offered for the consoles of
 /// the sprite era (handhelds and TV consoles up to the PlayStation and N64); later consoles draw at high resolution.
-public enum ScreenEffect { none, lcd, crt, scanlines }
+/// Texel 1.0.6 added Game Boy green, Soft LCD and Arcade CRT (Texel Pro there; free here).
+public enum ScreenEffect { none, lcd, crt, scanlines, gameBoyGreen, softLCD, arcadeCRT }
 
 public static class ScreenEffects
 {
@@ -13,6 +14,9 @@ public static class ScreenEffects
         ScreenEffect.lcd => "LCD grid",
         ScreenEffect.crt => "CRT",
         ScreenEffect.scanlines => "Scanlines",
+        ScreenEffect.gameBoyGreen => "Game Boy green",
+        ScreenEffect.softLCD => "Soft LCD",
+        ScreenEffect.arcadeCRT => "Arcade CRT",
         _ => "No effect",
     };
 
@@ -21,6 +25,9 @@ public static class ScreenEffects
         ScreenEffect.lcd => "The fine grid between the pixels of a handheld's screen.",
         ScreenEffect.crt => "A tube TV: scanlines, a colour mask and darker corners.",
         ScreenEffect.scanlines => "Flat scanlines, as on a TV of the time.",
+        ScreenEffect.gameBoyGreen => "The original Game Boy's four shades of green, with its dot grid.",
+        ScreenEffect.softLCD => "An early handheld screen: moving things leave a faint trail, under a light grid.",
+        ScreenEffect.arcadeCRT => "An arcade monitor: deeper curve, rounded corners, strong scanlines and a stripe mask.",
         _ => "The game's pixels as they are.",
     };
 
@@ -52,7 +59,29 @@ public static class ScreenEffects
 
     public static bool Supports(GameSystem system) => Handhelds.Contains(system) || TvConsoles.Contains(system);
 
+    public static readonly HashSet<GameSystem> GameBoyFamily = new() { GameSystem.gb, GameSystem.gbc, GameSystem.gba };
+
+    /// Texel's suits: Game Boy green for the Game Boy family, Soft LCD for handhelds, Arcade CRT for TV consoles; the
+    /// others for every console that has effects.
+    public static bool Suits(this ScreenEffect effect, GameSystem system) => Supports(system) && effect switch
+    {
+        ScreenEffect.gameBoyGreen => GameBoyFamily.Contains(system),
+        ScreenEffect.softLCD => Handhelds.Contains(system),
+        ScreenEffect.arcadeCRT => TvConsoles.Contains(system),
+        _ => true,
+    };
+
+    /// The choices for one console, in order.
+    public static ScreenEffect[] ChoicesFor(GameSystem system) => All.Where(e => e.Suits(system)).ToArray();
+
+    /// The choices Settings offers for a group of consoles: any that suits one of them.
+    public static ScreenEffect[] ChoicesFor(HashSet<GameSystem> group) => All.Where(e => group.Any(e.Suits)).ToArray();
+
     /// Settings' default for this console's group: None until the player picks one.
-    public static ScreenEffect Default(GameSystem system, AppSettings settings) =>
-        Handhelds.Contains(system) ? settings.HandheldEffect : TvConsoles.Contains(system) ? settings.TvEffect : ScreenEffect.none;
+    /// None too for a console the chosen effect doesn't suit (Game Boy green for a DS game).
+    public static ScreenEffect Default(GameSystem system, AppSettings settings)
+    {
+        var effect = Handhelds.Contains(system) ? settings.HandheldEffect : TvConsoles.Contains(system) ? settings.TvEffect : ScreenEffect.none;
+        return effect.Suits(system) ? effect : ScreenEffect.none;
+    }
 }

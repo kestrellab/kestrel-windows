@@ -157,7 +157,7 @@ public sealed class GameSettingsView : IPage
         if (TexturePacks.HasPack(_game)) picture.Add(Toggle("HD textures", _prefs.HdTextures, on => _prefs.HdTextures = on));
         picture.Add(Toggle("Smooth pixels", _prefs.SmoothPixels, on => _prefs.SmoothPixels = on));
         if (ScreenEffects.Supports(system))
-            picture.Add(Choice("Screen effect", ScreenEffects.All.Select(e => ((ScreenEffect?)e, e.Title()))
+            picture.Add(Choice("Screen effect", ScreenEffects.ChoicesFor(system).Select(e => ((ScreenEffect?)e, e.Title()))
                 .Prepend((null, $"Default ({ScreenEffects.Default(system, settings).Title()})")).ToList(), _prefs.Effect, value => _prefs.Effect = value));
         _rows.Children.Add(Section("Picture", pcsx2 ? "Widescreen and the sharper picture come from PCSX2's own patches. Not every game has them." : null, picture));
 

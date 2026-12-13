@@ -1672,7 +1672,7 @@ public sealed class PlayerWindow : Window
                 break;
             case SettingRow.effect:
                 // Each effect in turn, then back to following Settings' default.
-                var choices = ScreenEffects.All.Select(e => (ScreenEffect?)e).Append(null).ToArray();
+                var choices = ScreenEffects.ChoicesFor(system).Select(e => (ScreenEffect?)e).Append(null).ToArray();
                 var now = Array.IndexOf(choices, _prefs.Effect);
                 _prefs.Effect = choices[(now + step + choices.Length) % choices.Length];
                 break;

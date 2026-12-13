@@ -64,6 +64,20 @@ public sealed class ScreenEffectOverlay : Control
     private static readonly IBrush Scan = new SolidColorBrush(Color.FromArgb(105, 0, 0, 0));
     private static readonly IBrush DeepScan = new SolidColorBrush(Color.FromArgb(140, 0, 0, 0));
     private static readonly IBrush Grid = new SolidColorBrush(Color.FromArgb(70, 0, 0, 0));
+    private static readonly IBrush Green = new SolidColorBrush(Color.FromArgb(120, 0x5A, 0x8A, 0x10));
+    private static readonly IBrush GreenGap = new SolidColorBrush(Color.FromArgb(150, 0x9B, 0xBC, 0x0F));
+    private static readonly IBrush SoftGrid = new SolidColorBrush(Color.FromArgb(40, 0, 0, 0));
+    private static readonly IBrush Black = Brushes.Black;
+    private static readonly IBrush[] Stripes =
+    {
+        new SolidColorBrush(Color.FromArgb(60, 0, 255, 255)), new SolidColorBrush(Color.FromArgb(60, 255, 0, 255)),
+        new SolidColorBrush(Color.FromArgb(60, 255, 255, 0)),
+    };
+    private static readonly IBrush Edges = new RadialGradientBrush
+    {
+        GradientStops = { new GradientStop(Color.FromArgb(0, 0, 0, 0), 0.5), new GradientStop(Color.FromArgb(170, 0, 0, 0), 1.0) },
+        RadiusX = new RelativeScalar(0.72, RelativeUnit.Relative), RadiusY = new RelativeScalar(0.72, RelativeUnit.Relative),
+    };
     private static readonly IBrush Midtone = new SolidColorBrush(Color.FromArgb(22, 30, 40, 20));
     private static readonly IBrush[] Mask =
     {
@@ -120,6 +134,45 @@ public sealed class ScreenEffectOverlay : Control
                         context.FillRectangle(DeepScan, new Rect(0, row * cellY + cellY * 0.75, size.Width, cellY * 0.25));
                     }
                 context.FillRectangle(Corners, new Rect(size));
+                break;
+            // The shader draws these from the console's pixels; over a GPU core's picture (or without shaders) the
+            // overlay can only lay a pattern on top, so they come out close rather than exact.
+            case ScreenEffect.gameBoyGreen:
+                context.FillRectangle(Green, new Rect(size));
+                if (cellX < 2.5 || cellY < 2.5) return;
+                var line = Math.Max(1, Math.Min(cellX, cellY) * 0.12);
+                for (var row = 1; row < _rows; row++) context.FillRectangle(GreenGap, new Rect(0, row * cellY - line / 2, size.Width, line));
+                for (var column = 1; column < _columns; column++) context.FillRectangle(GreenGap, new Rect(column * cellX - line / 2, 0, line, size.Height));
+                break;
+            case ScreenEffect.softLCD:
+                if (_dimMidtones) context.FillRectangle(Midtone, new Rect(size));
+                if (cellX < 2.5 || cellY < 2.5) return;
+                var soft = Math.Max(1, Math.Min(cellX, cellY) * 0.1);
+                for (var row = 1; row < _rows; row++) context.FillRectangle(SoftGrid, new Rect(0, row * cellY - soft / 2, size.Width, soft));
+                for (var column = 1; column < _columns; column++) context.FillRectangle(SoftGrid, new Rect(column * cellX - soft / 2, 0, soft, size.Height));
+                break;
+            case ScreenEffect.arcadeCRT:
+                for (var x = 0.0; x < size.Width; x += 3)
+                    for (var stripe = 0; stripe < 3; stripe++)
+                        context.FillRectangle(Stripes[stripe], new Rect(x + stripe, 0, 1, size.Height));
+                if (cellY >= 2)
+                    for (var row = 0; row < _rows; row++)
+                        context.FillRectangle(DeepScan, new Rect(0, row * cellY + cellY * 0.6, size.Width, cellY * 0.4));
+                context.FillRectangle(Edges, new Rect(size));
+                // Rounded corners, as the tube's mask has.
+                var radius = Math.Min(size.Width, size.Height) * 0.035;
+                var corners = new PathGeometry();
+                using (var path = corners.Open())
+                {
+                    foreach (var (cx, cy, dx, dy) in new[] { (0.0, 0.0, 1, 1), (size.Width, 0.0, -1, 1), (0.0, size.Height, 1, -1), (size.Width, size.Height, -1, -1) })
+                    {
+                        path.BeginFigure(new Point(cx, cy), true);
+                        path.LineTo(new Point(cx + dx * radius, cy));
+                        path.ArcTo(new Point(cx, cy + dy * radius), new Size(radius, radius), 0, false, dx * dy < 0 ? SweepDirection.Clockwise : SweepDirection.CounterClockwise);
+                        path.EndFigure(true);
+                    }
+                }
+                context.DrawGeometry(Black, null, corners);
                 break;
         }
     }

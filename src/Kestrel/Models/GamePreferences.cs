@@ -32,7 +32,7 @@ public sealed class GamePreferences : IJsonOnDeserializing, IJsonOnDeserialized
     public GameLanguage? Language { get; set; }
 
     public ScreenEffect EffectFor(GameSystem system, AppSettings settings) =>
-        !ScreenEffects.Supports(system) ? ScreenEffect.none : Effect ?? ScreenEffects.Default(system, settings);
+        !ScreenEffects.Supports(system) ? ScreenEffect.none : Effect is { } own ? (own.Suits(system) ? own : ScreenEffect.none) : ScreenEffects.Default(system, settings);
     public bool SmoothPixels { get; set; }
     /// Where the player moved the picture (a fraction of the space it is shown in) and how far they zoomed it from its
     /// usual size: the iPhone's PicturePlacement.

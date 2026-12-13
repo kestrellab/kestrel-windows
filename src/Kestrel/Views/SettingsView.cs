@@ -232,20 +232,22 @@ public sealed partial class SettingsView : IPage
         // Each picker's sample picture shows its effect as it changes (iOS: the preview above the effect lists).
         var (handheldPreview, handheldOverlay) = EffectPreview("Handhelds", "EffectSampleHandheld.png", 160, 144, GameSystem.gba, settings.HandheldEffect);
         var (tvPreview, tvOverlay) = EffectPreview("TV consoles", "EffectSampleTV.png", 256, 224, GameSystem.snes, settings.TvEffect);
-        ComboBox EffectPicker(Func<ScreenEffect> get, Action<ScreenEffect> set, ScreenEffectOverlay overlay)
+        // Each group's own choices (Game Boy green and Soft LCD for handhelds, Arcade CRT for TV consoles).
+        ComboBox EffectPicker(Func<ScreenEffect> get, Action<ScreenEffect> set, ScreenEffectOverlay overlay, HashSet<GameSystem> group)
         {
-            var picker = new ComboBox { ItemsSource = ScreenEffects.All.Select(e => e.Title()).ToArray(), SelectedIndex = (int)get(), MinWidth = 140 };
+            var choices = ScreenEffects.ChoicesFor(group);
+            var picker = new ComboBox { ItemsSource = choices.Select(e => e.Title()).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(choices, get())), MinWidth = 140 };
             picker.SelectionChanged += (_, _) =>
             {
-                if (picker.SelectedIndex < 0 || picker.SelectedIndex == (int)get()) return;
-                set((ScreenEffect)picker.SelectedIndex);
-                overlay.Effect = (ScreenEffect)picker.SelectedIndex;
+                if (picker.SelectedIndex < 0 || choices[picker.SelectedIndex] == get()) return;
+                set(choices[picker.SelectedIndex]);
+                overlay.Effect = choices[picker.SelectedIndex];
                 settings.Save();
             };
             return picker;
         }
-        var handheldEffect = EffectPicker(() => settings.HandheldEffect, e => settings.HandheldEffect = e, handheldOverlay);
-        var tvEffect = EffectPicker(() => settings.TvEffect, e => settings.TvEffect = e, tvOverlay);
+        var handheldEffect = EffectPicker(() => settings.HandheldEffect, e => settings.HandheldEffect = e, handheldOverlay, ScreenEffects.Handhelds);
+        var tvEffect = EffectPicker(() => settings.TvEffect, e => settings.TvEffect = e, tvOverlay, ScreenEffects.TvConsoles);
         // Every game that doesn't choose its own shape in Game settings.
         var aspects = new[] { GamePreferences.AspectMode.original, GamePreferences.AspectMode.standard, GamePreferences.AspectMode.wide, GamePreferences.AspectMode.fill };
         var aspectPicker = new ComboBox
@@ -295,8 +297,8 @@ public sealed partial class SettingsView : IPage
         if (Shows("Display")) form.Children.Add(Section("Screen effects",
             "How the picture of older consoles looks: an LCD grid like a handheld's screen, a CRT like a tube TV, or scanlines. The pictures above show each choice. A game can choose its own effect and picture shape in Game settings while it's paused. Later consoles draw at high resolution and aren't offered one. Bezels: a PNG frame around the picture, from your own files in the Bezels folder, named after a game or its console.",
             previews,
-            Row("Handhelds (Game Boy, DS, PSP…)", handheldEffect, () => handheldEffect.SelectedIndex = (handheldEffect.SelectedIndex + 1) % ScreenEffects.All.Length),
-            Row("TV consoles (NES to PlayStation)", tvEffect, () => tvEffect.SelectedIndex = (tvEffect.SelectedIndex + 1) % ScreenEffects.All.Length),
+            Row("Handhelds (Game Boy, DS, PSP…)", handheldEffect, () => handheldEffect.SelectedIndex = (handheldEffect.SelectedIndex + 1) % handheldEffect.ItemCount),
+            Row("TV consoles (NES to PlayStation)", tvEffect, () => tvEffect.SelectedIndex = (tvEffect.SelectedIndex + 1) % tvEffect.ItemCount),
             Row("Picture shape for all games", aspectPicker, () => aspectPicker.SelectedIndex = (aspectPicker.SelectedIndex + 1) % aspects.Length),
             Row("Open the Bezels folder", KTheme.Icon(Icons.Folder, 14), () => { Directory.CreateDirectory(BezelPanel.Folder); OpenFolder(BezelPanel.Folder); })));
 
