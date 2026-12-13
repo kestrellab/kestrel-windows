@@ -47,6 +47,9 @@ mkdir -p "$dsp_out/lib" "$dsp_out/include"
 cp "$dsp_lib" "$dsp_out/lib/"
 cp "$dsp_src/crates/emu-ffi/include/dsp56300.h" "$dsp_out/include/"
 cd "$src"
+# The version xemu shows, as its own source packages carry it (xemu-0003 reads these first).
+printf '%s' "${tag#v}" > XEMU_VERSION
+printf '%s' "$rev" > XEMU_COMMIT
 # Its build.sh: configure for i386-softmmu with -DXBOX=1, make qemu-system-i386w.exe, and copy it to dist/xemu.exe with
 # the DLLs it loads (get_deps.py). No update check: Kestrel Lab's builds carry the version they were made with.
 ./build.sh --disable-werror
