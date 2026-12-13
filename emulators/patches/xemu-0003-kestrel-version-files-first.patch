@@ -1,0 +1,31 @@
+Kestrel Lab: xemu-version.sh reads XEMU_VERSION and XEMU_COMMIT files first, as in xemu's own source packages.
+
+emulators/build-xemu.sh fetches only the release tag (depth 1) and writes both files, so the version doesn't depend
+on git describe working in a shallow checkout on Windows.
+
+--- a/scripts/xemu-version.sh
++++ b/scripts/xemu-version.sh
+@@ -6,17 +6,17 @@
+ XEMU_DATE=$(date -u)
+ XEMU_COMMIT=$( \
+   cd "$dir"; \
+-  if test -e .git; then \
+-    git rev-parse HEAD 2>/dev/null | tr -d '\n'; \
+-  elif test -e XEMU_COMMIT; then \
++  if test -e XEMU_COMMIT; then \
+     cat XEMU_COMMIT; \
++  elif test -e .git; then \
++    git rev-parse HEAD 2>/dev/null | tr -d '\n'; \
+   fi)
+ XEMU_VERSION=$( \
+   cd "$dir"; \
+-  if test -e .git; then \
+-    git describe --tags --match 'v*' | cut -c 2- | tr -d '\n'; \
+-  elif test -e XEMU_VERSION; then \
++  if test -e XEMU_VERSION; then \
+     cat XEMU_VERSION; \
++  elif test -e .git; then \
++    git describe --tags --match 'v*' | cut -c 2- | tr -d '\n'; \
+   fi)
+ 
+ if [[ "${XEMU_VERSION}" == "" ]]; then
