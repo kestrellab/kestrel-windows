@@ -2374,7 +2374,7 @@ public sealed class PlayerWindow : Window
         var options = _session.Core.EffectiveOptions();
         return new Netplay.NetplayGame(game.Title, game.System.ToString(), game.Sha256, game.ContentKey, game.SizeBytes, _session.CoreName, options)
         {
-            Build = Netplay.NetplayBuilds.For(_session.CoreName),
+            Build = Netplay.NetplayBuilds.For(_session.CoreName, options),
             Bios = Netplay.NetplayBios.For(game.System.ToString(), options),
         };
     }
@@ -2409,7 +2409,7 @@ public sealed class PlayerWindow : Window
         }
         // The room stays open while the game starts again; it isn't closed with this window.
         _session.Netplay = null;
-        _app.RestartForOnline(_session, net, core);
+        _app.RestartForOnline(_session, net, core, pick == Netplay.NetplayBuilds.ForShared(core) ? Netplay.NetplayBuilds.SharedMode(core) : null);
         Close();
     }
 

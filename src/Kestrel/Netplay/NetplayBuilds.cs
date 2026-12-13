@@ -28,8 +28,30 @@ public static partial class NetplayBuilds
     private static readonly HashSet<string> Recompilers = new(StringComparer.OrdinalIgnoreCase)
         { "pcsx_rearmed_libretro", "mupen64plus_next_libretro", "dolphin_libretro" };
 
+    /// Cores this PC plays faster than the phones by default (a recompiler), with the options that make it play exactly
+    /// like them: the shared build (patch set k1, the interpreter). Used only for a room that needs it; the fast way stays
+    /// the default everywhere else.
+    private static readonly Dictionary<string, Dictionary<string, string>> SharedModes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        // PlayStation: PCSX ReARMed's interpreter and its own BIOS, as Android and the iPhone play it (docs/online-cores.md).
+        ["pcsx_rearmed_libretro"] = new() { ["pcsx_rearmed_drc"] = "disabled", ["pcsx_rearmed_bios"] = "HLE" },
+    };
+
+    /// The options that make `core` play as its shared build, or null when it has no other mode.
+    public static IReadOnlyDictionary<string, string>? SharedMode(string core) => SharedModes.TryGetValue(core, out var mode) ? mode : null;
+
+    /// The shared build of a core with another mode (SharedModes), or null.
+    public static string? ForShared(string core) => SharedModes.ContainsKey(core) ? Build(core, true) : null;
+
+    /// The build a core runs as with these options: its shared build when they're its shared mode's.
+    public static string? For(string core, IReadOnlyDictionary<string, string> options) =>
+        SharedMode(core) is { } mode && mode.All(o => options.TryGetValue(o.Key, out var value) && string.Equals(value, o.Value, StringComparison.OrdinalIgnoreCase))
+            ? ForShared(core) : For(core);
+
     /// The build of a core of this copy, from the revision in the SOURCE.txt beside it; null when that's unknown.
-    public static string? For(string core)
+    public static string? For(string core) => Build(core, false);
+
+    private static string? Build(string core, bool shared)
     {
         try
         {
@@ -38,7 +60,7 @@ public static partial class NetplayBuilds
             var url = File.ReadLines(source).FirstOrDefault(line => line.Contains("/tree/") || line.Contains("/commit/"))?.Trim();
             var revision = url?.Split('/').LastOrDefault() ?? "";
             if (revision.Length < 8 || !revision.Take(8).All(Uri.IsHexDigit)) return null;
-            var build = $"{core.ToLowerInvariant()}@{revision[..8].ToLowerInvariant()}+{(SharedCores.Contains(core) ? "k1" : "w1")}:{(Recompilers.Contains(core) ? "jit-x64" : "interp")}";
+            var build = $"{core.ToLowerInvariant()}@{revision[..8].ToLowerInvariant()}+{(shared || SharedCores.Contains(core) ? "k1" : "w1")}:{(!shared && Recompilers.Contains(core) ? "jit-x64" : "interp")}";
             return Valid(build) ? build : null;
         }
         catch (Exception) { return null; }

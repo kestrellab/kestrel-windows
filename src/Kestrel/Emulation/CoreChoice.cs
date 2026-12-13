@@ -169,6 +169,9 @@ public static class CoreChoice
     /// is kept, so a faster default stays the default everywhere else.
     public static (Guid Game, string Core)? ForOnline { get; set; }
 
+    /// Hosting: options the core starts with for that online game only, to play as its shared build (NetplayBuilds.SharedMode).
+    public static (Guid Game, IReadOnlyDictionary<string, string> Options)? OptionsForOnline { get; set; }
+
     /// The core the game will run on, by name (the DLL without ".dll"; CoreCatalog.CorePath(game) is its path): its own
     /// choice, else the console's default, else the automatic pick. A choice the file can't run on gives the automatic
     /// pick. Null when this build has no core for the console.

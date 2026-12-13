@@ -563,6 +563,9 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // Options that follow the game file (a computer's model, PUAE's Kickstart) under the game's own.
                 var options = Computers.FileOptions(game.System, coreName, content);
                 foreach (var (key, value) in GamePreferences.For(game.Id).CoreOptions(game)) options[key] = value;
+                // Hosting a friend whose device needs the core's shared mode: for this start only.
+                if (optionsOverride == null && CoreChoice.OptionsForOnline is { } shared && shared.Game == game.Id)
+                    foreach (var (key, value) in shared.Options) options[key] = value;
                 // Joining a netplay game: the host's core options and nothing else (any it didn't send at the core's
                 // default), so both players run it the same way.
                 if (optionsOverride != null) options = new Dictionary<string, string>(optionsOverride);
