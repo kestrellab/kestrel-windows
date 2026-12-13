@@ -36,6 +36,10 @@ for patch in "$here"/patches/touchhle-*.patch; do
   [[ -e "$patch" ]] || continue
   git -C "$src" apply --ignore-whitespace "$patch"
 done
+# Git Bash's own /usr/bin/link would be found before Visual Studio's linker: name Visual Studio's.
+if [[ -n "${VCToolsInstallDir:-}" ]]; then
+  export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="${VCToolsInstallDir}bin\\Hostx64\\x64\\link.exe"
+fi
 (cd "$src" && cargo build --release --locked --bin touchHLE)
 rm -rf "$out" && mkdir -p "$out/dylibs" "$out/fonts" "$out/licenses"
 cp "$src/target/release/touchHLE.exe" "$out/"
