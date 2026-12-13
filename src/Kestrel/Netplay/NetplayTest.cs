@@ -61,6 +61,9 @@ public static class NetplayTest
                     var whole = core.Serialize();
                     var memory = core.SystemRam();
                     lines.Add($"{frame + 1} {Hash(whole)} {Hash(memory)}");
+                    // KESTREL_NETPLAY_DUMP=<folder>: the first check's state as a file, to find what differs between runs.
+                    if (frame + 1 == 120 && whole != null && Environment.GetEnvironmentVariable("KESTREL_NETPLAY_DUMP") is { Length: > 0 } dump)
+                        File.WriteAllBytes(Path.Combine(dump, Path.GetFileNameWithoutExtension(resultPath) + "-120.state"), whole);
                     File.WriteAllLines(resultPath, lines);
                 }
             }
