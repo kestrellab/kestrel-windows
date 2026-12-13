@@ -164,12 +164,18 @@ public static class CoreChoice
         return SystemDefault(game.System);
     }
 
+    /// Online play: the core a friend's game is played on, while this PC joins it with a different default. It's for
+    /// that game and that session only, and only when this PC has the core and it runs the game; the player's own choice
+    /// is kept, so a faster default stays the default everywhere else.
+    public static (Guid Game, string Core)? ForOnline { get; set; }
+
     /// The core the game will run on, by name (the DLL without ".dll"; CoreCatalog.CorePath(game) is its path): its own
     /// choice, else the console's default, else the automatic pick. A choice the file can't run on gives the automatic
     /// pick. Null when this build has no core for the console.
     public static string? For(Game game, GamePreferences? preferences = null)
     {
         var file = new Lazy<string>(() => PlayedFile(game));
+        if (ForOnline is { } online && online.Game == game.Id && CanRun(online.Core, file.Value)) return online.Core;
         var automatic = Automatic(game, file);
         if (!Supports(game.System)) return automatic;
         return Requested(game, preferences) is string chosen && CanRun(chosen, file.Value) ? chosen : automatic;

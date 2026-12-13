@@ -1095,14 +1095,24 @@ public sealed partial class AppModel
         var core = CoreCatalog.CorePath(game) is string dll ? Path.GetFileNameWithoutExtension(dll) : "";
         if (!string.Equals(core, wanted.Core, StringComparison.OrdinalIgnoreCase))
         {
-            await joined.session.DeclineAsync("they play it with another emulator core");
-            Window.ShowToast($"Your friend plays this with another emulator core ({wanted.Core}). Choose the same one in the game's settings.");
-            return;
+            // Their core, for this game and this time only, when this PC has it: the player's own choice stays.
+            if (CoreChoice.CanRun(wanted.Core, game)) CoreChoice.ForOnline = (game.Id, wanted.Core);
+            else
+            {
+                await joined.session.DeclineAsync("they don't have the emulator core it's played with");
+                Window.ShowToast($"Your friend plays this with an emulator core this copy of Kestrel Lab doesn't have ({wanted.Core})");
+                return;
+            }
         }
         _joining = (joined.session, wanted);
         await PlayAsync(game);
         // It didn't start: tell the host.
-        if (_joining is { } stuck) { _joining = null; await stuck.session.DeclineAsync("the game didn't start on their PC"); }
+        if (_joining is { } stuck)
+        {
+            _joining = null;
+            CoreChoice.ForOnline = null;
+            await stuck.session.DeclineAsync("the game didn't start on their PC");
+        }
     }
 
     /// A game file from a shortcut, the taskbar menu or another program (--play).
@@ -1294,7 +1304,7 @@ public sealed partial class AppModel
         try { session = await EmulatorSession.StartAsync(game, Pad, Controls.PadTable(game.System), joining?.game.Options); }
         catch (Exception error)
         {
-            if (joining is { } failed) _ = failed.session.DeclineAsync("the game didn't start on their PC");
+            if (joining is { } failed) { CoreChoice.ForOnline = null; _ = failed.session.DeclineAsync("the game didn't start on their PC"); }
             launch.Close();
             Window.Show();
             Window.Activate();
@@ -1315,6 +1325,7 @@ public sealed partial class AppModel
         }
         player.Closed += (_, _) =>
         {
+            if (joining != null) CoreChoice.ForOnline = null;
             clock.Stop();
             KeepSaves(game, started);
             Library.NotifyChanged();
