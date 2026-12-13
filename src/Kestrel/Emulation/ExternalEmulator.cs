@@ -22,6 +22,9 @@ public sealed class ExternalEmulator
     public static readonly ExternalEmulator Cemu = new(GameSystem.wiiu, "Cemu", "cemu", "Cemu.exe");
     /// PS Vita games through Vita3K's SDL window (GPL-2.0), its data in Kestrel Lab's folder (KESTREL_VITA3K_DATA).
     public static readonly ExternalEmulator Vita3K = new(GameSystem.vita, "Vita3K", "vita3k", "Vita3K.exe");
+    /// Original Xbox games through xemu (QEMU-based, GPL-2.0), with the player's own BIOS, MCPX boot ROM and hard disk
+    /// image (XboxFiles); its settings file, EEPROM and logs in Kestrel Lab's data folder (Emulators\xemu).
+    public static readonly ExternalEmulator Xemu = new(GameSystem.xbox, "xemu", "xemu", "xemu.exe");
 
     public GameSystem System { get; }
     public string Name { get; }
@@ -46,6 +49,7 @@ public sealed class ExternalEmulator
         GameSystem.nintendoSwitch2 => Lichii,
         GameSystem.wiiu => Cemu,
         GameSystem.vita => Vita3K,
+        GameSystem.xbox => Xemu,
         _ => null,
     };
 
@@ -77,6 +81,10 @@ public sealed class ExternalEmulator
                 "Needs firmware: add the PS3 system software from your own console's update file (PS3UPDAT.PUP) in Settings › System files › PlayStation 3.",
             GameSystem.nintendoSwitch2 when !File.Exists(SwitchKeysFile) && !Decrypted(game) =>
                 "Needs keys: add prod.keys from your own Switch in Settings › System files › Nintendo Switch.",
+            GameSystem.xbox when game != null && game.Path.EndsWith(".xbe", StringComparison.OrdinalIgnoreCase) =>
+                "xemu plays Xbox disc images (.iso or .xiso), not a game's files in a folder. Make an XISO of this game's folder (extract-xiso does it) and add that.",
+            GameSystem.xbox when XboxMissing() is string missing =>
+                $"Needs {missing} from your own Xbox: add it in Settings › System files › Xbox.",
             GameSystem.wiiu when game != null && IsWiiUDisc(game) && !File.Exists(WiiUKeysFile) =>
                 "Needs keys: Wii U disc images (WUD, WUX) need keys.txt with your own discs' keys, in Settings › System files › Wii U. Installed games (WUA, RPX) don't.",
             _ => null,
@@ -133,6 +141,15 @@ public sealed class ExternalEmulator
             info.ArgumentList.Add("-g");
             info.ArgumentList.Add(game.Path);
         }
+        else if (System == GameSystem.xbox)
+        {
+            // xemu reads everything from the settings file it is given (written fresh each start, so a run never
+            // carries another's paths); without -config_path it would use %APPDATA%\xemu or a file beside the exe.
+            info.ArgumentList.Add("-config_path");
+            info.ArgumentList.Add(WriteXemuConfig());
+            info.ArgumentList.Add("-dvd_path");
+            info.ArgumentList.Add(game.Path);
+        }
         else if (System == GameSystem.vita)
         {
             // Vita3K keeps its config, the emulated drives (fs\ux0...) and caches in the data folder. A VPK is installed
@@ -162,6 +179,51 @@ public sealed class ExternalEmulator
         }
         Log.Write($"start {Name}: {info.FileName} {string.Join(' ', info.ArgumentList)}");
         return Process.Start(info) ?? throw new InvalidOperationException($"{Name} didn't start.");
+    }
+
+    /// The player's Xbox files that are still missing, in words ("the BIOS and the MCPX boot ROM"); null when none is.
+    private static string? XboxMissing()
+    {
+        var missing = new[] { ("xboxBIOS", "the BIOS"), ("xboxMCPX", "the MCPX boot ROM"), ("xboxHDD", "a hard disk image") }
+            .Where(f => !XboxFiles.Installed(f.Item1)).Select(f => f.Item2).ToList();
+        return missing.Count switch
+        {
+            0 => null,
+            1 => missing[0],
+            _ => string.Join(", ", missing.Take(missing.Count - 1)) + " and " + missing[^1],
+        };
+    }
+
+    /// xemu.toml in its data folder: the player's files, its EEPROM (xemu makes one there if there is none), no update
+    /// check (on by default, it asks GitHub), no welcome window or menu bar (Kestrel Lab has the pause card), and its
+    /// window not full screen (Kestrel Lab takes it in). xemu fills in every other setting with its default.
+    private static string WriteXemuConfig()
+    {
+        static string Toml(string text) => text.Contains('\'') || text.Any(char.IsControl)
+            ? "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\""
+            : "'" + text + "'";
+        var folder = AppPaths.Ensure(XboxFiles.Folder);
+        var config = new global::System.Text.StringBuilder()
+            .AppendLine("[general]")
+            .AppendLine("show_welcome = false")
+            .AppendLine("updates.check = false")
+            .AppendLine()
+            .AppendLine("[display.window]")
+            .AppendLine("fullscreen_on_startup = false")
+            .AppendLine()
+            .AppendLine("[display.ui]")
+            .AppendLine("show_menubar = false")
+            .AppendLine("show_notifications = false")
+            .AppendLine()
+            .AppendLine("[sys.files]")
+            .AppendLine($"flashrom_path = {Toml(XboxFiles.FileFor("xboxBIOS")!)}")
+            .AppendLine($"bootrom_path = {Toml(XboxFiles.FileFor("xboxMCPX")!)}")
+            .AppendLine($"hdd_path = {Toml(XboxFiles.FileFor("xboxHDD")!)}")
+            .AppendLine($"eeprom_path = {Toml(Path.Combine(folder, "eeprom.bin"))}")
+            .ToString();
+        var file = Path.Combine(folder, "xemu.toml");
+        File.WriteAllText(file, config);
+        return file;
     }
 
     /// Where Cemu reads the disc keys (keys.txt in its portable folder).
