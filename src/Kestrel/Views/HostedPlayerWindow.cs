@@ -90,10 +90,34 @@ public sealed class HostedPlayerWindow : Window
         _app.Pad.Push("player", HandlePad, capturesMenu: true);
         if (_app.Settings.KeepAwake) KeepAwake.Set(true);
         Cursor = new Cursor(StandardCursorType.None);
-        PointerMoved += (_, _) => Cursor = _paused ? Cursor.Default : new Cursor(StandardCursorType.None);
+        PointerMoved += (_, e) =>
+        {
+            // The arrow stays for a game the mouse can touch, so a player can see where they'll tap.
+            Cursor = _paused || _game is SwitchGame ? Cursor.Default : new Cursor(StandardCursorType.None);
+            if (_touching) Touch(e, true);
+        };
+        // The mouse as the touch screen (games with one): held left button touches, in the game picture only.
+        PointerPressed += (_, e) =>
+        {
+            if (_game is not SwitchGame || _paused || !_started || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+            _touching = true;
+            Touch(e, true);
+        };
+        PointerReleased += (_, e) => { if (_touching) { _touching = false; Touch(e, false); } };
         Opened += async (_, _) => await StartGameAsync();
         if (TestScripts.Script is string script) Opened += (_, _) => TestScripts.Run(this, script, OnKeyDown, OnKeyUp);
         Closing += OnClosing;
+    }
+
+    private bool _touching;
+
+    /// Sends the pointer, in the game view's physical pixels, to a game that takes touches.
+    private void Touch(PointerEventArgs e, bool down)
+    {
+        if (_game is not SwitchGame game) return;
+        var point = e.GetPosition(_view);
+        var scale = RenderScaling;
+        game.Touch(down && !_paused, (int)Math.Round(point.X * scale), (int)Math.Round(point.Y * scale));
     }
 
     // MARK: Game

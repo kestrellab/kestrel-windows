@@ -850,8 +850,49 @@ public sealed partial class AppModel
     /// very same game (CoverArt.FetchAsync). A game that wasn't found is remembered for two weeks, so it isn't asked
     /// for at every start. `now`: the player's Fetch box art now, which also tries the games missed lately and says
     /// what it found.
+    private readonly HashSet<Guid> _gameInfoTried = new();
+    private bool _readingGameInfo;
+
+    /// Switch games' own names and icons, read from the game files on this PC (no internet): the icon becomes the box
+    /// art of a game that has none, and a name taken from the file name becomes the game's own. Each game once a run.
+    private async void ReadGameInfo()
+    {
+        if (_readingGameInfo || !SwitchHost.Available) return;
+        _readingGameInfo = true;
+        var changed = 0;
+        try
+        {
+            foreach (var game in Library.Games.Where(g => g.System == GameSystem.nintendoSwitch).ToList())
+            {
+                if (!_gameInfoTried.Add(game.Id)) continue;
+                var ext = Path.GetExtension(game.Path).ToLowerInvariant();
+                if (ext is not (".nsp" or ".xci" or ".nro") || !File.Exists(game.Path)) continue;
+                var needsArt = CoverArt.PathFor(game) == null && !CoverArt.Declined(game);
+                var fileName = Path.GetFileNameWithoutExtension(game.Path);
+                var needsName = string.IsNullOrEmpty(game.CustomTitle) && (game.Title == fileName || game.Title.Contains('[')
+                    || System.Text.RegularExpressions.Regex.IsMatch(game.Title, "[0-9A-Fa-f]{16}"));
+                if (!needsArt && !needsName) continue;
+                var icon = Path.Combine(CoverArt.Folder, game.Id + "-icon.tmp");
+                var info = await Task.Run(() => SwitchHost.GameInfo(game.Path, icon));
+                if (info is not { } found) { try { File.Delete(icon); } catch (Exception) { } continue; }
+                if (needsArt && File.Exists(icon) && new FileInfo(icon).Length > 0)
+                {
+                    File.Copy(icon, CoverArt.FetchedPath(game), overwrite: true);
+                    changed++;
+                }
+                try { File.Delete(icon); } catch (Exception) { }
+                if (needsName && found.Name.Trim() is { Length: > 0 and <= 120 } name && name != game.Title) { game.Title = name; changed++; }
+                if (string.IsNullOrEmpty(game.Developer) && found.Publisher.Trim() is { Length: > 0 and <= 120 } publisher) game.Developer = publisher;
+            }
+        }
+        catch (Exception error) { Log.Write("game info: " + error.Message); }
+        finally { _readingGameInfo = false; }
+        if (changed > 0) Library.NotifyChanged();
+    }
+
     public async void FetchCovers(bool now = false)
     {
+        ReadGameInfo();
         if (_fetchingCovers)
         {
             if (now) Window.ShowToast("Already looking for box art");
