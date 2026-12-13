@@ -1124,6 +1124,12 @@ public sealed partial class AppModel
             // name comes from the other player, so only one this build lists for the console is taken, as our own
             // string (never a path), and only one that can play online. A host that names its build (another PC, an
             // iPhone or an Android) needs exactly that build.
+            if (wanted.Build == null && Netplay.NetplayBuilds.NeedsBuild(game.System))
+            {
+                await joined.session.DeclineAsync("their device needs a newer Kestrel Lab on yours for this console");
+                Window.ShowToast($"Your friend needs a newer Kestrel Lab to play {game.System.Name()} online with you");
+                return;
+            }
             var named = wanted.Build != null ? Netplay.NetplayBuilds.CoreOf(wanted.Build) : wanted.Core;
             var theirs = CoreChoice.Options(game.System).Select(option => (string?)option.Core).Append(CoreCatalog.CoreName(game.System))
                 .FirstOrDefault(known => known != null && string.Equals(known, named, StringComparison.OrdinalIgnoreCase));

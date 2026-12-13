@@ -8,10 +8,19 @@ namespace Kestrel.Netplay;
 /// `<core>@<first 8 of the revision>+<patch set>:<cpu>`, for example `stella_libretro@f8fa2f1f+k1:interp`.
 public static class NetplayBuilds
 {
-    /// Cores whose patches that change emulation are the same in all three apps: patch set k1 (section 6). Every other
-    /// core gets this app's own set, so it matches only another PC with the same core.
+    /// Cores whose patches that change emulation are the same in all three apps: patch set k1 (section 6), the consoles
+    /// already played between devices and the four new ones. Every other core gets this app's own set, so it matches
+    /// only another PC with the same core.
     private static readonly HashSet<string> Shared = new(StringComparer.OrdinalIgnoreCase)
-        { "stella_libretro", "gearcoleco_libretro", "freeintv_libretro", "a5200_libretro" };
+    {
+        "mesen_libretro", "mesens_libretro", "clownmdemu_libretro", "mgba_libretro", "gearsystem_libretro", "mednafen_pce_fast_libretro",
+        "mednafen_ngp_libretro", "mednafen_wswan_libretro", "handy_libretro", "mednafen_vb_libretro", "prosystem_libretro",
+        "stella_libretro", "gearcoleco_libretro", "freeintv_libretro", "a5200_libretro",
+    };
+
+    /// Consoles played between devices only with a host that names its build: an older app may run another revision.
+    public static bool NeedsBuild(GameSystem system) =>
+        system is GameSystem.atari2600 or GameSystem.colecoVision or GameSystem.intellivision or GameSystem.atari5200;
     /// Cores that run the console's processor with a recompiler here by default.
     private static readonly HashSet<string> Recompilers = new(StringComparer.OrdinalIgnoreCase)
         { "pcsx_rearmed_libretro", "mupen64plus_next_libretro", "dolphin_libretro" };
