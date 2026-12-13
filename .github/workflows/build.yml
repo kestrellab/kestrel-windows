@@ -567,6 +567,7 @@ jobs:
             mingw-w64-clang-x86_64-curl
             mingw-w64-clang-x86_64-vulkan-headers
             mingw-w64-clang-x86_64-zstd
+            mingw-w64-clang-x86_64-rust
       - name: Build xemu from source
         if: steps.cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
