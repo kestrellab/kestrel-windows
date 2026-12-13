@@ -84,7 +84,7 @@ public sealed class ExternalEmulator
             GameSystem.xbox when game != null && game.Path.EndsWith(".xbe", StringComparison.OrdinalIgnoreCase) =>
                 "xemu plays Xbox disc images (.iso or .xiso), not a game's files in a folder. Make an XISO of this game's folder (extract-xiso does it) and add that.",
             GameSystem.xbox when XboxMissing() is string missing =>
-                $"Needs {missing} from your own Xbox: add it in Settings › System files › Xbox.",
+                $"Needs {missing} from your own Xbox: add {(missing.Contains(" and ") ? "them" : "it")} in Settings › System files › Xbox.",
             GameSystem.wiiu when game != null && IsWiiUDisc(game) && !File.Exists(WiiUKeysFile) =>
                 "Needs keys: Wii U disc images (WUD, WUX) need keys.txt with your own discs' keys, in Settings › System files › Wii U. Installed games (WUA, RPX) don't.",
             _ => null,
