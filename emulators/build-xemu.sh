@@ -30,9 +30,6 @@ done
 cd "$src"
 # Its build.sh: configure for i386-softmmu with -DXBOX=1, make qemu-system-i386w.exe, and copy it to dist/xemu.exe with
 # the DLLs it loads (get_deps.py). No update check: Kestrel Lab's builds carry the version they were made with.
-# Its build.sh adds -lIphlpapi -lCrypt32 to CFLAGS on Windows (a MinGW link workaround); clang sees those, and the
-# -Wl,--start-group meson adds, as unused inputs when only compiling, and meson's checks make that an error.
-export CFLAGS="${CFLAGS:-} -Wno-unused-command-line-argument"
 ./build.sh --disable-werror
 rm -rf "$out" && mkdir -p "$out"
 cp -r dist/. "$out/"
