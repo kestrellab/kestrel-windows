@@ -192,6 +192,9 @@ public sealed class GameDetailView : IPage
                 cells.Children.Add(Focusable(Cell(_confirmImport ? "Replace the save? Choose the file" : card ? "Import memory card" : "Import save", Icons.LoadState),
                     () => _ = ImportSaveAsync(hasSave), 18, 1.03).Pad(5, 5, 5, 5));
             }
+            // Every save state, from this PC and the others, to start the game from (Texel 1.0.6's Saves screen).
+            if (game.System.SupportsSaveStates() && SaveStateStore.Timeline(game.Id).Count is var states && states > 0)
+                cells.Children.Add(Focusable(Cell($"Saves · {states}", Icons.SaveState), () => _app.Window.ShowSheet(new GameSavesView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
             var versions = SaveVault.Versions(game.Id).Count;
             cells.Children.Add(Focusable(Cell(versions == 0 ? "Save history" : $"Save history · {versions}", Icons.History), () => _app.Window.ShowSheet(new SaveHistoryView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
             // RetroAchievements (the iPhone's game page row): what the game had the last time it was played signed in.

@@ -17,6 +17,8 @@ public sealed class WhatsNewView : IPage
     {
         (Icons.Controller, "Tilt for 3DS games",
             "Games that tilt the 3DS now follow your controller's gyro, or a phone or app sending DSU motion. Turn on Motion controls in the game's settings."),
+        (Icons.SaveState, "Saves on the game's page",
+            "Saves on a game's page lists every save state, yours and the automatic ones, says which came from your other devices, and starts the game from any of them."),
         (Icons.Info, "Help",
             "Short answers to common questions, from adding games to playing online: Settings › About › Help."),
     };

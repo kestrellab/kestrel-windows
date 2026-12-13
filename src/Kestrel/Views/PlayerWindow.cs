@@ -86,6 +86,7 @@ public sealed class PlayerWindow : Window
     private bool _confirmRestart, _confirmExit;
     private PauseItem _selected = PauseItem.resume;
     private SaveSlot? _latestSlot;
+    private SaveSlot? _startSlot;
     private readonly Dictionary<PauseItem, Border> _actionViews = new();
 
     public PlayerWindow(AppModel app, EmulatorSession session)
@@ -184,8 +185,11 @@ public sealed class PlayerWindow : Window
             if (MainWindow.DroppedPaths(e) is { Count: > 0 } paths) _ = DropAsync(paths[0]);
         });
         var startNote = app.TakeStartNote();
+        // Started from a save on the Saves screen: that save, whatever Resume says.
+        _startSlot = app.TakeStartSlot(session.Game.Id);
         // A start with a save just dropped in keeps that save, not the state from before it.
-        _resumePending = startNote == null && app.Settings.ResumeGames && session.Game.System.SupportsSaveStates() && !session.PlayedAsGuest;
+        _resumePending = _startSlot != null && !session.PlayedAsGuest
+            || startNote == null && app.Settings.ResumeGames && session.Game.System.SupportsSaveStates() && !session.PlayedAsGuest;
         if (startNote is string note) Opened += (_, _) => ShowToast(note);
         else if (_computerKeys) Opened += (_, _) => ShowToast("Keys go to the computer. Hold Esc for the menu.");
         Deactivated += (_, _) => { _app.Pad.ClearKeyboard(); LibretroCore.Computer.ReleaseAll(); };
@@ -437,18 +441,25 @@ public sealed class PlayerWindow : Window
     {
         if (!_resumePending || _paused || _session.FramesRun < 60) return;
         _resumePending = false;
-        if (Achievements.BlocksAssists || _session.Netplay != null || _latestSlot is not { } slot || SaveStateStore.CoreMismatch(slot) != null) return;
+        var chosen = _startSlot;
+        _startSlot = null;
+        if (chosen != null && (Achievements.BlocksAssists || _session.Netplay != null || SaveStateStore.CoreMismatch(chosen) is string))
+        {
+            ShowToast(SaveStateStore.CoreMismatch(chosen) ?? "Save states are off in hardcore mode, so the game starts fresh", 5);
+            return;
+        }
+        if (Achievements.BlocksAssists || _session.Netplay != null || (chosen ?? _latestSlot) is not { } slot || SaveStateStore.CoreMismatch(slot) != null) return;
         try
         {
             // An in-game save from well after the state (imported, or synced from the phone) is the newer place: kept.
             var battery = EmulatorSession.BatteryFile(_session.Game);
-            if (File.Exists(battery) && File.GetLastWriteTimeUtc(battery) - slot.Date > TimeSpan.FromMinutes(3)) return;
+            if (chosen == null && File.Exists(battery) && File.GetLastWriteTimeUtc(battery) - slot.Date > TimeSpan.FromMinutes(3)) return;
             var data = await Task.Run(() => SaveStateStore.Read(slot));
             if (data == null || _closing) return;
             var before = await _session.SaveStateAsync();
             if (!await _session.LoadStateAsync(data)) return;
             _beforeLoad = before;
-            ShowToast("Back where you left off. To start fresh, choose Undo load in the menu.", 4);
+            ShowToast(chosen != null ? "Started from your save. Undo load in the menu goes back." : "Back where you left off. To start fresh, choose Undo load in the menu.", 4);
         }
         catch (Exception error) { Log.Write("resume: " + error.Message); }
     }

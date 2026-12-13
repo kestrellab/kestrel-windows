@@ -1064,6 +1064,23 @@ public sealed partial class AppModel
         }
     }
 
+    private Emulation.SaveSlot? _startSlot;
+
+    /// Starts a game from one of its save states (the Saves screen's "Start from here").
+    public Task PlayFromSaveAsync(Game game, Emulation.SaveSlot slot)
+    {
+        _startSlot = slot;
+        return PlayAsync(game);
+    }
+
+    /// The save the game being opened starts from, once.
+    public Emulation.SaveSlot? TakeStartSlot(Guid game)
+    {
+        var slot = _startSlot;
+        _startSlot = null;
+        return slot?.GameId == game ? slot : null;
+    }
+
     public string? TakeStartNote()
     {
         var note = _startNote;

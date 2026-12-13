@@ -837,6 +837,8 @@ public sealed partial class SyncEngine
                         if (PlayingNow() == id) continue;
                         if (!Unchanged(SlotTitle(name) + " of " + library[key].Title, current, () => Slots(id).GetValueOrDefault(name)?.Blobs)) continue;
                         Install(name, id, winner, staged);
+                        // The Saves screen's "From <device>" (Texel's SaveOrigins).
+                        if (IsState(name)) Emulation.SaveOrigins.Record(id, name, winner.Writer == _writer || string.IsNullOrEmpty(winner.DeviceName) ? null : winner.DeviceName, winner.Date);
                     }
                     finally { try { Directory.Delete(staged, recursive: true); } catch (IOException) { } }
                     restored++;
