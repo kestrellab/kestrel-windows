@@ -518,6 +518,11 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 var saves = CoreCatalog.OwnSaveFolder(coreName)
                     ? AppPaths.Ensure(Path.Combine(AppPaths.Saves, coreName, game.Id.ToString().ToUpperInvariant()))
                     : AppPaths.Saves;
+                // Joining a friend's game: the host's game is played, and nothing of it is kept here. A core that writes
+                // save files of its own writes them to a throwaway folder, never over this player's saves, on whatever
+                // core the match is played (CoreChoice.ForOnline can pick one the player doesn't use, whose saves may
+                // be in another format).
+                if (optionsOverride != null) saves = GuestSaveFolder();
                 // The computers' and engines' support files, and the folder of their own some read as their system
                 // directory (blueMSX, Atari800, Hatari, Mini vMac, ScummVM).
                 Computers.Prepare(coreName);
@@ -542,7 +547,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 var core = LibretroCore.Load(dll, systemFolder != null ? AppPaths.Ensure(systemFolder) : AppPaths.SystemFiles, saves);
                 core.GameOptions = options;
                 core.OnlyGameOptions = optionsOverride != null;
-                session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable, _coreName = coreName, IsOnline = online.IsOn };
+                session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable, _coreName = coreName, IsOnline = online.IsOn,
+                    _playedAsGuest = optionsOverride != null };
                 core.Buttons = session.GameButtons;
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = session.GameAxis;
@@ -554,7 +560,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 var playlist = DiscSets.Playlist(game);
                 if (playlist != null && !core.Opens("m3u")) { Log.Write($"discs: {coreName} takes no playlist, so only the first disc is in"); playlist = null; }
                 // The DS's save goes with the game between melonDS and melonDS DS: the newer copy is put where this core reads it.
-                if (game.System == GameSystem.nds) session._dsLegacySave = BridgeDsSave(game, coreName, content);
+                if (game.System == GameSystem.nds && optionsOverride == null) session._dsLegacySave = BridgeDsSave(game, coreName, content);
                 try { core.Start(playlist ?? content); }
                 catch (InvalidOperationException error) when (game.System.IsRomSet() || game.System is GameSystem.neoGeo or GameSystem.neoGeoCD)
                 {
@@ -1238,6 +1244,16 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
             try { AtomicFile.Write(_dsLegacySave, _lastBattery); }
             catch (IOException error) { Log.Write("battery: " + error.Message); }
         }
+    }
+
+    /// The save folder a core gets while this PC joins a friend's game: emptied each time, outside Saves (so it is never
+    /// backed up or synced as the player's).
+    private static string GuestSaveFolder()
+    {
+        var folder = Path.Combine(AppPaths.Root, "Online guest saves");
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log.Write("guest saves: " + error.Message); }
+        return AppPaths.Ensure(folder);
     }
 
     /// The usual DS core (melonDS) keeps a game's save in a file of its own (OnlinePlay.DsLegacySave); melonDS DS hands
