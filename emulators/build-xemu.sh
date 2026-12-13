@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds xemu (original Xbox, github.com/xemu-project/xemu, QEMU-based: GPL-2.0 as a whole, its files GPL-2.0-or-later
-# or more permissive) from source at a pinned release with MSYS2 mingw64: its own build.sh, the i386 system emulator
+# or more permissive) from source at a pinned release with MSYS2 clang64: its own build.sh, the i386 system emulator
 # only. Its other libraries (SDL 3, imgui, glslang, volk and the rest) come as source through its meson wraps, at the
-# versions it pins; MSYS2 supplies glib, pixman, libepoxy, libslirp, libsamplerate, libusb, OpenSSL and curl. It runs
+# versions it pins (libslirp too); MSYS2 supplies glib, pixman, libepoxy, libsamplerate, libusb, OpenSSL and curl. It runs
 # as a program of its own beside Kestrel Lab (not inside it). Kestrel Lab starts it on the player's own games, BIOS,
 # MCPX boot ROM and hard disk image; none of them is downloaded or included.
 # Output: build/emulators/xemu (xemu.exe and the libraries it needs, LICENSE.txt, SOURCE.txt).
