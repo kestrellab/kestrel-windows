@@ -579,6 +579,57 @@ jobs:
           path: build/emulators/xemu/
           if-no-files-found: error
 
+  touchhle-guest:
+    name: emulator touchHLE guest libraries (old iPhone games)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the built libraries
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/touchhle-guest
+          key: touchhle-guest-${{ hashFiles('emulators/build-touchhle-guest-libs.sh') }}
+      - name: Build zlib, SQLite and libxml2 for the emulated iPhone from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash emulators/build-touchhle-guest-libs.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: touchhle-guest
+          path: build/touchhle-guest/
+          if-no-files-found: error
+
+  emu-touchhle:
+    name: emulator touchHLE (old iPhone games)
+    needs: touchhle-guest
+    runs-on: windows-latest
+    # New: a failed build leaves old iPhone games out of the package instead of stopping it.
+    continue-on-error: true
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: touchhle-guest
+          path: build/touchhle-guest
+      - name: Cache the built emulator
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: build/emulators/touchhle
+          key: emu-touchhle-${{ hashFiles('emulators/build-touchhle.sh', 'emulators/build-touchhle-guest-libs.sh', 'emulators/patches/touchhle-*.patch') }}
+      - name: Build touchHLE from source
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: bash emulators/build-touchhle.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emu-touchhle
+          path: build/emulators/touchhle/
+          if-no-files-found: error
+
   emu-rpcs3:
     name: emulator rpcs3 (PlayStation 3)
     runs-on: windows-latest
@@ -903,7 +954,7 @@ jobs:
 
   package:
     name: package and self-test
-    needs: [cores, cores-more, core-mame, core-melondsds, cores-computers, cores-extras, cores-alternates, cores-msvc, n3ds-crypto, kestrel-ra, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-xemu, emu-cemu, emu-vita3k, emu-chdman, emu-dolphintool, app]
+    needs: [cores, cores-more, core-mame, core-melondsds, cores-computers, cores-extras, cores-alternates, cores-msvc, n3ds-crypto, kestrel-ra, emu-xenia, emu-rpcs3, emu-ryujinx, emu-lichii, emu-xemu, emu-touchhle, emu-cemu, emu-vita3k, emu-chdman, emu-dolphintool, app]
     # A large core that doesn't build yet doesn't hold back the rest.
     if: ${{ !cancelled() && needs.app.result == 'success' && needs.cores.result == 'success' }}
     runs-on: windows-latest
