@@ -1490,7 +1490,7 @@ public sealed partial class SettingsView : IPage
                 Build();
             }, Icons.Cloud)));
         form.Children.Add(Section(null,
-            "Or choose the folder your iPhone syncs to with OneDrive, Dropbox or Google Drive, as their Windows apps mirror it. Kestrel Lab reads the Kestrel Lab Sync folder there. This version lists what is in it; syncing saves both ways comes next.",
+            "Or choose the folder your iPhone syncs to with OneDrive, Dropbox or Google Drive, as their Windows apps mirror it. Kestrel Lab uses the Kestrel Lab Sync folder there.",
             Row(settings.SyncFolder ?? "Choose another folder", Chevron(settings.SyncFolder == null ? "" : "Change"), () => _ = ChooseSyncFolder(), Icons.Folder)));
         form.Children.Add(Section("Google Drive",
             "Add games straight from Google Drive, without Google Drive for desktop: connect once, tick folders, and Kestrel Lab finds the games in them. Only the games you pick download, into the data folder.",
@@ -1517,6 +1517,9 @@ public sealed partial class SettingsView : IPage
         BuildWifiSync(form);
         var folder = settings.EffectiveSyncFolder;
         if (folder == null) return;
+        // Google shows an app only the files that app added, so what Google Drive for desktop uploads stays unseen there.
+        if (providers.Any(p => p.Name == "Google Drive" && folder.StartsWith(p.Folder, StringComparison.OrdinalIgnoreCase)))
+            form.Children.Add(Section("Google Drive sync folder", "This sync folder is in Google Drive. If your iPhone signs in to Google Drive in Cloud Sync, this PC gets the iPhone's games and saves, but the iPhone can't see what this PC adds. To sync both ways, use Wi-Fi sync or iCloud Drive."));
         var syncRoot = SyncLibrary.Root(folder);
         if (string.Equals(Path.GetPathRoot(Path.GetFullPath(syncRoot)), Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase)
             && Sync.CloudFiles.HasPlaceholders(syncRoot))
