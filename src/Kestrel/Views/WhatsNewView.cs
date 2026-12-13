@@ -15,14 +15,12 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Sliders, "Widescreen for more PS2 games",
-            "Widescreen and Sharper picture, in a PS2 game's settings, now cover thousands of games. Patches by the PCSX2 community."),
-        (Icons.Play, "Jump back in turns like a wheel",
-            "Drag it faster to pass more games, and click to stop it. Covers are bigger and brighter, and the other Spines stay still while one opens."),
-        (Icons.Info, "What each console takes",
-            "Add files has a guide to the file types each console's games come in, and which need a BIOS from your own console."),
-        (Icons.Controller, "Phones point in Wii games",
-            "Each phone used as a controller aims its own player's Wii Remote, not only Player 1's."),
+        (Icons.Wifi, "Join friends on another emulator",
+            "Joining a friend's online game now switches to the emulator they play it on, for that game only. Your own choice and your saves stay as they were."),
+        (Icons.Wifi, "Fewer resends in PlayStation online games",
+            "Two PCs in step are no longer mistaken for drifting apart, so the game isn't sent again for nothing."),
+        (Icons.Cloud, "Google Drive sync folders",
+            "Cloud Sync says when a Google Drive folder can only bring games and saves to this PC, and not send them back."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

@@ -39,6 +39,8 @@ public interface INetplayGame
 {
     byte[]? Serialize();
     bool Unserialize(byte[] state);
+    /// The state the drift check compares: Serialize, less what a core keeps that isn't the game itself.
+    byte[]? CheckState() => Serialize();
     /// This PC's Player 1 controller: buttons (libretro joypad bits) and the two sticks (left x, y, right x, y).
     (int buttons, short lx, short ly, short rx, short ry) LocalInput();
     double Fps { get; }
@@ -708,7 +710,7 @@ public sealed class NetplaySession : IDisposable
             if (_frame > 0 && _frame % CheckEvery == 0 && _activeMask != 1 && !_localChecks.ContainsKey(_frame)) checkAt = _frame;
         }
         // A fingerprint of the game every few seconds, to find drift.
-        if (checkAt >= 0) state2 = game.Serialize();
+        if (checkAt >= 0) state2 = game.CheckState();
         lock (_lock)
         {
             if (!Active) return true;
