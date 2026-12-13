@@ -44,6 +44,10 @@ KRA_API void kra_init(kra_http_fn http, kra_event_fn event);
 KRA_API void kra_http_done(void *request, const char *body, size_t length, int status);
 /// "rcheevos/12.5.0": the part of the User-Agent header rc_client asks frontends to send.
 KRA_API size_t kra_user_agent_clause(char *buffer, size_t size);
+
+/// The RetroAchievements hash of a game file (33 bytes with the end), through the same readers loading uses; 1 on
+/// success. log, if given, receives rcheevos' messages about how it read the file. For tests and the log.
+KRA_API int kra_hash_file(uint32_t console_id, const char *path, char *hash33, kra_log_fn log);
 /// Sends rc_client's warnings and errors to `log`; NULL stops them.
 KRA_API void kra_set_log(kra_log_fn log);
 

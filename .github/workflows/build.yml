@@ -397,6 +397,9 @@ jobs:
             git
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-zlib
+            make
       - name: Build and test
         shell: msys2 {0}
         run: bash native/kestrel-ra/build.sh

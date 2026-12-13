@@ -3,6 +3,7 @@
 #include "libretro.h"
 #include "rc_client.h"
 #include "rc_consoles.h"
+#include "rc_hash.h"
 #include "rc_libretro.h"
 
 #include <stdlib.h>
@@ -161,8 +162,27 @@ static void on_event(const rc_client_event_t *event, rc_client_t *c) {
     }
 }
 
+void kra_use_disc_reader(void); // kestrel_ra_discs.c
+
+static kra_log_fn hash_log;
+static void RC_CCONV on_hash_message(const char *message) { if (hash_log && message) hash_log(message); }
+
+int kra_hash_file(uint32_t console_id, const char *path, char *hash33, kra_log_fn log) {
+    kra_use_disc_reader();
+    hash_log = log;
+    rc_hash_init_verbose_message_callback(log ? on_hash_message : NULL);
+    rc_hash_init_error_message_callback(log ? on_hash_message : NULL);
+    int ok = rc_hash_generate_from_file(hash33, console_id, path);
+    rc_hash_init_verbose_message_callback(NULL);
+    rc_hash_init_error_message_callback(NULL);
+    hash_log = NULL;
+    return ok;
+}
+
 void kra_init(kra_http_fn http, kra_event_fn event) {
     if (client) return;
+    // CHD, PBP and CSO discs hash as the plain image inside them (Texel 1.0.6).
+    kra_use_disc_reader();
     http_send = http;
     event_sink = event;
     client = rc_client_create(read_memory, server_call);

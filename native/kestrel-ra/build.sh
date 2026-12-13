@@ -10,6 +10,9 @@ root=$(cd "$here/../.." && pwd)
 rcheevos_tag=v12.5.0
 rcheevos_rev=1433173220a7eaede6a9ed7a18e94117be1821e0
 libretro_rev=ae22debd425c33fe355ac2e51d9a140d7e8b3fa6
+# libchdr (BSD-3-Clause, github.com/rtissera/libchdr) with its bundled lzma, miniz and zstd: CHD discs for hashing.
+libchdr_rev=72db197125ab29f1ef3bec4066884ec0e10851c8
+chdr="$root/build/src-libchdr"
 rc="$root/build/src-rcheevos"
 lr="$root/build/src-libretro-common"
 out="$root/build/cores/kestrel_ra"
@@ -29,19 +32,30 @@ fetch() { # fetch <dir> <url> <revision> [sparse paths...]
 }
 fetch "$rc" https://github.com/RetroAchievements/rcheevos.git "$rcheevos_rev" '/include/' '/src/' '/LICENSE'
 fetch "$lr" https://github.com/libretro/libretro-common.git "$libretro_rev" '/include/libretro.h' '/include/retro_common_api.h'
+fetch "$chdr" https://github.com/rtissera/libchdr.git "$libchdr_rev"
+cmake -S "$chdr" -B "$chdr/out" -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+  -DCHDR_WANT_TESTS=OFF -DWITH_SYSTEM_ZLIB=OFF -DWITH_SYSTEM_ZSTD=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON >/dev/null
+cmake --build "$chdr/out" --target chdr-static -j4 >/dev/null
+mapfile -t chdr_libs < <(find "$chdr/out" -name '*.a' | sort)
+echo "libchdr: ${#chdr_libs[@]} libraries"
 git -C "$rc" fetch -q --depth=1 origin "refs/tags/$rcheevos_tag:refs/tags/$rcheevos_tag"
 test "$(git -C "$rc" rev-parse "$rcheevos_tag^{commit}")" = "$rcheevos_rev"
 
 mapfile -t sources < <(find "$rc/src" -name '*.c' | sort)
 echo "rcheevos $rcheevos_tag: ${#sources[@]} source files"
 flags=(-std=gnu11 -O2 -Wall -Wno-unused-function -DRC_CLIENT_SUPPORTS_HASH=1 -DKRA_BUILD_DLL
-       -I"$here" -I"$rc/include" -I"$rc/src" -I"$lr/include")
-gcc "${flags[@]}" -shared -o "$out/kestrel_ra.dll" "$here/kestrel_ra.c" "${sources[@]}" -static -static-libgcc
+       -I"$here" -I"$rc/include" -I"$rc/src" -I"$lr/include" -I"$chdr/include")
+gcc "${flags[@]}" -shared -o "$out/kestrel_ra.dll" "$here/kestrel_ra.c" "$here/kestrel_ra_discs.c" "${sources[@]}" \
+  -Wl,--start-group "${chdr_libs[@]}" -l:libz.a -Wl,--end-group -static -static-libgcc
 strip -s "$out/kestrel_ra.dll"
 cp "$rc/LICENSE" "$out/kestrel_ra.rcheevos-LICENSE.txt"
+cp "$chdr/LICENSE.txt" "$out/kestrel_ra.libchdr-LICENSE.txt"
 {
   echo "rcheevos $rcheevos_tag: https://github.com/RetroAchievements/rcheevos/tree/$rcheevos_rev"
   echo "libretro.h: https://github.com/libretro/libretro-common/blob/$libretro_rev/include/libretro.h"
+  echo "libchdr: https://github.com/rtissera/libchdr/tree/$libchdr_rev (with its bundled lzma, miniz and zstd)"
+  echo "zlib: MSYS2's mingw-w64-x86_64-zlib, statically linked"
+  echo "kestrel_ra_discs.c: from Texel 1.0.6's TexelCheevosDiscs.c (GPL-3.0, git.intrapixel.com/texel/Texel)"
   echo "kestrel_ra.c/.h: native/kestrel-ra in https://github.com/kestrellab/kestrel-windows"
 } > "$out/kestrel_ra.SOURCE.txt"
 
