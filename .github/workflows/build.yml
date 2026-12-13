@@ -620,10 +620,19 @@ jobs:
         with:
           path: build/emulators/touchhle
           key: emu-touchhle-${{ hashFiles('emulators/build-touchhle.sh', 'emulators/build-touchhle-guest-libs.sh', 'emulators/patches/touchhle-*.patch') }}
+      # SDL2 is built by the cmake crate, whose pinned version doesn't know this Visual Studio: Ninja inside the
+      # Visual Studio x64 developer environment instead.
       - name: Build touchHLE from source
         if: steps.cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: bash emulators/build-touchhle.sh
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs/VC/Auxiliary/Build/vcvars64.bat`" > nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { Set-Item "env:$($Matches[1])" $Matches[2] }
+          }
+          $env:CMAKE_GENERATOR = 'Ninja'
+          & "$env:ProgramFiles/Git/bin/bash.exe" emulators/build-touchhle.sh
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: emu-touchhle
