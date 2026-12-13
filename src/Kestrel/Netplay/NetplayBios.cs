@@ -1,12 +1,14 @@
 using System.Security.Cryptography;
-using Kestrel.Models;
 
 namespace Kestrel.Netplay;
 
 /// The same BIOS on every device in a room (the Android app's docs/online-cores.md, section 2): the host names the BIOS
 /// files its options use, with their SHA-256, and a joiner whose files differ, or who has none, can't join.
+/// Stands alone like NetplayBuilds; the app points SystemFolder at AppPaths.SystemFiles (NetplayBuilds.UseAppFolders).
 public static class NetplayBios
 {
+    public static Func<string> SystemFolder { get; set; } = () => Path.Combine(AppContext.BaseDirectory, "System");
+
     /// The groups of names a console's BIOS may have, for the host's options; the first name present in a group counts.
     private static IEnumerable<string[]> Groups(string system, IReadOnlyDictionary<string, string> options)
     {
@@ -28,7 +30,7 @@ public static class NetplayBios
 
     private static string? Hash(string name)
     {
-        var path = Path.Combine(AppPaths.SystemFiles, name);
+        var path = Path.Combine(SystemFolder(), name);
         if (!File.Exists(path)) return null;
         try { using var stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant(); }
         catch (Exception) { return null; }

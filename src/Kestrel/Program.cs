@@ -14,6 +14,7 @@ public static class Program
         // Skia, HarfBuzz, ANGLE and SDL live in runtime\ beside the exe (see Kestrel.csproj).
         var runtime = Path.Combine(AppContext.BaseDirectory, "runtime");
         if (Directory.Exists(runtime)) SetDllDirectory(runtime);
+        Kestrel.Netplay.NetplayBuilds.UseAppFolders();
         if (args.Length > 0 && args[0] == "--selftest") return SelfTest.Run(args.Skip(1).ToArray());
         // `KestrelLab.exe --netplay-test <core.dll> <game> <recording.kinp> <result.txt> [system folder]`: the same buttons
         // on every app, fingerprinted.
