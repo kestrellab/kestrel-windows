@@ -1,0 +1,411 @@
+Kestrel: give the PC build the phones' save state layout.
+
+clownmdemu builds as C90, so clowncommon.h takes its C89 branch, where the
+32-bit "least" and "fast" types are long and unsigned long. Those are 8 bytes
+on Android and iOS (LP64) but 4 on Windows (LLP64), so PC Genesis and Sega CD
+save states had a different size and layout from the phones' and couldn't be
+exchanged. Under _WIN32 the C89 branch now uses long long, which has LP64's
+size and alignment, and the matching "ll" printf lengths. Applied to every
+copy the build includes: clowncommon in clowncd, core, clown68000 and
+clownz80, and the copy inside clownresampler.h. Other platforms are unchanged.
+
+Submodule common contains modified content
+Submodule clowncd contains modified content
+Submodule libraries/clowncommon contains modified content
+diff --git a/common/clowncd/libraries/clowncommon/clowncommon.h b/common/clowncd/libraries/clowncommon/clowncommon.h
+index 95ef682..3517a90 100644
+--- a/common/clowncd/libraries/clowncommon/clowncommon.h
++++ b/common/clowncd/libraries/clowncommon/clowncommon.h
+@@ -68,21 +68,31 @@
+  #else /* CC_USE_C99_INTEGERS */
+ 
+    /* Fall back on C89's/C++98's dumb types. */
++  /* Kestrel: Windows is LLP64, where 'long' is 4 bytes; Android and iOS are LP64, where it is 8.
++     'long long' on Windows gives the phones' sizes and alignment, so save states match. */
++  #ifdef _WIN32
++  #define KESTREL_CC_LONG long long
++  #define KESTREL_CC_PRI_LONG "ll"
++  #else
++  #define KESTREL_CC_LONG long
++  #define KESTREL_CC_PRI_LONG "l"
++  #endif
++
+   typedef signed char cc_s8l;
+   typedef signed short cc_s16l;
+-  typedef signed long cc_s32l;
++  typedef signed KESTREL_CC_LONG cc_s32l;
+ 
+   typedef unsigned char cc_u8l;
+   typedef unsigned short cc_u16l;
+-  typedef unsigned long cc_u32l;
++  typedef unsigned KESTREL_CC_LONG cc_u32l;
+ 
+   typedef signed int cc_s8f;
+   typedef signed int cc_s16f;
+-  typedef signed long cc_s32f;
++  typedef signed KESTREL_CC_LONG cc_s32f;
+ 
+   typedef unsigned int cc_u8f;
+   typedef unsigned int cc_u16f;
+-  typedef unsigned long cc_u32f;
++  typedef unsigned KESTREL_CC_LONG cc_u32f;
+ 
+   #define CC_PRIdLEAST8 "d"
+   #define CC_PRIiLEAST8 "i"
+@@ -98,12 +108,12 @@
+   #define CC_PRIxLEAST16 "x"
+   #define CC_PRIXLEAST16 "X"
+ 
+-  #define CC_PRIdLEAST32 "ld"
+-  #define CC_PRIiLEAST32 "li"
+-  #define CC_PRIuLEAST32 "lu"
+-  #define CC_PRIoLEAST32 "lo"
+-  #define CC_PRIxLEAST32 "lx"
+-  #define CC_PRIXLEAST32 "lX"
++  #define CC_PRIdLEAST32 KESTREL_CC_PRI_LONG "d"
++  #define CC_PRIiLEAST32 KESTREL_CC_PRI_LONG "i"
++  #define CC_PRIuLEAST32 KESTREL_CC_PRI_LONG "u"
++  #define CC_PRIoLEAST32 KESTREL_CC_PRI_LONG "o"
++  #define CC_PRIxLEAST32 KESTREL_CC_PRI_LONG "x"
++  #define CC_PRIXLEAST32 KESTREL_CC_PRI_LONG "X"
+ 
+   #define CC_PRIdFAST8 "d"
+   #define CC_PRIiFAST8 "i"
+@@ -119,12 +129,12 @@
+   #define CC_PRIxFAST16 "x"
+   #define CC_PRIXFAST16 "X"
+ 
+-  #define CC_PRIdFAST32 "ld"
+-  #define CC_PRIiFAST32 "li"
+-  #define CC_PRIuFAST32 "lu"
+-  #define CC_PRIoFAST32 "lo"
+-  #define CC_PRIxFAST32 "lx"
+-  #define CC_PRIXFAST32 "lX"
++  #define CC_PRIdFAST32 KESTREL_CC_PRI_LONG "d"
++  #define CC_PRIiFAST32 KESTREL_CC_PRI_LONG "i"
++  #define CC_PRIuFAST32 KESTREL_CC_PRI_LONG "u"
++  #define CC_PRIoFAST32 KESTREL_CC_PRI_LONG "o"
++  #define CC_PRIxFAST32 KESTREL_CC_PRI_LONG "x"
++  #define CC_PRIXFAST32 KESTREL_CC_PRI_LONG "X"
+  #endif /* !CC_USE_C99_INTEGERS */
+ 
+ #endif /* CC_INTEGERS_DEFINED */
+Submodule libraries/clownresampler contains modified content
+diff --git a/common/clowncd/libraries/clownresampler/clownresampler.h b/common/clowncd/libraries/clownresampler/clownresampler.h
+index 2866d36..c7ce71d 100644
+--- a/common/clowncd/libraries/clownresampler/clownresampler.h
++++ b/common/clowncd/libraries/clownresampler/clownresampler.h
+@@ -543,21 +543,31 @@ typedef uint_fast32_t cc_u32f;
+ #define CC_PRIXFAST32 PRIXFAST32
+ #else
+  /* Fall back on C89's/C++98's dumb types. */
++/* Kestrel: Windows is LLP64, where 'long' is 4 bytes; Android and iOS are LP64, where it is 8.
++   'long long' on Windows gives the phones' sizes and alignment, so save states match. */
++#ifdef _WIN32
++#define KESTREL_CC_LONG long long
++#define KESTREL_CC_PRI_LONG "ll"
++#else
++#define KESTREL_CC_LONG long
++#define KESTREL_CC_PRI_LONG "l"
++#endif
++
+ typedef signed char cc_s8l;
+ typedef signed short cc_s16l;
+-typedef signed long cc_s32l;
++typedef signed KESTREL_CC_LONG cc_s32l;
+ 
+ typedef unsigned char cc_u8l;
+ typedef unsigned short cc_u16l;
+-typedef unsigned long cc_u32l;
++typedef unsigned KESTREL_CC_LONG cc_u32l;
+ 
+ typedef signed int cc_s8f;
+ typedef signed int cc_s16f;
+-typedef signed long cc_s32f;
++typedef signed KESTREL_CC_LONG cc_s32f;
+ 
+ typedef unsigned int cc_u8f;
+ typedef unsigned int cc_u16f;
+-typedef unsigned long cc_u32f;
++typedef unsigned KESTREL_CC_LONG cc_u32f;
+ 
+ #define CC_PRIdLEAST8 "%d"
+ #define CC_PRIiLEAST8 "%i"
+@@ -573,12 +583,12 @@ typedef unsigned long cc_u32f;
+ #define CC_PRIxLEAST16 "%x"
+ #define CC_PRIXLEAST16 "%X"
+ 
+-#define CC_PRIdLEAST32 "%ld"
+-#define CC_PRIiLEAST32 "%li"
+-#define CC_PRIuLEAST32 "%lu"
+-#define CC_PRIoLEAST32 "%lo"
+-#define CC_PRIxLEAST32 "%lx"
+-#define CC_PRIXLEAST32 "%lX"
++#define CC_PRIdLEAST32 "%" KESTREL_CC_PRI_LONG "d"
++#define CC_PRIiLEAST32 "%" KESTREL_CC_PRI_LONG "i"
++#define CC_PRIuLEAST32 "%" KESTREL_CC_PRI_LONG "u"
++#define CC_PRIoLEAST32 "%" KESTREL_CC_PRI_LONG "o"
++#define CC_PRIxLEAST32 "%" KESTREL_CC_PRI_LONG "x"
++#define CC_PRIXLEAST32 "%" KESTREL_CC_PRI_LONG "X"
+ 
+ #define CC_PRIdFAST8 "%d"
+ #define CC_PRIiFAST8 "%i"
+@@ -594,12 +604,12 @@ typedef unsigned long cc_u32f;
+ #define CC_PRIxFAST16 "%x"
+ #define CC_PRIXFAST16 "%X"
+ 
+-#define CC_PRIdFAST32 "%ld"
+-#define CC_PRIiFAST32 "%li"
+-#define CC_PRIuFAST32 "%lu"
+-#define CC_PRIoFAST32 "%lo"
+-#define CC_PRIxFAST32 "%lx"
+-#define CC_PRIXFAST32 "%lX"
++#define CC_PRIdFAST32 "%" KESTREL_CC_PRI_LONG "d"
++#define CC_PRIiFAST32 "%" KESTREL_CC_PRI_LONG "i"
++#define CC_PRIuFAST32 "%" KESTREL_CC_PRI_LONG "u"
++#define CC_PRIoFAST32 "%" KESTREL_CC_PRI_LONG "o"
++#define CC_PRIxFAST32 "%" KESTREL_CC_PRI_LONG "x"
++#define CC_PRIXFAST32 "%" KESTREL_CC_PRI_LONG "X"
+ #endif
+ 
+ /* Boolean. */
+Submodule core contains modified content
+Submodule libraries/clown68000 contains modified content
+Submodule libraries/clowncommon contains modified content
+diff --git a/common/core/libraries/clown68000/libraries/clowncommon/clowncommon.h b/common/core/libraries/clown68000/libraries/clowncommon/clowncommon.h
+index c344f93..bbe3930 100644
+--- a/common/core/libraries/clown68000/libraries/clowncommon/clowncommon.h
++++ b/common/core/libraries/clown68000/libraries/clowncommon/clowncommon.h
+@@ -68,21 +68,31 @@
+ 	#else /* CC_USE_C99_INTEGERS */
+ 
+ 		/* Fall back on C89's/C++98's dumb types. */
++		/* Kestrel: Windows is LLP64, where 'long' is 4 bytes; Android and iOS are LP64, where it is 8.
++		   'long long' on Windows gives the phones' sizes and alignment, so save states match. */
++		#ifdef _WIN32
++		#define KESTREL_CC_LONG long long
++		#define KESTREL_CC_PRI_LONG "ll"
++		#else
++		#define KESTREL_CC_LONG long
++		#define KESTREL_CC_PRI_LONG "l"
++		#endif
++
+ 		typedef signed char cc_s8l;
+ 		typedef signed short cc_s16l;
+-		typedef signed long cc_s32l;
++		typedef signed KESTREL_CC_LONG cc_s32l;
+ 
+ 		typedef unsigned char cc_u8l;
+ 		typedef unsigned short cc_u16l;
+-		typedef unsigned long cc_u32l;
++		typedef unsigned KESTREL_CC_LONG cc_u32l;
+ 
+ 		typedef signed int cc_s8f;
+ 		typedef signed int cc_s16f;
+-		typedef signed long cc_s32f;
++		typedef signed KESTREL_CC_LONG cc_s32f;
+ 
+ 		typedef unsigned int cc_u8f;
+ 		typedef unsigned int cc_u16f;
+-		typedef unsigned long cc_u32f;
++		typedef unsigned KESTREL_CC_LONG cc_u32f;
+ 
+ 		#define CC_PRIdLEAST8 "d"
+ 		#define CC_PRIiLEAST8 "i"
+@@ -98,12 +108,12 @@
+ 		#define CC_PRIxLEAST16 "x"
+ 		#define CC_PRIXLEAST16 "X"
+ 
+-		#define CC_PRIdLEAST32 "ld"
+-		#define CC_PRIiLEAST32 "li"
+-		#define CC_PRIuLEAST32 "lu"
+-		#define CC_PRIoLEAST32 "lo"
+-		#define CC_PRIxLEAST32 "lx"
+-		#define CC_PRIXLEAST32 "lX"
++		#define CC_PRIdLEAST32 KESTREL_CC_PRI_LONG "d"
++		#define CC_PRIiLEAST32 KESTREL_CC_PRI_LONG "i"
++		#define CC_PRIuLEAST32 KESTREL_CC_PRI_LONG "u"
++		#define CC_PRIoLEAST32 KESTREL_CC_PRI_LONG "o"
++		#define CC_PRIxLEAST32 KESTREL_CC_PRI_LONG "x"
++		#define CC_PRIXLEAST32 KESTREL_CC_PRI_LONG "X"
+ 
+ 		#define CC_PRIdFAST8 "d"
+ 		#define CC_PRIiFAST8 "i"
+@@ -119,12 +129,12 @@
+ 		#define CC_PRIxFAST16 "x"
+ 		#define CC_PRIXFAST16 "X"
+ 
+-		#define CC_PRIdFAST32 "ld"
+-		#define CC_PRIiFAST32 "li"
+-		#define CC_PRIuFAST32 "lu"
+-		#define CC_PRIoFAST32 "lo"
+-		#define CC_PRIxFAST32 "lx"
+-		#define CC_PRIXFAST32 "lX"
++		#define CC_PRIdFAST32 KESTREL_CC_PRI_LONG "d"
++		#define CC_PRIiFAST32 KESTREL_CC_PRI_LONG "i"
++		#define CC_PRIuFAST32 KESTREL_CC_PRI_LONG "u"
++		#define CC_PRIoFAST32 KESTREL_CC_PRI_LONG "o"
++		#define CC_PRIxFAST32 KESTREL_CC_PRI_LONG "x"
++		#define CC_PRIXFAST32 KESTREL_CC_PRI_LONG "X"
+ 	#endif /* !CC_USE_C99_INTEGERS */
+ 
+ #endif /* CC_INTEGERS_DEFINED */
+Submodule libraries/clowncommon contains modified content
+diff --git a/common/core/libraries/clowncommon/clowncommon.h b/common/core/libraries/clowncommon/clowncommon.h
+index c344f93..bbe3930 100644
+--- a/common/core/libraries/clowncommon/clowncommon.h
++++ b/common/core/libraries/clowncommon/clowncommon.h
+@@ -68,21 +68,31 @@
+ 	#else /* CC_USE_C99_INTEGERS */
+ 
+ 		/* Fall back on C89's/C++98's dumb types. */
++		/* Kestrel: Windows is LLP64, where 'long' is 4 bytes; Android and iOS are LP64, where it is 8.
++		   'long long' on Windows gives the phones' sizes and alignment, so save states match. */
++		#ifdef _WIN32
++		#define KESTREL_CC_LONG long long
++		#define KESTREL_CC_PRI_LONG "ll"
++		#else
++		#define KESTREL_CC_LONG long
++		#define KESTREL_CC_PRI_LONG "l"
++		#endif
++
+ 		typedef signed char cc_s8l;
+ 		typedef signed short cc_s16l;
+-		typedef signed long cc_s32l;
++		typedef signed KESTREL_CC_LONG cc_s32l;
+ 
+ 		typedef unsigned char cc_u8l;
+ 		typedef unsigned short cc_u16l;
+-		typedef unsigned long cc_u32l;
++		typedef unsigned KESTREL_CC_LONG cc_u32l;
+ 
+ 		typedef signed int cc_s8f;
+ 		typedef signed int cc_s16f;
+-		typedef signed long cc_s32f;
++		typedef signed KESTREL_CC_LONG cc_s32f;
+ 
+ 		typedef unsigned int cc_u8f;
+ 		typedef unsigned int cc_u16f;
+-		typedef unsigned long cc_u32f;
++		typedef unsigned KESTREL_CC_LONG cc_u32f;
+ 
+ 		#define CC_PRIdLEAST8 "d"
+ 		#define CC_PRIiLEAST8 "i"
+@@ -98,12 +108,12 @@
+ 		#define CC_PRIxLEAST16 "x"
+ 		#define CC_PRIXLEAST16 "X"
+ 
+-		#define CC_PRIdLEAST32 "ld"
+-		#define CC_PRIiLEAST32 "li"
+-		#define CC_PRIuLEAST32 "lu"
+-		#define CC_PRIoLEAST32 "lo"
+-		#define CC_PRIxLEAST32 "lx"
+-		#define CC_PRIXLEAST32 "lX"
++		#define CC_PRIdLEAST32 KESTREL_CC_PRI_LONG "d"
++		#define CC_PRIiLEAST32 KESTREL_CC_PRI_LONG "i"
++		#define CC_PRIuLEAST32 KESTREL_CC_PRI_LONG "u"
++		#define CC_PRIoLEAST32 KESTREL_CC_PRI_LONG "o"
++		#define CC_PRIxLEAST32 KESTREL_CC_PRI_LONG "x"
++		#define CC_PRIXLEAST32 KESTREL_CC_PRI_LONG "X"
+ 
+ 		#define CC_PRIdFAST8 "d"
+ 		#define CC_PRIiFAST8 "i"
+@@ -119,12 +129,12 @@
+ 		#define CC_PRIxFAST16 "x"
+ 		#define CC_PRIXFAST16 "X"
+ 
+-		#define CC_PRIdFAST32 "ld"
+-		#define CC_PRIiFAST32 "li"
+-		#define CC_PRIuFAST32 "lu"
+-		#define CC_PRIoFAST32 "lo"
+-		#define CC_PRIxFAST32 "lx"
+-		#define CC_PRIXFAST32 "lX"
++		#define CC_PRIdFAST32 KESTREL_CC_PRI_LONG "d"
++		#define CC_PRIiFAST32 KESTREL_CC_PRI_LONG "i"
++		#define CC_PRIuFAST32 KESTREL_CC_PRI_LONG "u"
++		#define CC_PRIoFAST32 KESTREL_CC_PRI_LONG "o"
++		#define CC_PRIxFAST32 KESTREL_CC_PRI_LONG "x"
++		#define CC_PRIXFAST32 KESTREL_CC_PRI_LONG "X"
+ 	#endif /* !CC_USE_C99_INTEGERS */
+ 
+ #endif /* CC_INTEGERS_DEFINED */
+Submodule libraries/clownz80 contains modified content
+Submodule libraries/clowncommon contains modified content
+diff --git a/common/core/libraries/clownz80/libraries/clowncommon/clowncommon.h b/common/core/libraries/clownz80/libraries/clowncommon/clowncommon.h
+index c344f93..bbe3930 100644
+--- a/common/core/libraries/clownz80/libraries/clowncommon/clowncommon.h
++++ b/common/core/libraries/clownz80/libraries/clowncommon/clowncommon.h
+@@ -68,21 +68,31 @@
+ 	#else /* CC_USE_C99_INTEGERS */
+ 
+ 		/* Fall back on C89's/C++98's dumb types. */
++		/* Kestrel: Windows is LLP64, where 'long' is 4 bytes; Android and iOS are LP64, where it is 8.
++		   'long long' on Windows gives the phones' sizes and alignment, so save states match. */
++		#ifdef _WIN32
++		#define KESTREL_CC_LONG long long
++		#define KESTREL_CC_PRI_LONG "ll"
++		#else
++		#define KESTREL_CC_LONG long
++		#define KESTREL_CC_PRI_LONG "l"
++		#endif
++
+ 		typedef signed char cc_s8l;
+ 		typedef signed short cc_s16l;
+-		typedef signed long cc_s32l;
++		typedef signed KESTREL_CC_LONG cc_s32l;
+ 
+ 		typedef unsigned char cc_u8l;
+ 		typedef unsigned short cc_u16l;
+-		typedef unsigned long cc_u32l;
++		typedef unsigned KESTREL_CC_LONG cc_u32l;
+ 
+ 		typedef signed int cc_s8f;
+ 		typedef signed int cc_s16f;
+-		typedef signed long cc_s32f;
++		typedef signed KESTREL_CC_LONG cc_s32f;
+ 
+ 		typedef unsigned int cc_u8f;
+ 		typedef unsigned int cc_u16f;
+-		typedef unsigned long cc_u32f;
++		typedef unsigned KESTREL_CC_LONG cc_u32f;
+ 
+ 		#define CC_PRIdLEAST8 "d"
+ 		#define CC_PRIiLEAST8 "i"
+@@ -98,12 +108,12 @@
+ 		#define CC_PRIxLEAST16 "x"
+ 		#define CC_PRIXLEAST16 "X"
+ 
+-		#define CC_PRIdLEAST32 "ld"
+-		#define CC_PRIiLEAST32 "li"
+-		#define CC_PRIuLEAST32 "lu"
+-		#define CC_PRIoLEAST32 "lo"
+-		#define CC_PRIxLEAST32 "lx"
+-		#define CC_PRIXLEAST32 "lX"
++		#define CC_PRIdLEAST32 KESTREL_CC_PRI_LONG "d"
++		#define CC_PRIiLEAST32 KESTREL_CC_PRI_LONG "i"
++		#define CC_PRIuLEAST32 KESTREL_CC_PRI_LONG "u"
++		#define CC_PRIoLEAST32 KESTREL_CC_PRI_LONG "o"
++		#define CC_PRIxLEAST32 KESTREL_CC_PRI_LONG "x"
++		#define CC_PRIXLEAST32 KESTREL_CC_PRI_LONG "X"
+ 
+ 		#define CC_PRIdFAST8 "d"
+ 		#define CC_PRIiFAST8 "i"
+@@ -119,12 +129,12 @@
+ 		#define CC_PRIxFAST16 "x"
+ 		#define CC_PRIXFAST16 "X"
+ 
+-		#define CC_PRIdFAST32 "ld"
+-		#define CC_PRIiFAST32 "li"
+-		#define CC_PRIuFAST32 "lu"
+-		#define CC_PRIoFAST32 "lo"
+-		#define CC_PRIxFAST32 "lx"
+-		#define CC_PRIXFAST32 "lX"
++		#define CC_PRIdFAST32 KESTREL_CC_PRI_LONG "d"
++		#define CC_PRIiFAST32 KESTREL_CC_PRI_LONG "i"
++		#define CC_PRIuFAST32 KESTREL_CC_PRI_LONG "u"
++		#define CC_PRIoFAST32 KESTREL_CC_PRI_LONG "o"
++		#define CC_PRIxFAST32 KESTREL_CC_PRI_LONG "x"
++		#define CC_PRIXFAST32 KESTREL_CC_PRI_LONG "X"
+ 	#endif /* !CC_USE_C99_INTEGERS */
+ 
+ #endif /* CC_INTEGERS_DEFINED */
