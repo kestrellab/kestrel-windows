@@ -13,15 +13,20 @@ namespace Kestrel.Netplay;
 /// What the host is playing: the joiner needs the same game, core and core options.
 public sealed record NetplayGame(string Title, string System, string? Sha256, string? ContentKey, long SizeBytes, string Core, Dictionary<string, string> Options)
 {
+    /// Exactly which emulator it's played on (NetplayBuilds), from a host that says (welcome "v" 2); else only Core.
+    public string? Build { get; init; }
+
     public JsonObject ToJson()
     {
         var options = new JsonObject();
         foreach (var (key, value) in Options) options[key] = value;
-        return new JsonObject
+        var json = new JsonObject
         {
             ["title"] = Title, ["system"] = System, ["sha256"] = Sha256, ["contentKey"] = ContentKey,
             ["size"] = SizeBytes, ["core"] = Core, ["options"] = options,
         };
+        if (Build != null) json["build"] = Build;
+        return json;
     }
 
     public static NetplayGame? From(JsonNode? json)
@@ -30,7 +35,10 @@ public sealed record NetplayGame(string Title, string System, string? Sha256, st
         var options = new Dictionary<string, string>();
         if (o["options"] is JsonObject list) foreach (var (key, value) in list) if (value != null) options[key] = value.ToString();
         return new NetplayGame(o["title"]?.ToString() ?? "", o["system"]?.ToString() ?? "", o["sha256"]?.ToString(), o["contentKey"]?.ToString(),
-            o["size"]?.GetValue<long>() ?? 0, o["core"]?.ToString() ?? "", options);
+            o["size"]?.GetValue<long>() ?? 0, o["core"]?.ToString() ?? "", options)
+        {
+            Build = o["build"]?.ToString() is { } build && NetplayBuilds.Valid(build) ? build : null,
+        };
     }
 }
 
@@ -72,6 +80,14 @@ public sealed class NetplaySession : IDisposable
     public event Action<string>? Notice;
     /// Netplay ended (the host left, or the connection was lost); the game goes on alone.
     public event Action<string>? Ended;
+    /// The host: a joiner has none of this PC's build for the game. Its name, its slot, and the builds of everyone who
+    /// has answered so in this room (each set a device's), for the player to change emulator or not (ChangeCore, RefuseCore).
+    public event Action<string, int, IReadOnlyList<HashSet<string>>>? CoreNeeded;
+    /// The joiner: why the host turned it away, when it said ("full" with a why).
+    public string? RefusedWhy { get; private set; }
+    /// The joiner: the host's welcome said "v" 2, so it waits for a second welcome after asking for another core.
+    public bool HostWaits { get; private set; }
+    public string Name => _name;
 
     private readonly TaskCompletionSource<NetplayGame> _gameKnown = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _lock = new();
@@ -87,6 +103,8 @@ public sealed class NetplaySession : IDisposable
     private readonly List<(string url, string user, string password)> _turnServers = new();
     private readonly TaskCompletionSource _addressesReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _helloSent;
+    private TaskCompletionSource<NetplayGame?>? _again;
+    private readonly List<HashSet<string>> _roomCan = new();
     private double _fps = 60;
 
     // Lockstep (under _lock).
@@ -207,6 +225,57 @@ public sealed class NetplaySession : IDisposable
         Dispose();
     }
 
+    /// The joiner has none of the host's build: says which builds it has, best first, and, when the host waits too
+    /// ("v" 2), waits up to a minute for it to change emulator and welcome it again. Null when it didn't (RefusedWhy may
+    /// say why); the session is then closed.
+    public async Task<NetplayGame?> DeclineCoreAsync(string why, IReadOnlyList<string> can)
+    {
+        if (_hostLobbyId == null) { Dispose(); return null; }
+        var again = HostWaits ? _again = new TaskCompletionSource<NetplayGame?>(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+        var builds = new JsonArray();
+        foreach (var build in can) builds.Add(build);
+        await _lobby.SignalAsync(_hostLobbyId, new JsonObject { ["kind"] = "no", ["why"] = why, ["code"] = "core", ["can"] = builds });
+        if (again == null) { Dispose(); return null; }
+        var answered = await Task.WhenAny(again.Task, Task.Delay(TimeSpan.FromSeconds(60)));
+        _again = null;
+        var game = answered == again.Task ? await again.Task : null;
+        if (game == null) Dispose();
+        return game;
+    }
+
+    /// The host: turns away a joiner that needs another emulator, with the reason shown on its device.
+    public void RefuseCore(int slot, string why)
+    {
+        string? lobbyId;
+        lock (_lock)
+        {
+            if (_peers[slot] is not { } peer || peer.Path != null) return;
+            lobbyId = peer.LobbyId;
+            _peers[slot] = null;
+        }
+        _ = _lobby.SignalAsync(lobbyId, new JsonObject { ["kind"] = "full", ["why"] = why });
+    }
+
+    /// The host has started the game again on another emulator: everyone waiting for it is welcomed again, in the same
+    /// place, with a new token so that packets of the first welcome are dropped.
+    public async Task ChangeCoreAsync(NetplayGame game)
+    {
+        List<Peer> waiting;
+        lock (_lock)
+        {
+            Game = game;
+            _token = RandomNumberGenerator.GetInt32(int.MaxValue);
+            waiting = _peers.OfType<Peer>().Where(p => p.Path == null).ToList();
+            foreach (var old in waiting) _peers[old.Slot] = new Peer { Slot = old.Slot, LobbyId = old.LobbyId, Name = old.Name };
+            ResetInputs(0, 1);
+        }
+        foreach (var peer in waiting)
+            await _lobby.SignalAsync(peer.LobbyId, new JsonObject
+            {
+                ["kind"] = "welcome", ["v"] = 2, ["slot"] = peer.Slot, ["token"] = _token, ["game"] = game.ToJson(), ["candidates"] = Candidates(), ["host"] = _name,
+            });
+    }
+
     /// The joiner has the game open: sends its addresses to the host and starts connecting.
     public async Task AcceptAsync()
     {
@@ -281,7 +350,7 @@ public sealed class NetplaySession : IDisposable
         await GatherAsync();
         await _lobby.SignalAsync(lobbyId, new JsonObject
         {
-            ["kind"] = "welcome", ["slot"] = peer.Slot, ["token"] = _token, ["game"] = Game!.ToJson(), ["candidates"] = Candidates(), ["host"] = _name,
+            ["kind"] = "welcome", ["v"] = 2, ["slot"] = peer.Slot, ["token"] = _token, ["game"] = Game!.ToJson(), ["candidates"] = Candidates(), ["host"] = _name,
         });
     }
 
@@ -290,8 +359,21 @@ public sealed class NetplaySession : IDisposable
         List<IPAddress>? permit = null;
         switch (data["kind"]?.ToString())
         {
+            case "welcome" when !IsHost && _again != null:
+                // The host changed emulator: same place, new token, new game.
+                if (from != _hostLobbyId || NetplayGame.From(data["game"]) is not { } changed) return;
+                lock (_lock)
+                {
+                    _token = data["token"]?.GetValue<int>() ?? 0;
+                    if (_peers[0] is { } first) { first.Candidates = ParseCandidates(data["candidates"]); first.ProbingUntil = DateTime.UtcNow.AddSeconds(25); }
+                }
+                permit = _peers[0]?.Candidates.Select(c => c.Address).ToList();
+                Game = changed;
+                _again?.TrySetResult(changed);
+                break;
             case "welcome" when !IsHost:
                 _hostLobbyId = from;
+                HostWaits = (data["v"]?.GetValue<int>() ?? 1) >= 2;
                 var host = new Peer { Slot = 0, LobbyId = from, Name = data["host"]?.ToString() ?? "Host" };
                 host.Candidates = ParseCandidates(data["candidates"]);
                 host.ProbingUntil = DateTime.UtcNow.AddSeconds(25);
@@ -308,7 +390,9 @@ public sealed class NetplaySession : IDisposable
                 else _gameKnown.TrySetException(new InvalidOperationException("The host's game couldn't be read"));
                 break;
             case "full" when !IsHost:
-                _gameKnown.TrySetException(new InvalidOperationException("That room is full"));
+                RefusedWhy = data["why"]?.ToString();
+                _again?.TrySetResult(null);
+                _gameKnown.TrySetException(new InvalidOperationException(RefusedWhy ?? "That room is full"));
                 break;
             case "hello" when IsHost:
                 lock (_lock)
@@ -320,6 +404,23 @@ public sealed class NetplaySession : IDisposable
                     permit = peer.Candidates.Select(c => c.Address).ToList();
                 }
                 break;
+            case "no" when IsHost && data["code"]?.ToString() == "core" && data["can"] is JsonArray can && Game?.Build != null:
+            {
+                // Another emulator might do: the seat is kept a minute while the player decides.
+                Peer? asking;
+                List<HashSet<string>> everyone;
+                lock (_lock)
+                {
+                    asking = _peers.FirstOrDefault(p => p?.LobbyId == from);
+                    if (asking == null) return;
+                    _roomCan.Add(can.Select(b => b?.ToString()).Where(NetplayBuilds.Valid).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase));
+                    everyone = _roomCan.ToList();
+                }
+                var seat = asking;
+                _ = Task.Delay(TimeSpan.FromSeconds(60)).ContinueWith(_ => { lock (_lock) if (_peers[seat.Slot] == seat) _peers[seat.Slot] = null; });
+                CoreNeeded?.Invoke(asking.Name, asking.Slot, everyone);
+                break;
+            }
             case "no" when IsHost:
                 lock (_lock)
                 {
@@ -976,6 +1077,7 @@ public sealed class NetplaySession : IDisposable
         if (_closed) return;
         Models.Log.Write("netplay: " + why);
         _gameKnown.TrySetException(new InvalidOperationException(why));
+        _again?.TrySetResult(null);
         Dispose();
         Ended?.Invoke(why);
     }

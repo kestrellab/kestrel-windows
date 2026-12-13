@@ -2342,9 +2342,7 @@ public sealed class PlayerWindow : Window
         var game = _session.Game;
         try
         {
-            var info = new Netplay.NetplayGame(game.Title, game.System.ToString(), game.Sha256, game.ContentKey, game.SizeBytes, _session.CoreName,
-                // Every option the core runs with, this PC's own choices included, so a joiner (a PC or an iPhone) runs the same.
-                _session.Core.EffectiveOptions());
+            var info = OnlineGame();
             var net = await Netplay.NetplaySession.HostAsync(info, _app.Settings.NetplayName);
             AttachNetplay(net);
             _session.Netplay = net;
@@ -2355,9 +2353,57 @@ public sealed class PlayerWindow : Window
         BuildPauseCard();
     }
 
+    /// What this PC is playing, for a room: the game, the core and its build, and every option the core runs with, this
+    /// PC's own choices included, so a joiner (a PC, an iPhone or an Android) runs the same.
+    public Netplay.NetplayGame OnlineGame()
+    {
+        var game = _session.Game;
+        return new Netplay.NetplayGame(game.Title, game.System.ToString(), game.Sha256, game.ContentKey, game.SizeBytes, _session.CoreName,
+            _session.Core.EffectiveOptions()) { Build = Netplay.NetplayBuilds.For(_session.CoreName) };
+    }
+
+    /// A friend's device has none of this PC's build for the game: the first of this PC's own builds that everyone
+    /// asking has, after the player agrees to start again on it. Nobody else may be playing: a game in progress isn't
+    /// interrupted.
+    private async System.Threading.Tasks.Task OfferCoreAsync(Netplay.NetplaySession net, string name, int slot, IReadOnlyList<HashSet<string>> everyone)
+    {
+        var console = _session.Game.System.Name();
+        var pick = Netplay.NetplayBuilds.Can(_session.Game).FirstOrDefault(build => everyone.All(set => set.Contains(build)));
+        if (pick == null)
+        {
+            net.RefuseCore(slot, $"Your device and {net.Name}'s have no emulator in common for {console}.");
+            ShowToast($"{name} can't join: your devices have no emulator in common for {console}", 4);
+            return;
+        }
+        if (net.Players > 1)
+        {
+            net.RefuseCore(slot, $"{net.Name} is playing with others on an emulator your device doesn't have. Ask them to open a new room.");
+            ShowToast($"{name} can't join: they need another emulator, and others are playing", 4);
+            return;
+        }
+        var core = Netplay.NetplayBuilds.CoreOf(pick);
+        var named = CoreChoice.Options(_session.Game.System).FirstOrDefault(option => option.Core == core).Name ?? core;
+        var change = await PadList.ChooseAsync(this, $"{name} needs another emulator for this game", new[] { $"Change to {named}", "Not now" }, -1,
+            "The game starts again from its last in-game save, and your friend joins.") == 0;
+        if (!change || _closing || _session.Netplay != net)
+        {
+            net.RefuseCore(slot, $"{net.Name} didn't change emulator.");
+            return;
+        }
+        // The room stays open while the game starts again; it isn't closed with this window.
+        _session.Netplay = null;
+        _app.RestartForOnline(_session, net, core);
+        Close();
+    }
+
     /// Netplay's news as toasts; when it ends, the game goes on alone.
     public void AttachNetplay(Netplay.NetplaySession net)
     {
+        if (net.IsHost) net.CoreNeeded += (name, slot, everyone) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_closing || _session.Netplay != net) return;
+            _ = OfferCoreAsync(net, name, slot, everyone);
+        });
         net.Notice += text => Dispatcher.UIThread.Post(() => { if (!_closing) ShowToast(text, 3); });
         net.Ended += why => Dispatcher.UIThread.Post(() =>
         {

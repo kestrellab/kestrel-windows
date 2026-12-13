@@ -15,12 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Wifi, "Join friends on another emulator",
-            "Joining a friend's online game now switches to the emulator they play it on, for that game only. Your own choice and your saves stay as they were."),
-        (Icons.Wifi, "Fewer resends in PlayStation online games",
-            "Two PCs in step are no longer mistaken for drifting apart, so the game isn't sent again for nothing."),
-        (Icons.Cloud, "Google Drive sync folders",
-            "Cloud Sync says when a Google Drive folder can only bring games and saves to this PC, and not send them back."),
+        (Icons.Grid, "Keypads in online games",
+            "The number keypad of ColecoVision, Intellivision and Atari 5200 games now works online, and player 2 has one too."),
+        (Icons.Wifi, "Friends can ask you to change emulator",
+            "When a friend joining your online game doesn't have your emulator for it, Kestrel Lab offers to start the game again on one you both have."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

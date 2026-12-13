@@ -1038,6 +1038,31 @@ public sealed partial class AppModel
 
     public void RestartWithSave(EmulatorSession session, string path) => _restartWith = (session, path);
 
+    private (EmulatorSession session, Netplay.NetplaySession net, string core)? _restartOnline;
+    private Netplay.NetplaySession? _hosting;
+
+    /// Hosting: a friend's device needs another emulator, and the player agreed. The game starts again on it, from its
+    /// in-game save, and the room carries on, welcoming the friend again. For this start only, like a joiner's.
+    public void RestartForOnline(EmulatorSession session, Netplay.NetplaySession net, string core) => _restartOnline = (session, net, core);
+
+    private async Task RelaunchOnlineAsync(Game game, EmulatorSession session, Netplay.NetplaySession net, string core)
+    {
+        for (var i = 0; i < 150 && !session.Finished; i++) await Task.Delay(100);
+        CoreChoice.ForOnline = (game.Id, core);
+        _hosting = net;
+        try { await PlayAsync(game); }
+        finally
+        {
+            if (_hosting == net)
+            {
+                _hosting = null;
+                CoreChoice.ForOnline = null;
+                net.Dispose();
+                Window.ShowToast("The game didn't start on the other emulator, so the room is closed");
+            }
+        }
+    }
+
     public string? TakeStartNote()
     {
         var note = _startNote;
@@ -1092,17 +1117,24 @@ public sealed partial class AppModel
             Window.ShowToast($"To join, add your own copy of {wanted.Title} to your library");
             return;
         }
-        var core = CoreCatalog.CorePath(game) is string dll ? Path.GetFileNameWithoutExtension(dll) : "";
-        if (!string.Equals(core, wanted.Core, StringComparison.OrdinalIgnoreCase))
+        while (true)
         {
+            var core = CoreCatalog.CorePath(game) is string dll ? Path.GetFileNameWithoutExtension(dll) : "";
             // Their core, for this game and this time only, when this PC has it: the player's own choice stays. The
             // name comes from the other player, so only one this build lists for the console is taken, as our own
-            // string (never a path), and only one that can play online.
+            // string (never a path), and only one that can play online. A host that names its build (another PC, an
+            // iPhone or an Android) needs exactly that build.
+            var named = wanted.Build != null ? Netplay.NetplayBuilds.CoreOf(wanted.Build) : wanted.Core;
             var theirs = CoreChoice.Options(game.System).Select(option => (string?)option.Core).Append(CoreCatalog.CoreName(game.System))
-                .FirstOrDefault(known => known != null && string.Equals(known, wanted.Core, StringComparison.OrdinalIgnoreCase));
-            if (theirs != null && EmulatorSession.CanRunAhead(game.System, theirs) && CoreChoice.CanRun(theirs, game))
-                CoreChoice.ForOnline = (game.Id, theirs);
-            else
+                .FirstOrDefault(known => known != null && string.Equals(known, named, StringComparison.OrdinalIgnoreCase));
+            var same = theirs != null && (wanted.Build == null || Netplay.NetplayBuilds.For(theirs) == wanted.Build);
+            if (same && string.Equals(core, theirs, StringComparison.OrdinalIgnoreCase)) break;
+            if (same && EmulatorSession.CanRunAhead(game.System, theirs) && CoreChoice.CanRun(theirs!, game))
+            {
+                CoreChoice.ForOnline = (game.Id, theirs!);
+                break;
+            }
+            if (wanted.Build == null)
             {
                 await joined.session.DeclineAsync("they don't have the emulator core it's played with");
                 Window.ShowToast(theirs != null
@@ -1110,6 +1142,18 @@ public sealed partial class AppModel
                     : "Your friend plays this with an emulator core this copy of Kestrel Lab doesn't have");
                 return;
             }
+            // Tell the host which emulators this PC has; it may change to one of them and welcome us again.
+            var can = Netplay.NetplayBuilds.Can(game);
+            if (joined.session.HostWaits && can.Count > 0) Window.ShowToast("Your friend uses another emulator for this game. Asking them to change…", 6);
+            var again = await joined.session.DeclineCoreAsync("they don't have the emulator it's played with", can);
+            if (again == null)
+            {
+                Window.ShowToast(joined.session.RefusedWhy ?? (can.Count == 0
+                    ? $"This PC has no emulator that can play {game.DisplayTitle} online"
+                    : "Your friend plays this with another emulator, so you can't join this time"), 5);
+                return;
+            }
+            wanted = again;
         }
         _joining = (joined.session, wanted);
         try { await PlayAsync(game); }
@@ -1265,7 +1309,7 @@ public sealed partial class AppModel
     private async Task PlayCoreAsync(Game game)
     {
         // A core picked for joining a friend is for that start only.
-        if (_joining == null) CoreChoice.ForOnline = null;
+        if (_joining == null && _hosting == null) CoreChoice.ForOnline = null;
         if (Shrinking == game.Id) { Window.ShowToast("It's being shrunk: play it when that's done, or stop it on its page"); return; }
         if (ExternalEmulator.For(game.System) is { } emulator)
         {
@@ -1313,10 +1357,13 @@ public sealed partial class AppModel
         EmulatorSession session;
         var joining = _joining;
         _joining = null;
+        var hosting = _hosting;
+        _hosting = null;
         try { session = await EmulatorSession.StartAsync(game, Pad, Controls.PadTable(game.System), joining?.game.Options); }
         catch (Exception error)
         {
             if (joining is { } failed) { CoreChoice.ForOnline = null; _ = failed.session.DeclineAsync("the game didn't start on their PC"); }
+            if (hosting != null) { CoreChoice.ForOnline = null; hosting.Dispose(); }
             launch.Close();
             Window.Show();
             Window.Activate();
@@ -1335,13 +1382,25 @@ public sealed partial class AppModel
             session.Netplay = join.session;
             _ = join.session.AcceptAsync();
         }
+        if (hosting != null)
+        {
+            player.AttachNetplay(hosting);
+            session.Netplay = hosting;
+            _ = hosting.ChangeCoreAsync(player.OnlineGame());
+        }
         player.Closed += (_, _) =>
         {
-            if (joining != null) CoreChoice.ForOnline = null;
+            if (joining != null || hosting != null) CoreChoice.ForOnline = null;
             clock.Stop();
             KeepSaves(game, started);
             Library.NotifyChanged();
             _playing = null;
+            if (_restartOnline is { } online && online.session == session)
+            {
+                _restartOnline = null;
+                _ = RelaunchOnlineAsync(game, session, online.net, online.core);
+                return;
+            }
             if (_restartWith is { } pending && pending.session == session)
             {
                 _restartWith = null;
