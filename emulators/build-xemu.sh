@@ -27,6 +27,25 @@ for patch in "$here"/patches/xemu-*.patch; do
   [[ -e "$patch" ]] || continue
   git -C "$src" apply --ignore-whitespace "$patch"
 done
+# dsp56300 (the MCPX audio DSP, MIT, Rust), which xemu would otherwise download ready-made: built here from its tagged
+# source with MSYS2's Rust, its crates fetched as source by cargo at the versions its Cargo.lock pins (xemu-0002).
+dsp_tag=v0.1.3
+dsp_rev=bde7c233a447d32d558c48cb4438e1425fe0bbcc
+dsp_src="$root/build/src-dsp56300"
+if [[ ! -d "$dsp_src/.git" ]]; then
+  git init -q "$dsp_src"
+  git -C "$dsp_src" config core.autocrlf false
+  git -C "$dsp_src" remote add origin https://github.com/xemu-project/dsp56300.git
+fi
+git -C "$dsp_src" fetch -q --depth=1 origin "$dsp_rev"
+git -C "$dsp_src" -c advice.detachedHead=false checkout -q --force --detach "$dsp_rev"
+(cd "$dsp_src" && rm -f rust-toolchain.toml && cargo build --release --locked -p dsp56300-emu-ffi)
+dsp_lib=$(find "$dsp_src/target" -path '*/release/libdsp56300_emu_ffi.a' | head -1)
+[[ -n "$dsp_lib" ]] || { echo "libdsp56300_emu_ffi.a is missing"; exit 1; }
+dsp_out="$src/subprojects/dsp56300/dsp56300-${dsp_tag#v}-x86_64-pc-windows-gnu"
+mkdir -p "$dsp_out/lib" "$dsp_out/include"
+cp "$dsp_lib" "$dsp_out/lib/"
+cp "$dsp_src/crates/emu-ffi/include/dsp56300.h" "$dsp_out/include/"
 cd "$src"
 # Its build.sh: configure for i386-softmmu with -DXBOX=1, make qemu-system-i386w.exe, and copy it to dist/xemu.exe with
 # the DLLs it loads (get_deps.py). No update check: Kestrel Lab's builds carry the version they were made with.
@@ -36,5 +55,6 @@ cp -r dist/. "$out/"
 [[ -f "$out/xemu.exe" ]] || { echo "xemu.exe is missing"; exit 1; }
 python3 ./scripts/gen-license.py --platform windows > "$out/LICENSE.txt" 2>/dev/null || cp LICENSE "$out/LICENSE.txt"
 cp COPYING "$out/COPYING.txt"
+cp "$dsp_src/LICENSE" "$out/dsp56300.LICENSE.txt"
 echo "https://github.com/$repo/tree/$rev ($tag, built with emulators/build-xemu.sh from Kestrel Lab)" > "$out/SOURCE.txt"
 ls -la "$out"
