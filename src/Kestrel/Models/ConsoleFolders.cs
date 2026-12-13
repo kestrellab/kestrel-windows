@@ -23,6 +23,8 @@ public static class ConsoleFolders
                 return (eboot, GameSystem.ps3, Ps3Title(folder) ?? Game.CleanTitle(Path.GetFileName(folder) == "PS3_GAME" ? Path.GetDirectoryName(folder)! : folder));
             var xex = Path.Combine(folder, "default.xex");
             if (File.Exists(xex)) return (xex, GameSystem.xbox360, Game.CleanTitle(folder));
+            var xbe = Path.Combine(folder, "default.xbe");
+            if (File.Exists(xbe)) return (xbe, GameSystem.xbox, Game.CleanTitle(folder));
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -48,6 +50,8 @@ public static class ConsoleFolders
         if (system == GameSystem.vita && Path.GetFileName(path).Equals("eboot.bin", StringComparison.OrdinalIgnoreCase)
             && Path.GetDirectoryName(path) is string vitaApp)
             return Ps3Title(Path.Combine(vitaApp, "sce_sys")) is string vitaTitle ? vitaTitle : Path.GetFileName(vitaApp);
+        if (system == GameSystem.xbox && Path.GetFileName(path).Equals("default.xbe", StringComparison.OrdinalIgnoreCase))
+            return Game.CleanTitle(Path.GetDirectoryName(path)!);
         if (system == GameSystem.xbox360)
         {
             if (Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase))
@@ -158,6 +162,37 @@ public static class ConsoleFolders
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
+    }
+
+    /// An original Xbox disc image: the XDVDFS volume ("MICROSOFT*XBOX*MEDIA" at 0x10000 into the game partition) of a
+    /// full Redump image (partition at 0x18300000) or of an XISO (partition at 0, with default.xbe in its root). Xbox 360
+    /// images put their partition elsewhere (IsXbox360Disc).
+    public static bool IsXboxDisc(string path)
+    {
+        try { using var file = File.OpenRead(path); return IsXboxDisc(file); }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    public static bool IsXboxDisc(FileStream file)
+    {
+        foreach (var partition in new[] { 0x18300000L, 0L })
+        {
+            var at = partition + 0x10000;
+            if (file.Length < at + 0x20) continue;
+            var head = new byte[0x20];
+            file.Position = at;
+            if (file.Read(head, 0, head.Length) != head.Length || Encoding.ASCII.GetString(head, 0, 20) != "MICROSOFT*XBOX*MEDIA") continue;
+            if (partition != 0) return true;
+            var sector = BitConverter.ToUInt32(head, 20);
+            var size = Math.Min(BitConverter.ToUInt32(head, 24), 64u * 1024);
+            if (size == 0 || (long)sector * 2048 + size > file.Length) return false;
+            var directory = new byte[size];
+            file.Position = (long)sector * 2048;
+            var read = file.Read(directory, 0, directory.Length);
+            return Encoding.ASCII.GetString(directory, 0, read).Contains("default.xbe", StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
     }
 
     /// Whether an .iso is an Xbox 360 disc: the XDVDFS volume ("MICROSOFT*XBOX*MEDIA", 32 sectors into the game

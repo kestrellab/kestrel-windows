@@ -147,6 +147,7 @@ public static class GameVerification
             GameSystem.fmTowns when shared => Disc(R("Fujitsu - FM Towns")),
             GameSystem.pc98 when shared => Disc(R("NEC - PC-98")),
             GameSystem.xbox360 when ext == "iso" => Disc(R("Microsoft - Xbox 360")),
+            GameSystem.xbox when ext == "iso" => Disc(R("Microsoft - Xbox")),
             GameSystem.ps3 when ext == "iso" => Disc(R("Sony - PlayStation 3")),
             _ => null,
         };

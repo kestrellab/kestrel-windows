@@ -63,7 +63,7 @@ public static partial class SaveImport
     /// Saturn, Dreamcast, 3DS and the separate emulators) keep memory cards of their own.
     public static bool TakesSaves(GameSystem system) => system is not (GameSystem.gamecube or GameSystem.wii
         or GameSystem.ps2 or GameSystem.psp or GameSystem.saturn or GameSystem.dreamcast or GameSystem.n3ds
-        or GameSystem.wiiu or GameSystem.vita or GameSystem.xbox360 or GameSystem.ps3
+        or GameSystem.wiiu or GameSystem.vita or GameSystem.xbox360 or GameSystem.xbox or GameSystem.ps3
         or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2);
 
     /// The file's name without the save or state ending ("Game (USA).state.auto" → "Game (USA)").

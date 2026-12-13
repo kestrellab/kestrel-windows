@@ -244,6 +244,7 @@ public static class CoverArt
         GameSystem.ps2 => "Sony_-_PlayStation_2",
         GameSystem.ps3 => "Sony_-_PlayStation_3",
         GameSystem.xbox360 => "Microsoft_-_Xbox_360",
+        GameSystem.xbox => "Microsoft_-_Xbox",
         GameSystem.psp => "Sony_-_PlayStation_Portable",
         GameSystem.vita => "Sony_-_PlayStation_Vita",
         GameSystem.pcEngine => "NEC_-_PC_Engine_-_TurboGrafx_16",

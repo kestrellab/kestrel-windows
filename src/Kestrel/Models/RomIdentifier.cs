@@ -180,6 +180,10 @@ public static class RomIdentifier
         // PS3 and Xbox 360 games kept as folders (ConsoleFolders): EBOOT.BIN beside PARAM.SFO, default.xex, packages.
         if (ext == "bin" && System.IO.Path.GetFileName(path).Equals("EBOOT.BIN", StringComparison.OrdinalIgnoreCase) && ConsoleFolders.Ps3Root(path) != null)
             return GameSystem.ps3;
+        // The original Xbox: an executable (XBEH) and XISO images.
+        if (ext == "xbe") return Head(path, 0, 4) is [0x58, 0x42, 0x45, 0x48]
+            && (!strict || System.IO.Path.GetFileName(path).Equals("default.xbe", StringComparison.OrdinalIgnoreCase)) ? GameSystem.xbox : null;
+        if (ext == "xiso") return ConsoleFolders.IsXboxDisc(path) ? GameSystem.xbox : null;
         if (ext == "xex") return !strict || System.IO.Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase) ? GameSystem.xbox360 : null;
         if (ext.Length == 0) return ConsoleFolders.IsXboxPackage(path) ? GameSystem.xbox360 : null;
         if (strict && Ambiguous.Contains(ext)) return null;
@@ -362,7 +366,7 @@ public static class RomIdentifier
         }
         // Disc images the whole emulators (ExternalEmulator) open too.
         if (ext == "iso")
-            foreach (var system in new[] { GameSystem.xbox360, GameSystem.ps3 })
+            foreach (var system in new[] { GameSystem.xbox360, GameSystem.xbox, GameSystem.ps3 })
                 if (!list.Contains(system) && Emulation.ExternalEmulator.For(system) is { Available: true }) list.Add(system);
         return list;
     }
@@ -383,7 +387,7 @@ public static class RomIdentifier
 
     public static IEnumerable<string> KnownExtensions => ByExtension.Keys.Concat(new[]
     {
-        "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin", "zip", "7z", "xex",
+        "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin", "zip", "7z", "xex", "xbe", "xiso",
         // Shared by the later batches and told apart by their headers.
         "rom", "img", "tap", "cas", "dsk", "nib", "fdi", "crt", "prg", "sna", "d88", "88d", "ccd", "pak",
     });
@@ -600,6 +604,7 @@ public static class RomIdentifier
             if (head[0x1C] == 0xC2 && head[0x1D] == 0x33 && head[0x1E] == 0x9F && head[0x1F] == 0x3D) return GameSystem.gamecube;
             if (head[0x18] == 0x5D && head[0x19] == 0x1C && head[0x1A] == 0x9E && head[0x1B] == 0xA3) return GameSystem.wii;
             if (ConsoleFolders.IsXbox360Disc(file)) return GameSystem.xbox360;
+            if (ConsoleFolders.IsXboxDisc(file)) return GameSystem.xbox;
             foreach (var start in new[] { 0, 0x10 })
             {
                 var text = System.Text.Encoding.ASCII.GetString(head, start, 0x30 - start);

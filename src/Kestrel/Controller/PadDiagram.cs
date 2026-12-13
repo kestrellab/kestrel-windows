@@ -102,7 +102,7 @@ public static class PadDiagram
             new(l2, 0.16, 0.05, Shape.shoulder), new(r2, 0.84, 0.05, Shape.shoulder), new(st, 0.5, 0.72, Size: 18),
             new(y, 0.7, 0.52, Color: Yellow), new(x, 0.8, 0.36, Color: Green), new(b, 0.8, 0.68, Color: Red), new(a, 0.9, 0.52, Color: Blue),
         }, (0.22, 0.66), new[] { (0.22, 0.34) }, 60),
-        GameSystem.xbox360 => new(new Spot[]
+        GameSystem.xbox360 or GameSystem.xbox => new(new Spot[]
         {
             new(l2, 0.14, 0.05, Shape.shoulder), new(l, 0.31, 0.05, Shape.shoulder), new(r, 0.69, 0.05, Shape.shoulder), new(r2, 0.86, 0.05, Shape.shoulder),
             new(sel, 0.42, 0.4, Shape.pill), new(st, 0.58, 0.4, Shape.pill),

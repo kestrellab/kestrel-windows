@@ -47,7 +47,7 @@ public static class ControlMappings
     /// Systems whose core takes the full twin-stick pad (iOS GameSystem.hasExtendedPad).
     public static bool HasExtendedPad(this GameSystem system) => system is GameSystem.dreamcast or GameSystem.ps1 or GameSystem.n64
         or GameSystem.ps2 or GameSystem.psp or GameSystem.gamecube or GameSystem.wii or GameSystem.wiiu or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2
-        or GameSystem.n3ds or GameSystem.xbox360 or GameSystem.ps3;
+        or GameSystem.n3ds or GameSystem.xbox360 or GameSystem.xbox or GameSystem.ps3;
 
     /// Consoles without sticks whose cores still need L2, R2, L3 and R3 apart from L and R (iOS keepsTriggersApart: the
     /// 2600's switches, the WonderSwan's Y pad, the Virtual Boy's right-hand d-pad, keypads). On a PC also every console
@@ -144,6 +144,8 @@ public static class ControlMappings
                 (select, "Select"), (start, "Run") },
             // PokeMini: C on R, the shake sensor on L, the power button on Select.
             GameSystem.pokemonMini => new[] { (a, "A"), (b, "B"), (r, "C"), (l, "Shake"), (select, "Power") },
+            // The original Xbox's White and Black buttons sit where xemu puts them, on the shoulders.
+            GameSystem.xbox => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l, "White"), (r, "Black"), (l2, "L trigger"), (r2, "R trigger"), (l3, "Left stick button"), (r3, "Right stick button"), (select, "Back"), (start, "Start") },
             GameSystem.xbox360 => new[] { (a, "A"), (b, "B"), (x, "X"), (y, "Y"), (l, "LB"), (r, "RB"), (l2, "LT"), (r2, "RT"), (l3, "Left stick button"), (r3, "Right stick button"), (select, "Back"), (start, "Start") },
             GameSystem.saturn => new[] { (b, "A"), (a, "B"), (r, "C"), (y, "X"), (x, "Y"), (l, "Z"), (l2, "L"), (r2, "R"), (start, "Start") },
             // The third and fourth batches and the fantasy consoles (iOS thirdBatchPadButtons).

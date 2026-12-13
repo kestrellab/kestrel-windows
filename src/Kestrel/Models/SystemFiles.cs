@@ -34,6 +34,13 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     public static readonly SystemFile Ps3Firmware = new("ps3Firmware", GameSystem.ps3, "System software (PS3UPDAT.PUP)",
         "Needed for every PS3 game: the update file from your own console (or Sony's PS3 system update you downloaded yourself). Kestrel Lab installs it into RPCS3 once.", Required: true);
 
+    public static readonly SystemFile XboxBios = new("xboxBIOS", GameSystem.xbox, "BIOS (flash ROM)",
+        "Needed for every Xbox game: the BIOS dumped from your own Xbox, 256 KB or 1 MB.", Required: true);
+    public static readonly SystemFile XboxMcpx = new("xboxMCPX", GameSystem.xbox, "MCPX boot ROM",
+        "Needed for every Xbox game: the boot ROM dumped from your own Xbox, exactly 512 bytes.", Required: true);
+    public static readonly SystemFile XboxHdd = new("xboxHDD", GameSystem.xbox, "Hard disk image",
+        "Needed for every Xbox game: an image of your own Xbox's hard disk (.qcow2, or a raw image of the whole disk). Games keep their saves on it. Kestrel Lab copies it into its data folder once.", Required: true);
+
     public static readonly SystemFile WiiUKeys = new("wiiuKeys", GameSystem.wiiu, "Keys (keys.txt)",
         "Only for Wii U disc images (.wud and .wux): the disc keys from your own console, one per line. Installed games and .wua files run without it.");
     public static readonly SystemFile VitaFirmware = new("vitaFirmware", GameSystem.vita, "System software (PSVUPDAT.PUP)",
@@ -141,7 +148,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         FmTownsRoms, BbcMicroRoms, X16Rom, P2000tRoms, BkRoms, EnterpriseRoms, Ti83Rom,
     };
 
-    public static readonly SystemFile[] All = new[] { Ps2Bios, Ps3Firmware, VitaFirmware, WiiUKeys, SwitchKeys, SwitchTitleKeys, SwitchFirmware, N3dsKeys, N3dsSeeds, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios }
+    public static readonly SystemFile[] All = new[] { Ps2Bios, Ps3Firmware, XboxBios, XboxMcpx, XboxHdd, VitaFirmware, WiiUKeys, SwitchKeys, SwitchTitleKeys, SwitchFirmware, N3dsKeys, N3dsSeeds, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios }
         .Concat(Later).ToArray();
 
     /// Recommended rather than needed: games run without it, but better with it (SystemFile.need .recommended).
@@ -220,6 +227,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 "n3dsSeeds" => File.Exists(Emulation.N3dsDecryption.SeedsFile) ? new[] { SeedCount() } : Enumerable.Empty<string>(),
                 "ps3Firmware" => Emulation.ExternalEmulator.Ps3FirmwareInstalled ? new[] { "Installed" } : Enumerable.Empty<string>(),
                 "vitaFirmware" => Emulation.ExternalEmulator.VitaFirmwareInstalled ? new[] { "Installed" } : Enumerable.Empty<string>(),
+                "xboxBIOS" or "xboxMCPX" or "xboxHDD" => XboxFiles.Installed(Id) ? new[] { Path.GetFileName(XboxFiles.FileFor(Id)!) } : Enumerable.Empty<string>(),
                 "wiiuKeys" => File.Exists(Emulation.ExternalEmulator.WiiUKeysFile) ? new[] { "keys.txt" } : Enumerable.Empty<string>(),
                 "switchKeys" => File.Exists(Emulation.ExternalEmulator.SwitchKeysFile) ? new[] { "prod.keys" } : Enumerable.Empty<string>(),
                 "switchTitleKeys" => File.Exists(Emulation.ExternalEmulator.SwitchTitleKeysFile) ? new[] { "title.keys" } : Enumerable.Empty<string>(),
@@ -262,6 +270,8 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 if (!lower.EndsWith(".pup") || size < 100L << 20) throw new InvalidDataException($"{name} isn't the PS3 system software. Add PS3UPDAT.PUP (about 200 MB).");
                 Emulation.ExternalEmulator.InstallPs3Firmware(path);
                 return "Installed";
+            case "xboxBIOS" or "xboxMCPX" or "xboxHDD":
+                return XboxFiles.Install(Id, path);
             case "vitaFirmware":
                 if (!lower.EndsWith(".pup")) throw new InvalidDataException($"{name} isn't the PS Vita system software. Add PSVUPDAT.PUP (or the font package PSP2UPDAT.PUP).");
                 Emulation.ExternalEmulator.InstallVitaFirmware(path);
@@ -362,6 +372,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 try { Directory.Delete(Path.Combine(AppPaths.Root, "Emulators", Emulation.ExternalEmulator.Vita3K.Name, "fs", drive), recursive: true); } catch (IOException) { }
             return;
         }
+        if (Id is "xboxBIOS" or "xboxMCPX" or "xboxHDD") { XboxFiles.Remove(Id); return; }
         if (Id == "wiiuKeys") { try { File.Delete(Emulation.ExternalEmulator.WiiUKeysFile); } catch (IOException) { } return; }
         if (Id == "switchKeys") { try { File.Delete(Emulation.ExternalEmulator.SwitchKeysFile); } catch (IOException) { } return; }
         if (Id == "switchTitleKeys") { try { File.Delete(Emulation.ExternalEmulator.SwitchTitleKeysFile); } catch (IOException) { } return; }

@@ -629,7 +629,7 @@ public sealed partial class SyncEngine
     /// Whether a game can go to an iPhone or iPad: one file (a .cue's tracks or a game folder would arrive incomplete)
     /// of a console the phone plays.
     public static bool CanSend(Game game) =>
-        game.System is not (GameSystem.ps3 or GameSystem.xbox360 or GameSystem.nintendoSwitch2)
+        game.System is not (GameSystem.ps3 or GameSystem.xbox360 or GameSystem.xbox or GameSystem.nintendoSwitch2)
         && File.Exists(game.Path)
         && Path.GetExtension(game.Path).ToLowerInvariant() is not (".cue" or ".gdi" or ".m3u" or ".ccd" or ".toc" or ".mds");
 
