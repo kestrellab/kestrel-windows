@@ -1,0 +1,16 @@
+Kestrel Lab: build.sh passes MinGW's -lIphlpapi -lCrypt32 as link flags, not CFLAGS.
+
+With clang (MSYS2 clang64), meson's compile-only checks add -Werror=unused-command-line-argument, so library flags
+in CFLAGS fail the compiler check ("You either need GCC v7.4 or Clang v10.0").
+
+--- a/build.sh
++++ b/build.sh
+@@ -235,7 +235,7 @@
+     CYGWIN*|MINGW*|MSYS*)
+         echo 'Compiling for Windows...'
+         sys_cflags='-Wno-error'
+-        CFLAGS="${CFLAGS} -lIphlpapi -lCrypt32" # workaround for linking libs on mingw
++        sys_ldflags="-lIphlpapi -lCrypt32" # workaround for linking libs on mingw (Kestrel Lab: as link flags, not CFLAGS, so clang's checks pass)
+         opts="$opts"
+         postbuild='package_windows' # set the above function to be called after build
+         target="qemu-system-i386w.exe"
