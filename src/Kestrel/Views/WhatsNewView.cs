@@ -15,12 +15,12 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Tilt for 3DS games",
-            "Games that tilt the 3DS now follow your controller's gyro, or a phone or app sending DSU motion. Turn on Motion controls in the game's settings."),
-        (Icons.SaveState, "Saves on the game's page",
-            "Saves on a game's page lists every save state, yours and the automatic ones, says which came from your other devices, and starts the game from any of them."),
-        (Icons.Info, "Help",
-            "Short answers to common questions, from adding games to playing online: Settings › About › Help."),
+        (Icons.Disc, "Original Xbox",
+            "Xbox disc images (Redump ISO or XISO) play through xemu, built into Kestrel Lab. It needs the BIOS, the MCPX boot ROM and a hard disk image from your own Xbox: Settings › System files › Xbox."),
+        (Icons.Wifi, "MSX online, with phones too",
+            "MSX games can be played online between PCs, iPhones and Android phones running this version or later."),
+        (Icons.Info, "3DS games say why they won't start",
+            "A 3DS file that can't start now says why: an installer rather than a game, encrypted, an update or DLC on its own, or a game that needs a New 3DS."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
