@@ -791,7 +791,10 @@ public sealed class NetplaySession : IDisposable
         }
         if (load != null)
         {
-            var loaded = game.Unserialize(load);
+            // A state from another kind of device whose core lays its state out differently (raw structs, other type
+            // sizes) can load as nonsense: on the cores played between devices, a state of another size isn't loaded.
+            var loaded = !(Game != null && NetplayBuilds.Shared(Game.Core) && game.Serialize() is { } own && own.Length != load.Length)
+                && game.Unserialize(load);
             lock (_lock)
             {
                 if (!loaded) { End("The host's game didn't load on this PC"); return true; }

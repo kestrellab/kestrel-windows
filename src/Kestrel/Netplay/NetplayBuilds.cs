@@ -11,12 +11,14 @@ public static class NetplayBuilds
     /// Cores whose patches that change emulation are the same in all three apps: patch set k1 (section 6), the consoles
     /// already played between devices and the four new ones. Every other core gets this app's own set, so it matches
     /// only another PC with the same core.
-    private static readonly HashSet<string> Shared = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> SharedCores = new(StringComparer.OrdinalIgnoreCase)
     {
         "mesen_libretro", "mesens_libretro", "clownmdemu_libretro", "mgba_libretro", "gearsystem_libretro", "mednafen_pce_fast_libretro",
         "mednafen_ngp_libretro", "mednafen_wswan_libretro", "handy_libretro", "mednafen_vb_libretro", "prosystem_libretro",
         "stella_libretro", "gearcoleco_libretro", "freeintv_libretro", "a5200_libretro",
     };
+
+    public static bool Shared(string core) => SharedCores.Contains(core);
 
     /// Consoles played between devices only with a host that names its build: an older app may run another revision.
     public static bool NeedsBuild(GameSystem system) =>
@@ -35,7 +37,7 @@ public static class NetplayBuilds
             var url = File.ReadLines(source).FirstOrDefault(line => line.Contains("/tree/") || line.Contains("/commit/"))?.Trim();
             var revision = url?.Split('/').LastOrDefault() ?? "";
             if (revision.Length < 8 || !revision.Take(8).All(Uri.IsHexDigit)) return null;
-            var build = $"{core.ToLowerInvariant()}@{revision[..8].ToLowerInvariant()}+{(Shared.Contains(core) ? "k1" : "w1")}:{(Recompilers.Contains(core) ? "jit-x64" : "interp")}";
+            var build = $"{core.ToLowerInvariant()}@{revision[..8].ToLowerInvariant()}+{(SharedCores.Contains(core) ? "k1" : "w1")}:{(Recompilers.Contains(core) ? "jit-x64" : "interp")}";
             return Valid(build) ? build : null;
         }
         catch (Exception) { return null; }
