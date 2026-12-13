@@ -50,7 +50,8 @@ public sealed class PlayerWindow : Window
     /// The keypad key chosen while the pause menu's keypad is open.
     private int? _keypadIndex;
     /// The keypad works in this game; not online, where only the controllers' buttons travel.
-    private bool KeypadHere => _session.Core.UsesKeypad && _session.Netplay == null;
+    // Online, the keypad goes into the room as buttons (Keypads.Held), on the consoles whose cores read it that way.
+    private bool KeypadHere => _session.Netplay == null ? _session.Core.UsesKeypad : _session.Game.System.InButtons();
     private int _pickIndex;
     private const int PickColumns = 4, PickLimit = 60;
     /// Saves marked in the picker (X or Space), for Delete to remove together.

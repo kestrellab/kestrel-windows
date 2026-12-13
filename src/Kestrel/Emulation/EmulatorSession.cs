@@ -262,10 +262,13 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     }
     private int _netLoads;
     (int buttons, short lx, short ly, short rx, short ry) Netplay.INetplayGame.LocalInput() =>
-        (ButtonsFor(0), _pad.Axis(0, 0, 0), _pad.Axis(0, 0, 1), _pad.Axis(0, 1, 0), _pad.Axis(0, 1, 1));
+        (WithKeypad(0, ButtonsFor(0)), _pad.Axis(0, 0, 0), _pad.Axis(0, 0, 1), _pad.Axis(0, 1, 0), _pad.Axis(0, 1, 1));
     double Netplay.INetplayGame.Fps => Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
 
-    private int GameButtons(int port) => Netplay is { Active: true } net ? net.Buttons(port) : ButtonsFor(port);
+    private int GameButtons(int port) => Netplay is { Active: true } net ? net.Buttons(port) : WithKeypad(port, ButtonsFor(port));
+
+    /// Player 1's keypad keys held on this PC (Keypads), as buttons bits 16-27.
+    private int WithKeypad(int port, int buttons) => port == 0 && Game.System.InButtons() ? buttons | Kestrel.Controller.Keypads.Held : buttons;
     private short GameAxis(int port, int index, int axis) => Netplay is { Active: true } net ? net.Axis(port, index, axis) : _pad.Axis(port, index, axis);
 
     /// This game can run ahead: its console and core, drawn in software.
@@ -556,6 +559,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 core.UsesComputerInput = game.System.HasKeyboard() || game.System.UsesMouse();
                 // Online, only the controllers' buttons travel, so a keypad key would put the games out of step.
                 core.UsesKeypad = game.System.HasKeypad() && !online.IsOn;
+                Keypads.Clear();
                 LibretroCore.Computer.ReleaseAll();
                 // A game on several discs starts from a playlist of them, on cores that read one.
                 var playlist = DiscSets.Playlist(game);

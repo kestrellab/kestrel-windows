@@ -1260,7 +1260,7 @@ public sealed unsafe class LibretroCore : IDisposable
             case DeviceJoypad:
                 var buttons = core.Buttons((int)port);
                 if (id == JoypadMask) return (short)(buttons & 0xFFFF);
-                return id < 16 && (buttons & (1 << (int)id)) != 0 ? (short)1 : (short)0;
+                return id < 32 && (buttons & (1 << (int)id)) != 0 ? (short)1 : (short)0;
             case DeviceAnalog:
                 return index < 2 && id < 2 ? core.Axis((int)port, (int)index, (int)id) : (short)0;
             case DeviceKeyboard when core.UsesComputerInput || core.UsesKeypad && port == 0:
