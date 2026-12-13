@@ -1144,13 +1144,13 @@ public sealed partial class AppModel
             }
             // Tell the host which emulators this PC has; it may change to one of them and welcome us again.
             var can = Netplay.NetplayBuilds.Can(game);
-            if (joined.session.HostWaits && can.Count > 0) Window.ShowToast("Your friend uses another emulator for this game. Asking them to change…", 6);
+            if (joined.session.HostWaits && can.Count > 0) Window.ShowToast("Your friend uses another emulator for this game. Asking them to change…");
             var again = await joined.session.DeclineCoreAsync("they don't have the emulator it's played with", can);
             if (again == null)
             {
                 Window.ShowToast(joined.session.RefusedWhy ?? (can.Count == 0
                     ? $"This PC has no emulator that can play {game.DisplayTitle} online"
-                    : "Your friend plays this with another emulator, so you can't join this time"), 5);
+                    : "Your friend plays this with another emulator, so you can't join this time"));
                 return;
             }
             wanted = again;
