@@ -15,10 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Wifi, "ColecoVision and Intellivision online",
-            "Both consoles can now be played online, keypad included. The Atari 5200's keypad works online too, and player 2 has one on all three."),
-        (Icons.Wifi, "Friends can ask you to change emulator",
-            "When a friend joining your online game doesn't have your emulator for it, Kestrel Lab offers to start the game again on one you both have."),
+        (Icons.Wifi, "Genesis and Sega CD with phones",
+            "These consoles now save their state the same way as on iPhone and Android, so online games between them can start. Save states made for them in earlier builds no longer load; in-game saves are unaffected."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
