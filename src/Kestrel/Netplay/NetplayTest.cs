@@ -1,0 +1,69 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+using Kestrel.Emulation;
+
+namespace Kestrel.Netplay;
+
+/// The test that comes before online play between the apps (the Android app's docs/online-cores.md, "First"): a core
+/// plays a recording of buttons with no window and no sound, and every 120 frames the SHA-1 of its state and of its main
+/// memory is written. Run on each app, equal lines mean the console stays in step between them. Halfway, the state is
+/// saved and loaded.
+///
+/// Recording (.kinp, little-endian): "KINP", version 1 (byte), players (byte), frames (int32), then for every frame and
+/// player the 12 bytes of docs/netplay.md: buttons (int32) and four stick axes (int16).
+/// Result: the build on the first line, then "frame state-sha1 memory-sha1" every 120 frames, "-" for what the core has none of.
+public static class NetplayTest
+{
+    public static int Run(string dll, string game, string recordingPath, string resultPath)
+    {
+        var lines = new List<string>();
+        try
+        {
+            var recording = File.ReadAllBytes(recordingPath);
+            if (recording.Length < 10 || Encoding.ASCII.GetString(recording, 0, 4) != "KINP" || recording[4] != 1)
+                throw new InvalidDataException("Not a version 1 KINP recording");
+            int players = recording[5], frames = BinaryPrimitives.ReadInt32LittleEndian(recording.AsSpan(6));
+            if (players is < 1 or > 4 || frames < 0 || recording.Length < 10L + (long)frames * players * 12)
+                throw new InvalidDataException("The recording is shorter than it says");
+
+            var scratch = Path.Combine(Path.GetTempPath(), "kestrel-netplay-test");
+            if (Directory.Exists(scratch)) Directory.Delete(scratch, true);
+            Directory.CreateDirectory(scratch);
+            using var core = LibretroCore.Load(Path.GetFullPath(dll), scratch, scratch);
+            var frame = 0;
+            int At(int player) => 10 + (frame * players + player) * 12;
+            core.Buttons = port => port < players && frame < frames ? BinaryPrimitives.ReadInt32LittleEndian(recording.AsSpan(At(port))) : 0;
+            core.Axis = (port, index, axis) => port < players && frame < frames && index is 0 or 1 && axis is 0 or 1
+                ? BinaryPrimitives.ReadInt16LittleEndian(recording.AsSpan(At(port) + 4 + (index * 2 + axis) * 2)) : (short)0;
+            core.Start(Path.GetFullPath(game));
+            var name = Path.GetFileNameWithoutExtension(dll).ToLowerInvariant();
+            lines.Add($"{name}@{core.Version.Replace(' ', '_')}:windows-x64");
+            File.WriteAllLines(resultPath, lines);
+            var audio = new short[1 << 20];
+            for (frame = 0; frame < frames; frame++)
+            {
+                if (frame == frames / 2 && frames > 0 && core.Serialize() is { } state && !core.Unserialize(state))
+                    throw new InvalidOperationException("The state saved halfway didn't load");
+                core.Run();
+                core.TakeAudio(audio);
+                if ((frame + 1) % 120 == 0)
+                {
+                    var whole = core.Serialize();
+                    var memory = core.SystemRam();
+                    lines.Add($"{frame + 1} {Hash(whole)} {Hash(memory)}");
+                    File.WriteAllLines(resultPath, lines);
+                }
+            }
+            return 0;
+        }
+        catch (Exception error)
+        {
+            lines.Add("error: " + error.Message);
+            File.WriteAllLines(resultPath, lines);
+            return 1;
+        }
+    }
+
+    private static string Hash(byte[]? data) => data == null ? "-" : Convert.ToHexString(SHA1.HashData(data)).ToLowerInvariant();
+}

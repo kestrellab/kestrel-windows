@@ -213,6 +213,15 @@ public sealed unsafe class LibretroCore : IDisposable
     internal IntPtr MemoryDataFunction => (IntPtr)_getMemoryData;
     internal IntPtr MemorySizeFunction => (IntPtr)_getMemorySize;
 
+    /// A copy of the console's main memory (RETRO_MEMORY_SYSTEM_RAM), or null when the core gives none. On the core's thread.
+    public byte[]? SystemRam()
+    {
+        if (_getMemoryData == null || _getMemorySize == null) return null;
+        var data = _getMemoryData(2);
+        var size = (long)_getMemorySize(2);
+        return data == null || size <= 0 || size > int.MaxValue ? null : new ReadOnlySpan<byte>(data, (int)size).ToArray();
+    }
+
     // MARK: State
 
     private static LibretroCore? _current;

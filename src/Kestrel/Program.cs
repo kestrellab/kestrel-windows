@@ -15,6 +15,8 @@ public static class Program
         var runtime = Path.Combine(AppContext.BaseDirectory, "runtime");
         if (Directory.Exists(runtime)) SetDllDirectory(runtime);
         if (args.Length > 0 && args[0] == "--selftest") return SelfTest.Run(args.Skip(1).ToArray());
+        // `KestrelLab.exe --netplay-test <core.dll> <game> <recording.kinp> <result.txt>`: the same buttons on every app, fingerprinted.
+        if (args.Length > 4 && args[0] == "--netplay-test") return Kestrel.Netplay.NetplayTest.Run(args[1], args[2], args[3], args[4]);
         // `KestrelLab.exe --switch-check <report.txt>`: loads Ryujinx in-process and checks it refuses a non-firmware file (the package check).
         // `KestrelLab.exe --package-check <report.txt>`: compressed packages unpack to the bytes they were made from.
         if (args.Length > 1 && args[0] == "--package-check") return Kestrel.Emulation.CompressedPackages.SelfCheck(args[1], args.Length > 2 ? args[2] : null);
