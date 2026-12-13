@@ -15,12 +15,12 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Disc, "Original Xbox",
-            "Xbox disc images (Redump ISO or XISO) play through xemu, built into Kestrel Lab. It needs the BIOS, the MCPX boot ROM and a hard disk image from your own Xbox: Settings › System files › Xbox."),
-        (Icons.Wifi, "MSX online, with phones too",
-            "MSX games can be played online between PCs, iPhones and Android phones running this version or later."),
-        (Icons.Info, "3DS games say why they won't start",
-            "A 3DS file that can't start now says why: an installer rather than a game, encrypted, an update or DLC on its own, or a game that needs a New 3DS."),
+        (Icons.Wifi, "PlayStation online, with phones too",
+            "PlayStation games can be played online between PCs, iPhones and Android phones. When a phone joins, the PC offers to start the game again in the mode phones use, just for that session; the host's memory card goes along, so everyone plays from the same saves."),
+        (Icons.Photo, "Texture packs and manuals in Cloud Sync",
+            "Cloud Sync settings have switches for HD texture packs and manuals. A pack or manual your other device already has isn't sent again, and one that comes from another device goes straight where the emulator or the game page finds it. Over Wi-Fi, the PC lets the phone know which packs it already has, so they're never sent over twice."),
+        (Icons.Key, "System files with Google Drive",
+            "When the sync folder is in Google Drive, your own BIOS and system files go up with every sync and come down to this PC by themselves. Only files the PC doesn't have yet come in; nothing is replaced."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

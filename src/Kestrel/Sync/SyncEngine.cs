@@ -698,7 +698,8 @@ public sealed partial class SyncEngine
             foreach (var (key, game) in sides.Offers?.Games ?? new()) library.TryAdd(key, game);
 
         // BIOS, Switch keys and firmware, and PS3 system software: this PC's own, for its other devices.
-        var sendFiles = PublishBios(status, hold: ready.Older.Count == 0);
+        var sendFiles = PublishBios(status, hold: ready.Older.Count == 0 && !SystemFilesEveryTime);
+        PublishExtraFiles(games, status);
         WantAllFiles();
 
         // This PC's games that the cloud library has, matched by contents. Only files of a size some cloud game has
@@ -804,8 +805,11 @@ public sealed partial class SyncEngine
         tidy();
 
         // Other devices' BIOS files this PC doesn't have yet (never replacing one it has), when the player wants them all.
-        try { if (AllSystemFiles) InstallBios(status); }
+        try { if (AllSystemFiles || SystemFilesEveryTime) InstallBios(status); }
         catch (Exception error) when (error is SyncException or IOException or UnauthorizedAccessException) { Log.Write("sync: BIOS: " + error.Message); }
+        // Other devices' texture packs and manuals, into the emulators' folders and Manuals.
+        try { InstallExtraFiles(games, status); }
+        catch (Exception error) when (error is SyncException or IOException or UnauthorizedAccessException) { Log.Write("sync: extras: " + error.Message); }
 
         // Apply what other devices changed.
         var conflicts = new List<SyncConflict>();
@@ -1070,6 +1074,9 @@ public sealed partial class SyncEngine
 
     /// Whether a sync brings every system file this PC is missing, rather than only the ones marked.
     public bool AllSystemFiles;
+    /// The player's own BIOS, system files, keys and firmware go up with every sync and come down by themselves, as on
+    /// the phones (the owner's choice for Google Drive). Only files a device doesn't have come in; none is replaced.
+    public bool SystemFilesEveryTime;
 
     /// Brings the system files the player marked (SyncConsoles.Group names).
     public void DownloadSystemFiles(ISet<string> chosen, Action<string> status)

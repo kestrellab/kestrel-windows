@@ -267,6 +267,11 @@ public sealed class AppSettings
     public List<Guid> SyncSendGames { get; set; } = new();
     /// Whether a sync brings every BIOS, key and firmware file this PC is missing. Off: only those marked in the picker.
     public bool SyncAllSystemFiles { get; set; }
+    /// HD texture packs go both ways through Cloud Sync (off at first: they can be large). Over Wi-Fi the PC's own are
+    /// always listed, so a phone doesn't send one the PC has.
+    public bool SyncTexturePacks { get; set; }
+    /// Manuals go both ways through Cloud Sync.
+    public bool SyncManuals { get; set; } = true;
     /// This PC's system files the player chose to send (SyncConsoles.Group).
     public List<string> SyncSendFiles { get; set; } = new();
     /// Lets the other devices see this PC's other games and ask for them; nothing is uploaded until one does.

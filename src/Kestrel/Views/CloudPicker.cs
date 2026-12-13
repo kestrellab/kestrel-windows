@@ -127,6 +127,14 @@ public sealed partial class SettingsView
         form.Children.Add(Section(null,
             "Off: BIOS, keys and firmware come only when you mark them. On: every sync brings all of them that this PC is missing.",
             Row("Bring all system files by themselves", all, () => all.IsChecked = !(all.IsChecked == true), Icons.Key)));
+        var packs = new ToggleSwitch { IsChecked = _app.Settings.SyncTexturePacks, OnContent = null, OffContent = null };
+        packs.IsCheckedChanged += (_, _) => { _app.Settings.SyncTexturePacks = packs.IsChecked == true; _app.Settings.Save(); };
+        var manuals = new ToggleSwitch { IsChecked = _app.Settings.SyncManuals, OnContent = null, OffContent = null };
+        manuals.IsCheckedChanged += (_, _) => { _app.Settings.SyncManuals = manuals.IsChecked == true; _app.Settings.Save(); };
+        form.Children.Add(Section(null,
+            "Your own texture packs and manuals. A device gets the files it doesn't have; nothing is replaced or removed, and a file your other device already has isn't sent again. Texture packs can be large.",
+            Row("HD texture packs", packs, () => packs.IsChecked = !(packs.IsChecked == true), Icons.Photo),
+            Row("Manuals", manuals, () => manuals.IsChecked = !(manuals.IsChecked == true), Icons.Info)));
     }
 
     /// The room everything of a console's that isn't on this PC yet would take.

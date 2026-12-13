@@ -42,9 +42,21 @@ public sealed partial class AppModel
     /// How far the games being sent or downloaded are, 0...1 (null: no bar).
     public double? SyncFraction { get; private set; }
 
+    /// Whether a sync folder is in Google Drive (for desktop): BIOS and firmware go both ways with every sync there.
+    private static bool OnGoogleDrive(string folder)
+    {
+        try
+        {
+            var full = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+            return Sync.CloudFiles.Find().Any(p => p.Name == "Google Drive" && full.StartsWith(Path.GetFullPath(p.Folder).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception) { return false; }
+    }
+
     private Sync.SyncEngine NewEngine(string folder, Guid writer)
     {
-        var engine = new Sync.SyncEngine(folder, writer, Environment.MachineName, CancellationToken.None) { AllSystemFiles = Settings.SyncAllSystemFiles };
+        var engine = new Sync.SyncEngine(folder, writer, Environment.MachineName, CancellationToken.None) { AllSystemFiles = Settings.SyncAllSystemFiles, TexturePackFiles = Settings.SyncTexturePacks, ManualFiles = Settings.SyncManuals,
+            SystemFilesEveryTime = OnGoogleDrive(folder) };
         engine.Progress.Report = (text, fraction) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (text != null) SyncStatus = text;
