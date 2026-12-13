@@ -252,10 +252,33 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     private bool _playedAsGuest;
     public bool PlayedAsGuest => _playedAsGuest;
 
-    byte[]? Netplay.INetplayGame.Serialize() => Core.Serialize();
+    /// Online, a console whose memory card isn't in its states (PlayStation: PCSX ReARMed keeps the card out) sends the
+    /// host's card with its state: the state, the card, then the card's length as a little-endian uint32, the same in
+    /// all three apps (docs/online-cores.md). A guest plays with it and never writes it to its own card file.
+    private bool CardTravels => Game.System == GameSystem.ps1;
+    byte[]? Netplay.INetplayGame.Serialize()
+    {
+        var state = Core.Serialize();
+        if (state == null || !CardTravels) return state;
+        var card = Core.SaveRam;
+        var whole = new byte[state.Length + card.Length + 4];
+        state.CopyTo(whole, 0);
+        card.CopyTo(whole.AsSpan(state.Length));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(whole.AsSpan(whole.Length - 4), (uint)card.Length);
+        return whole;
+    }
     byte[]? Netplay.INetplayGame.CheckState() => Kestrel.Netplay.NetplayCheck.Clean(_coreName, Core.Serialize());
     bool Netplay.INetplayGame.Unserialize(byte[] state)
     {
+        if (CardTravels)
+        {
+            if (state.Length < 4) return false;
+            var length = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(state.AsSpan(state.Length - 4));
+            var card = Core.SaveRam;
+            if (length > state.Length - 4 || length != card.Length) return false;
+            state.AsSpan(state.Length - 4 - (int)length, (int)length).CopyTo(card);
+            state = state[..(state.Length - 4 - (int)length)];
+        }
         ClearRewind();
         // The first state a friend's game takes: loaded, one frame run, loaded again, so the little a core keeps out of
         // its states (sound timing) comes from the host's game and not from a game that has only just started.
