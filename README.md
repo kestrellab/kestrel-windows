@@ -3,7 +3,7 @@
 The Windows counterpart of Kestrel Lab, the iPhone emulator app. Free software under the GNU GPL, version 3: it is
 free and never charges.
 
-It is a modified version of [Texel](https://github.com/hernan0078/Texel) (GPL-3.0), rebuilt for Windows in C# with
+It is a modified version of Texel (GPL-3.0; originally at github.com/hernan0078/Texel), rebuilt for Windows in C# with
 [Avalonia UI](https://avaloniaui.net/). It looks and behaves like the iPhone app: the same controller grid, game
 pages, pause card and quick menu, the same colours and the same button timings.
 
@@ -53,7 +53,8 @@ never copied: Kestrel Lab plays each file where it already is, and keeps only it
 
 ## Credits
 
-- [Texel](https://github.com/hernan0078/Texel), which Kestrel Lab is based on.
+- Texel, which Kestrel Lab is based on (originally at github.com/hernan0078/Texel; the released source it started
+  from is kept in the history of [kestrel-iphone](https://github.com/kestrellab/kestrel-iphone)).
 - The emulator cores, each built from its own source (see `cores/<core>_libretro.SOURCE.txt` and its licence beside
   it): [Mesen](https://github.com/libretro/Mesen) and [Mesen-S](https://github.com/libretro/Mesen-S) by Sour,
   [mGBA](https://github.com/mgba-emu/mgba) by endrift, [ClownMDEmu](https://github.com/Clownacy/clownmdemu-libretro)
