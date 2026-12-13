@@ -72,7 +72,14 @@ if PATH="$out:$PATH" ldd "$out/xemu.exe" | grep -i 'not found'; then echo "xemu.
 # Its debug information (about 100 MB) stays out of the package.
 llvm-strip --strip-debug "$out/xemu.exe"
 # Its licence with every bundled library's (gen-license.py, as its own Windows packages carry); QEMU's alone if that fails.
-if ! PKG_CONFIG=pkgconf python3 ./scripts/gen-license.py --platform windows > "$out/LICENSE.txt"; then
+# slirp and SDL3 are built from xemu's own subprojects, so pkg-config has no file for them: one each, with the version meson
+# found (its log), for the version lines of the list.
+pcdir="$PWD/build/kestrel-pc"; mkdir -p "$pcdir"
+for dep in slirp sdl3; do
+  ver=$(sed -n "s/.*Dependency $dep for host machine.* found: YES \([0-9][0-9.]*\).*/\1/p" build/meson-logs/meson-log.txt | head -1)
+  [[ -n $ver ]] && printf 'Name: %s\nDescription: built from its subproject\nVersion: %s\n' "$dep" "$ver" > "$pcdir/$dep.pc"
+done
+if ! PKG_CONFIG=pkgconf PKG_CONFIG_PATH="$pcdir:${PKG_CONFIG_PATH:-}" python3 ./scripts/gen-license.py --platform windows > "$out/LICENSE.txt"; then
   echo "gen-license.py failed; LICENSE.txt is QEMU's licence only"
   cp LICENSE "$out/LICENSE.txt"
 fi
@@ -80,8 +87,14 @@ cp COPYING "$out/COPYING.txt"
 cp "$dsp_src/LICENSE" "$out/dsp56300.LICENSE.txt"
 # The licence of every MSYS2 package a bundled DLL comes from (several are LGPL), from the package's own licence folder.
 for dll in "$out"/*.dll; do
-  pkg=$(pacman -Qqo "/clang64/bin/$(basename "$dll")" 2>/dev/null) || continue
-  [[ -d "/clang64/share/licenses/$pkg" ]] && mkdir -p "$out/licenses" && cp -r "/clang64/share/licenses/$pkg" "$out/licenses/"
+  pkg=$(pacman -Qqo "/clang64/bin/$(basename "$dll")" 2>/dev/null) || { echo "no package owns $(basename "$dll")"; continue; }
+  name=${pkg#mingw-w64-clang-x86_64-} # its licence folder is named without the prefix
+  mkdir -p "$out/licenses"
+  if [[ -d "/clang64/share/licenses/$name" ]]; then
+    cp -r "/clang64/share/licenses/$name" "$out/licenses/"
+  else # no licence files in the package: its licence as the package names it
+    pacman -Qi "$pkg" | grep -E '^(Name|Version|Licenses|URL) ' > "$out/licenses/$name.txt"
+  fi
 done
 echo "https://github.com/$repo/tree/$rev ($tag, built with emulators/build-xemu.sh from Kestrel Lab)" > "$out/SOURCE.txt"
 ls -la "$out"
