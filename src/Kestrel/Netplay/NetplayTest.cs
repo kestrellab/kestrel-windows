@@ -8,7 +8,7 @@ namespace Kestrel.Netplay;
 /// The test that comes before online play between the apps (the Android app's docs/online-cores.md, "First"): a core
 /// plays a recording of buttons with no window and no sound, and every 120 frames the SHA-1 of its state and of its main
 /// memory is written. Run on each app, equal lines mean the console stays in step between them. Halfway, the state is
-/// saved and loaded. The system folder starts empty; a fifth argument names a folder whose files are copied into it.
+/// saved and loaded. The system folder starts empty; a fifth argument names a folder whose files (and subfolders) are copied into it.
 ///
 /// Recording (.kinp, little-endian): "KINP", version 1 (byte), players (byte), frames (int32), then for every frame and
 /// player the 12 bytes of docs/netplay.md: buttons (int32) and four stick axes (int16).
@@ -32,7 +32,13 @@ public static class NetplayTest
             Directory.CreateDirectory(scratch);
             // The test's own support files (a stand-in BIOS) are copied in, so nothing of the player's is read.
             if (systemFolder != null)
-                foreach (var file in Directory.EnumerateFiles(systemFolder)) File.Copy(file, Path.Combine(scratch, Path.GetFileName(file)));
+                // Subfolders too: blueMSX keeps C-BIOS and its databases under bluemsx\.
+                foreach (var file in Directory.EnumerateFiles(systemFolder, "*", SearchOption.AllDirectories))
+                {
+                    var target = Path.Combine(scratch, Path.GetRelativePath(systemFolder, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.Copy(file, target);
+                }
             using var core = LibretroCore.Load(Path.GetFullPath(dll), scratch, scratch);
             var frame = 0;
             int At(int player) => 10 + (frame * players + player) * 12;
