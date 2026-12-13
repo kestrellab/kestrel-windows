@@ -16,7 +16,7 @@ public sealed class WhatsNewView : IPage
     private static readonly (string glyph, string title, string detail)[] Items =
     {
         (Icons.Sliders, "Game settings on a game's page",
-            "Set the picture, language, speed and cheats for a game before you start it. PS2 games also have Widescreen and Sharper picture."),
+            "Set the picture, language, speed and cheats for a game before you start it. PS2 games also have Widescreen and Sharper picture, now for thousands of games."),
         (Icons.Play, "Jump back in turns like a wheel",
             "Drag it faster to pass more games, and click to stop it. Covers are bigger and brighter, and the other Spines stay still while one opens."),
         (Icons.Info, "What each console takes",
