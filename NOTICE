@@ -81,6 +81,14 @@ RPCS3                PlayStation 3 (a separate        GPL-2.0          github.co
                      program in emulators\rpcs3)                       at 33afa21ffc9df88724b54fe610661dff569353ef
                      with Qt 6 (LGPL-3.0), FFmpeg (LGPL-2.1+) and LLVM (Apache-2.0 with LLVM
                      exception), built by the MSYS2 project from their sources (packages.msys2.org)
+Vita3K               PlayStation Vita (a separate     GPL-2.0          github.com/Vita3K/Vita3K
+                     program in emulators\vita3k)                      at fbbdf078b2c059f17e0824e44834879fcda7dbe7
+                     with emulators/patches/vita3k-*.patch; it includes psvpfstools
+                     (github.com/Vita3K/psvpfstools), which has no license file upstream, and FFmpeg
+                     (LGPL-2.1+) built from source
+Cemu                 Wii U (a separate program in     MPL-2.0          github.com/cemu-project/Cemu
+                     emulators\cemu)                                   at fa7a265e0370d7d740917b1b5a23bae7978133c4
+                     with emulators/patches/cemu-*.patch
 Ryujinx              Nintendo Switch (a separate      MIT              git.ryujinx.app/ryubing/ryujinx
                      program in emulators\ryujinx)                     at c2c26dee1a1af592e254baecc0bb7322b2f31ca8
                      with emulators/patches/ryujinx-*.patch; its .NET libraries (LibHac, SDL 3, OpenAL Soft,
@@ -103,7 +111,7 @@ Nunito               The rounded heading font         SIL OFL 1.1      github.co
 
 Each core's own license file and source link are in the cores folder beside it (*.LICENSE.txt, *.SOURCE.txt). A
 core is a separate library the app loads; only the cores a build ships are in its cores folder. The Xbox 360,
-PS3 and Switch emulators are separate programs Kestrel Lab starts; their licenses and source links are in their folders.
+PS3, Vita, Wii U and Switch emulators are separate programs Kestrel Lab starts; their licenses and source links are in their folders.
 
 Online lookups, which send only a game's name and can be turned off: box art from the libretro-thumbnails
 collection and cheats from the libretro-database collection, both on GitHub.
