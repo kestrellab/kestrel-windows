@@ -62,6 +62,9 @@ public interface INetplayGame
     bool Unserialize(byte[] state);
     /// The state the drift check compares: Serialize, less what a core keeps that isn't the game itself.
     byte[]? CheckState() => Serialize();
+    /// The SHA-1 of one piece of the console's main memory (message 21's check): bytes size*piece/pieces up to
+    /// size*(piece+1)/pieces of RETRO_MEMORY_SYSTEM_RAM, or of nothing when the core gives none.
+    byte[] MemoryPieceHash(int piece, int pieces) => SHA1.HashData(ReadOnlySpan<byte>.Empty);
     /// This PC's Player 1 controller: buttons (libretro joypad bits) and the two sticks (left x, y, right x, y).
     (int buttons, short lx, short ly, short rx, short ry) LocalInput();
     double Fps { get; }
@@ -80,7 +83,13 @@ public sealed class NetplaySession : IDisposable
     private const int Ring = 512;
     private const byte Mark = 0xC5;
     private const byte KindProbe = 1, KindProbeAck = 2, KindInputs = 3, KindReliable = 4, KindAck = 5, KindPing = 6, KindPong = 7;
-    private const byte MsgHello = 10, MsgBegin = 12, MsgChunk = 13, MsgReady = 14, MsgGo = 15, MsgCheck = 16, MsgResync = 17, MsgLeave = 18;
+    private const byte MsgHello = 10, MsgBegin = 12, MsgChunk = 13, MsgReady = 14, MsgGo = 15, MsgCheck = 16, MsgResync = 17, MsgLeave = 18, MsgMemory = 21;
+    /// Consoles checked by their memory (message 21, docs/online-cores.md "21 memory, exactly", the same in all three
+    /// apps) instead of a fingerprint of their state (16): one piece of memory a frame, 120 pieces to a check.
+    private static bool ByMemory(string? system) => system is "ps1" or "intellivision";
+    private bool ChecksMemory => ByMemory(Game?.System);
+    private System.Security.Cryptography.IncrementalHash _memoryHash = System.Security.Cryptography.IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+    private int _memoryFrame = -1;
     private const int ChunkSize = 1000, CheckEvery = 300;
 
     public bool IsHost { get; }
@@ -640,7 +649,7 @@ public sealed class NetplaySession : IDisposable
                 _syncing = false;
                 Notice?.Invoke("Playing with " + string.Join(", ", Others()) + $" · you're Player {LocalSlot + 1}");
                 break;
-            case MsgCheck when !IsHost && body.Length >= 16:
+            case MsgCheck or MsgMemory when !IsHost && body.Length >= 16 && (message[0] == MsgMemory) == ChecksMemory:
                 if (BinaryPrimitives.ReadInt32LittleEndian(body) != _generation) break;
                 var frame = BinaryPrimitives.ReadInt32LittleEndian(body[4..]);
                 _hostChecks[frame] = body[8..16].ToArray();
@@ -690,6 +699,8 @@ public sealed class NetplaySession : IDisposable
         foreach (var peer in _peers) if (peer != null) { peer.TheyHave = delay - 1; peer.WeHave = delay - 1; peer.Differed = 0; }
         _localChecks.Clear();
         _hostChecks.Clear();
+        _memoryHash.GetHashAndReset();
+        _memoryFrame = -1;
         // A long send isn't counted against the players once the game goes on.
         _stalledSince = null;
         _stallNoticed = false;
@@ -826,7 +837,33 @@ public sealed class NetplaySession : IDisposable
         {
             if (!Active) return true;
             if (_syncing) return Stalled();
-            if (_frame > 0 && _frame % CheckEvery == 0 && _activeMask != 1 && !_localChecks.ContainsKey(_frame)) checkAt = _frame;
+            if (ChecksMemory)
+            {
+                // Message 21: piece f mod 120 of the memory, just before frame f runs, once per frame.
+                if (_activeMask != 1 && _memoryFrame != _frame) checkAt = _frame;
+            }
+            else if (_frame > 0 && _frame % CheckEvery == 0 && _activeMask != 1 && !_localChecks.ContainsKey(_frame)) checkAt = _frame;
+        }
+        if (checkAt >= 0 && ChecksMemory)
+        {
+            var piece = game.MemoryPieceHash(checkAt % MemoryPieces, MemoryPieces);
+            lock (_lock)
+            {
+                if (!Active) return true;
+                if (_syncing) return Stalled();
+                if (checkAt == _frame && _memoryFrame != _frame)
+                {
+                    _memoryFrame = _frame;
+                    _memoryHash.AppendData(piece);
+                    if (_frame % MemoryPieces == MemoryPieces - 1)
+                    {
+                        var hash = _memoryHash.GetHashAndReset()[..8];
+                        _localChecks[_frame + 1] = hash;
+                        if (IsHost) SendCheck(_frame + 1, hash, MsgMemory); else Compare(_frame + 1);
+                    }
+                }
+            }
+            checkAt = -1;
         }
         // A fingerprint of the game every few seconds, to find drift.
         if (checkAt >= 0) state2 = game.CheckState();
@@ -979,10 +1016,12 @@ public sealed class NetplaySession : IDisposable
         if (IsHost) Confirm();
     }
 
-    private void SendCheck(int frame, byte[] hash)
+    private const int MemoryPieces = 120;
+
+    private void SendCheck(int frame, byte[] hash, byte type = MsgCheck)
     {
         var message = new byte[17];
-        message[0] = MsgCheck;
+        message[0] = type;
         BinaryPrimitives.WriteInt32LittleEndian(message.AsSpan(1), _generation);
         BinaryPrimitives.WriteInt32LittleEndian(message.AsSpan(5), frame);
         hash.CopyTo(message, 9);

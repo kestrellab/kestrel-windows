@@ -222,6 +222,17 @@ public sealed unsafe class LibretroCore : IDisposable
         return data == null || size <= 0 || size > int.MaxValue ? null : new ReadOnlySpan<byte>(data, (int)size).ToArray();
     }
 
+    /// The SHA-1 of piece `piece` of `pieces` of the console's main memory: bytes size*piece/pieces up to
+    /// size*(piece+1)/pieces (an empty piece when the core gives no memory). On the core's thread; nothing is copied.
+    public byte[] SystemRamPieceHash(int piece, int pieces)
+    {
+        var data = _getMemoryData == null || _getMemorySize == null ? null : (byte*)_getMemoryData(2);
+        var size = data == null ? 0 : (long)_getMemorySize(2);
+        if (data == null || size <= 0) return System.Security.Cryptography.SHA1.HashData(ReadOnlySpan<byte>.Empty);
+        long from = size * piece / pieces, to = size * (piece + 1) / pieces;
+        return System.Security.Cryptography.SHA1.HashData(new ReadOnlySpan<byte>(data + from, (int)(to - from)));
+    }
+
     // MARK: State
 
     private static LibretroCore? _current;

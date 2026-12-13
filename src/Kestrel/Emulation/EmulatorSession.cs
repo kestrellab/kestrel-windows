@@ -265,6 +265,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     private int _netLoads;
     (int buttons, short lx, short ly, short rx, short ry) Netplay.INetplayGame.LocalInput() =>
         (WithKeypad(0, ButtonsFor(0)), _pad.Axis(0, 0, 0), _pad.Axis(0, 0, 1), _pad.Axis(0, 1, 0), _pad.Axis(0, 1, 1));
+    byte[] Netplay.INetplayGame.MemoryPieceHash(int piece, int pieces) => Core.SystemRamPieceHash(piece, pieces);
     double Netplay.INetplayGame.Fps => Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
 
     private int GameButtons(int port) => Netplay is { Active: true } net ? net.Buttons(port) : WithKeypad(port, ButtonsFor(port));
