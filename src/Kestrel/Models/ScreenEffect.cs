@@ -75,7 +75,7 @@ public static class ScreenEffects
     public static ScreenEffect[] ChoicesFor(GameSystem system) => All.Where(e => e.Suits(system)).ToArray();
 
     /// The choices Settings offers for a group of consoles: any that suits one of them.
-    public static ScreenEffect[] ChoicesFor(HashSet<GameSystem> group) => All.Where(e => group.Any(e.Suits)).ToArray();
+    public static ScreenEffect[] ChoicesFor(HashSet<GameSystem> group) => All.Where(e => group.Any(system => e.Suits(system))).ToArray();
 
     /// Settings' default for this console's group: None until the player picks one.
     /// None too for a console the chosen effect doesn't suit (Game Boy green for a DS game).
