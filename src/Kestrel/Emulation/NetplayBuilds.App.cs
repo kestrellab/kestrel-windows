@@ -16,7 +16,7 @@ public static partial class NetplayBuilds
 
     /// Consoles played between devices only with a host that names its build: an older app may run another revision.
     public static bool NeedsBuild(GameSystem system) =>
-        system is GameSystem.atari2600 or GameSystem.colecoVision or GameSystem.intellivision or GameSystem.atari5200;
+        system is GameSystem.atari2600 or GameSystem.colecoVision or GameSystem.intellivision or GameSystem.atari5200 or GameSystem.msx;
 
     /// The cores this PC could play a game online on, as builds, best first: the one it uses now, then the others it
     /// has for the console that open the game (its BIOS included) and can play online.
