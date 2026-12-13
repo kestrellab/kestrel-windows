@@ -51,13 +51,34 @@ cd "$src"
 printf '%s' "${tag#v}" > XEMU_VERSION
 printf '%s' "$rev" > XEMU_COMMIT
 # Its build.sh: configure for i386-softmmu with -DXBOX=1, make qemu-system-i386w.exe, and copy it to dist/xemu.exe with
-# the DLLs it loads (get_deps.py). No update check: Kestrel Lab's builds carry the version they were made with.
+# the DLLs it loads (get_deps.py). Its update check (general.updates.check, on by default) is turned off in the
+# xemu.toml Kestrel Lab writes when it starts xemu.
 ./build.sh --disable-werror
 rm -rf "$out" && mkdir -p "$out"
 cp -r dist/. "$out/"
 [[ -f "$out/xemu.exe" ]] || { echo "xemu.exe is missing"; exit 1; }
-python3 ./scripts/gen-license.py --platform windows > "$out/LICENSE.txt" 2>/dev/null || cp LICENSE "$out/LICENSE.txt"
+# Its get_deps.py looks for libraries in /mingw64/bin only, so with clang64 it copies none. The libraries its own
+# subprojects build as DLLs (libslirp) come from the build folder; the MSYS2 libraries the exe and every bundled library
+# load are found the way ldd sees them, until none is new (as build-vita3k.sh does).
+find build/subprojects -iname '*.dll' -exec cp {} "$out/" \;
+while :; do
+  new=$(PATH="$out:$PATH" find "$out" -maxdepth 1 \( -iname '*.exe' -o -iname '*.dll' \) -print0 | PATH="$out:$PATH" xargs -0 ldd 2>/dev/null \
+    | awk '/\/clang64\/bin\// { print $3 }' | sort -u \
+    | while read -r dll; do [[ -e "$out/$(basename "$dll")" ]] || echo "$dll"; done)
+  [[ -n "$new" ]] || break
+  echo "$new" | xargs -r -I{} cp {} "$out/"
+done
+if PATH="$out:$PATH" ldd "$out/xemu.exe" | grep -i 'not found'; then echo "xemu.exe loads a library that is missing"; exit 1; fi
+# Its debug information (about 100 MB) stays out of the package.
+llvm-strip --strip-debug "$out/xemu.exe"
+# Its licence with every bundled library's (gen-license.py, as its own Windows packages carry); QEMU's alone if that fails.
+if ! python3 ./scripts/gen-license.py --platform windows > "$out/LICENSE.txt"; then
+  echo "gen-license.py failed; LICENSE.txt is QEMU's licence only"
+  cp LICENSE "$out/LICENSE.txt"
+fi
 cp COPYING "$out/COPYING.txt"
 cp "$dsp_src/LICENSE" "$out/dsp56300.LICENSE.txt"
 echo "https://github.com/$repo/tree/$rev ($tag, built with emulators/build-xemu.sh from Kestrel Lab)" > "$out/SOURCE.txt"
 ls -la "$out"
+du -sh "$out"
+find "$out" -maxdepth 1 -type f -printf '%10s  %f\n' | sort -k2
