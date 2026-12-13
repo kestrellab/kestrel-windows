@@ -180,9 +180,7 @@ public static class RomIdentifier
         // PS3 and Xbox 360 games kept as folders (ConsoleFolders): EBOOT.BIN beside PARAM.SFO, default.xex, packages.
         if (ext == "bin" && System.IO.Path.GetFileName(path).Equals("EBOOT.BIN", StringComparison.OrdinalIgnoreCase) && ConsoleFolders.Ps3Root(path) != null)
             return GameSystem.ps3;
-        // The original Xbox: an executable (XBEH) and XISO images.
-        if (ext == "xbe") return Head(path, 0, 4) is [0x58, 0x42, 0x45, 0x48]
-            && (!strict || System.IO.Path.GetFileName(path).Equals("default.xbe", StringComparison.OrdinalIgnoreCase)) ? GameSystem.xbox : null;
+        // The original Xbox: disc images only (xemu runs a disc, not a game's folder of files).
         if (ext == "xiso") return ConsoleFolders.IsXboxDisc(path) ? GameSystem.xbox : null;
         if (ext == "xex") return !strict || System.IO.Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase) ? GameSystem.xbox360 : null;
         if (ext.Length == 0) return ConsoleFolders.IsXboxPackage(path) ? GameSystem.xbox360 : null;
@@ -387,7 +385,7 @@ public static class RomIdentifier
 
     public static IEnumerable<string> KnownExtensions => ByExtension.Keys.Concat(new[]
     {
-        "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin", "zip", "7z", "xex", "xbe", "xiso",
+        "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin", "zip", "7z", "xex", "xiso",
         // Shared by the later batches and told apart by their headers.
         "rom", "img", "tap", "cas", "dsk", "nib", "fdi", "crt", "prg", "sna", "d88", "88d", "ccd", "pak",
     });

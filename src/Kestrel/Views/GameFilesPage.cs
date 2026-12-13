@@ -36,7 +36,7 @@ public sealed partial class SettingsView
         [GameSystem.psp] = "ISO, CSO, PBP, CHD",
         [GameSystem.vita] = "VPK; PKG through Settings › System files",
         [GameSystem.xbox360] = "ISO, the game's folder with default.xex, installed game packages",
-        [GameSystem.xbox] = "ISO (Redump or XISO), the game's folder with default.xbe",
+        [GameSystem.xbox] = "ISO (Redump or XISO). A game kept as a folder needs making into an XISO first",
         [GameSystem.sg1000] = "SG, MV (Othello Multivision)",
         [GameSystem.masterSystem] = "SMS",
         [GameSystem.gameGear] = "GG",

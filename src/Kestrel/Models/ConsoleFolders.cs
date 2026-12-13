@@ -23,8 +23,6 @@ public static class ConsoleFolders
                 return (eboot, GameSystem.ps3, Ps3Title(folder) ?? Game.CleanTitle(Path.GetFileName(folder) == "PS3_GAME" ? Path.GetDirectoryName(folder)! : folder));
             var xex = Path.Combine(folder, "default.xex");
             if (File.Exists(xex)) return (xex, GameSystem.xbox360, Game.CleanTitle(folder));
-            var xbe = Path.Combine(folder, "default.xbe");
-            if (File.Exists(xbe)) return (xbe, GameSystem.xbox, Game.CleanTitle(folder));
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -50,8 +48,6 @@ public static class ConsoleFolders
         if (system == GameSystem.vita && Path.GetFileName(path).Equals("eboot.bin", StringComparison.OrdinalIgnoreCase)
             && Path.GetDirectoryName(path) is string vitaApp)
             return Ps3Title(Path.Combine(vitaApp, "sce_sys")) is string vitaTitle ? vitaTitle : Path.GetFileName(vitaApp);
-        if (system == GameSystem.xbox && Path.GetFileName(path).Equals("default.xbe", StringComparison.OrdinalIgnoreCase))
-            return Game.CleanTitle(Path.GetDirectoryName(path)!);
         if (system == GameSystem.xbox360)
         {
             if (Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase))

@@ -56,13 +56,14 @@ public static class XboxFiles
                 if (!qcow && size < 8L * 1000 * 1000 * 1000)
                     throw new InvalidDataException($"{name} isn't an Xbox hard disk image. Add a .qcow2 image or a raw image of the whole disk (8 GB or more).");
                 target = Path.Combine(Folder, qcow ? "xbox_hdd.qcow2" : "xbox_hdd.img");
-                // One image at a time: the other kind goes, so xemu can't start with the wrong one.
+                // One image at a time: the other kind is set aside, so xemu can't start with the wrong one.
                 var other = Path.Combine(Folder, qcow ? "xbox_hdd.img" : "xbox_hdd.qcow2");
                 Directory.CreateDirectory(Folder);
                 var copy = target + ".copying";
                 File.Copy(path, copy, overwrite: true);
                 File.Move(copy, target, overwrite: true);
-                if (File.Exists(other)) File.Delete(other);
+                // It holds saves too, so it is set aside like a removed image, not deleted.
+                if (File.Exists(other)) File.Move(other, other + ".removed-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
                 return Path.GetFileName(target);
             }
             default: throw new InvalidDataException("Not an Xbox file.");
