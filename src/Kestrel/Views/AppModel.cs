@@ -1095,23 +1095,33 @@ public sealed partial class AppModel
         var core = CoreCatalog.CorePath(game) is string dll ? Path.GetFileNameWithoutExtension(dll) : "";
         if (!string.Equals(core, wanted.Core, StringComparison.OrdinalIgnoreCase))
         {
-            // Their core, for this game and this time only, when this PC has it: the player's own choice stays.
-            if (CoreChoice.CanRun(wanted.Core, game)) CoreChoice.ForOnline = (game.Id, wanted.Core);
+            // Their core, for this game and this time only, when this PC has it: the player's own choice stays. The
+            // name comes from the other player, so only one this build lists for the console is taken, as our own
+            // string (never a path), and only one that can play online.
+            var theirs = CoreChoice.Options(game.System).Select(option => (string?)option.Core).Append(CoreCatalog.CoreName(game.System))
+                .FirstOrDefault(known => known != null && string.Equals(known, wanted.Core, StringComparison.OrdinalIgnoreCase));
+            if (theirs != null && EmulatorSession.CanRunAhead(game.System, theirs) && CoreChoice.CanRun(theirs, game))
+                CoreChoice.ForOnline = (game.Id, theirs);
             else
             {
                 await joined.session.DeclineAsync("they don't have the emulator core it's played with");
-                Window.ShowToast($"Your friend plays this with an emulator core this copy of Kestrel Lab doesn't have ({wanted.Core})");
+                Window.ShowToast(theirs != null
+                    ? $"Your friend plays this with an emulator core this copy of Kestrel Lab can't use for it ({theirs})"
+                    : "Your friend plays this with an emulator core this copy of Kestrel Lab doesn't have");
                 return;
             }
         }
         _joining = (joined.session, wanted);
-        await PlayAsync(game);
-        // It didn't start: tell the host.
-        if (_joining is { } stuck)
+        try { await PlayAsync(game); }
+        finally
         {
-            _joining = null;
-            CoreChoice.ForOnline = null;
-            await stuck.session.DeclineAsync("the game didn't start on their PC");
+            // It didn't start: tell the host.
+            if (_joining is { } stuck)
+            {
+                _joining = null;
+                CoreChoice.ForOnline = null;
+                _ = stuck.session.DeclineAsync("the game didn't start on their PC");
+            }
         }
     }
 
@@ -1254,6 +1264,8 @@ public sealed partial class AppModel
 
     private async Task PlayCoreAsync(Game game)
     {
+        // A core picked for joining a friend is for that start only.
+        if (_joining == null) CoreChoice.ForOnline = null;
         if (Shrinking == game.Id) { Window.ShowToast("It's being shrunk: play it when that's done, or stop it on its page"); return; }
         if (ExternalEmulator.For(game.System) is { } emulator)
         {

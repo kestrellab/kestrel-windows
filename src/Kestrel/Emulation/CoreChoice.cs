@@ -263,5 +263,8 @@ public static class CoreChoice
 
     private static bool IsOption(GameSystem system, string core) => Options(system).Any(option => option.Core == core);
 
-    private static bool Present(string core) => File.Exists(Path.Combine(AppPaths.Cores, core + ".dll"));
+    /// Only a plain core name (letters, digits, '_' and '-') is looked for, so no name can point outside the cores folder.
+    private static bool Present(string core) =>
+        core.Length is > 0 and <= 64 && core.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')
+        && File.Exists(Path.Combine(AppPaths.Cores, core + ".dll"));
 }
