@@ -251,7 +251,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     public bool PlayedAsGuest => _playedAsGuest;
 
     byte[]? Netplay.INetplayGame.Serialize() => Core.Serialize();
-    byte[]? Netplay.INetplayGame.CheckState() => NetplayCheck.Clean(_coreName, Core.Serialize());
+    byte[]? Netplay.INetplayGame.CheckState() => Kestrel.Netplay.NetplayCheck.Clean(_coreName, Core.Serialize());
     bool Netplay.INetplayGame.Unserialize(byte[] state)
     {
         ClearRewind();
