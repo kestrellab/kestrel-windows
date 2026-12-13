@@ -672,6 +672,7 @@ public sealed class LibraryStore
     {
         try
         {
+            if (IsDiscSheet(path)) return DiscKey(path);
             if (Archives.IsArchive(path))
                 return Archives.GameChecksum(path) is { } inside ? $"crc:{inside.crc:x8}:{inside.size}" : null;
             var size = new FileInfo(path).Length;
@@ -687,6 +688,48 @@ public sealed class LibraryStore
         catch (Exception) { return null; }
     }
 
+    private static bool IsDiscSheet(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".cue" or ".gdi";
+
+    /// A disc of several files (.cue, .gdi), the same on every device (the shared online design): "disc:", the SHA-256
+    /// of each track file's own key and a line break, in the sheet's order, then the tracks' total size. File names
+    /// don't count.
+    private static string? DiscKey(string sheet)
+    {
+        var folder = Path.GetDirectoryName(sheet) ?? "";
+        var tracks = new List<string>();
+        var gdi = Path.GetExtension(sheet).Equals(".gdi", StringComparison.OrdinalIgnoreCase);
+        foreach (var raw in File.ReadLines(sheet).Skip(gdi ? 1 : 0))
+        {
+            var line = raw.Trim();
+            string? name = null;
+            if (gdi)
+            {
+                // number, start, type, sector size, file (perhaps quoted), offset
+                var rest = string.Join(' ', line.Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(4));
+                if (rest.Length == 0) continue;
+                name = rest.StartsWith('"') ? rest[1..rest.IndexOf('"', 1)] : rest.Split(' ')[0];
+            }
+            else if (line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = line[5..].Trim();
+                name = rest.StartsWith('"') ? rest[1..rest.IndexOf('"', 1)] : rest[..rest.LastIndexOf(' ')].Trim();
+            }
+            if (name != null && !tracks.Contains(name)) tracks.Add(name);
+        }
+        if (tracks.Count == 0) return null;
+        var text = new System.Text.StringBuilder();
+        long total = 0;
+        foreach (var track in tracks)
+        {
+            var path = Path.Combine(folder, track);
+            if (!File.Exists(path) || ContentKey(path) is not { } key) return null;
+            text.Append(key).Append('\n');
+            total += new FileInfo(path).Length;
+        }
+        return $"disc:{Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant()}:{total}";
+    }
+
     /// Fills in each game's SHA-256 (for matching the cloud library) and content key in the background, then takes
     /// out entries that are the same game as another (a renamed copy, a zipped copy, the same file in two folders).
     /// The entry kept is the favourite or most played; the files themselves are left alone.
@@ -696,7 +739,9 @@ public sealed class LibraryStore
         foreach (var game in Games.ToList())
         {
             if (!File.Exists(game.Path)) continue;
-            if (game.ContentKey == null && ContentKey(game.Path) is string key)
+            // A disc sheet's key from before disc keys is made again.
+            if ((game.ContentKey == null || IsDiscSheet(game.Path) && !game.ContentKey.StartsWith("disc:", StringComparison.Ordinal))
+                && ContentKey(game.Path) is string key)
             {
                 game.ContentKey = key;
                 changed = true;

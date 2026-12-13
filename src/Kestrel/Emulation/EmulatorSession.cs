@@ -226,14 +226,15 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         "mesen_libretro", "mesens_libretro", "clownmdemu_libretro", "mgba_libretro", "pcsx_rearmed_libretro", "melonds_libretro",
         "gearsystem_libretro", "mednafen_pce_fast_libretro", "stella_libretro", "handy_libretro", "mednafen_ngp_libretro",
         "mednafen_wswan_libretro", "mednafen_vb_libretro", "prosystem_libretro", "a5200_libretro", "pokemini_libretro", "bluemsx_libretro",
-        "gearcoleco_libretro", "freeintv_libretro",
+        "gearcoleco_libretro", "freeintv_libretro", "geolith_libretro",
     };
 
     public static bool RunAheadConsole(GameSystem system) => system is GameSystem.nes or GameSystem.snes or GameSystem.genesis
         or GameSystem.gb or GameSystem.gbc or GameSystem.gba or GameSystem.ps1 or GameSystem.nds or GameSystem.sg1000
         or GameSystem.masterSystem or GameSystem.gameGear or GameSystem.pcEngine or GameSystem.atari2600 or GameSystem.lynx
         or GameSystem.ngp or GameSystem.wonderSwan or GameSystem.virtualBoy or GameSystem.atari7800 or GameSystem.atari5200
-        or GameSystem.pokemonMini or GameSystem.msx or GameSystem.colecoVision or GameSystem.intellivision;
+        or GameSystem.pokemonMini or GameSystem.msx or GameSystem.colecoVision or GameSystem.intellivision
+        or GameSystem.neoGeo or GameSystem.segaCD;
 
     /// This game can be played online with Kestrel netplay: the same consoles and cores as run-ahead (their save states
     /// are quick and complete, and they run the same way on every PC).

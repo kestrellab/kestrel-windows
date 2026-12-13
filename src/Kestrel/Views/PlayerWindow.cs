@@ -2358,8 +2358,12 @@ public sealed class PlayerWindow : Window
     public Netplay.NetplayGame OnlineGame()
     {
         var game = _session.Game;
-        return new Netplay.NetplayGame(game.Title, game.System.ToString(), game.Sha256, game.ContentKey, game.SizeBytes, _session.CoreName,
-            _session.Core.EffectiveOptions()) { Build = Netplay.NetplayBuilds.For(_session.CoreName) };
+        var options = _session.Core.EffectiveOptions();
+        return new Netplay.NetplayGame(game.Title, game.System.ToString(), game.Sha256, game.ContentKey, game.SizeBytes, _session.CoreName, options)
+        {
+            Build = Netplay.NetplayBuilds.For(_session.CoreName),
+            Bios = Netplay.NetplayBios.For(game.System.ToString(), options),
+        };
     }
 
     /// A friend's device has none of this PC's build for the game: the first of this PC's own builds that everyone

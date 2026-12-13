@@ -15,6 +15,8 @@ public sealed record NetplayGame(string Title, string System, string? Sha256, st
 {
     /// Exactly which emulator it's played on (NetplayBuilds), from a host that says (welcome "v" 2); else only Core.
     public string? Build { get; init; }
+    /// The BIOS files the host's options use, with their SHA-256 (NetplayBios); empty when none.
+    public IReadOnlyList<(string Name, string Sha256)> Bios { get; init; } = Array.Empty<(string, string)>();
 
     public JsonObject ToJson()
     {
@@ -26,6 +28,12 @@ public sealed record NetplayGame(string Title, string System, string? Sha256, st
             ["size"] = SizeBytes, ["core"] = Core, ["options"] = options,
         };
         if (Build != null) json["build"] = Build;
+        if (Bios.Count > 0)
+        {
+            var bios = new JsonArray();
+            foreach (var (name, sha) in Bios) bios.Add(new JsonObject { ["name"] = name, ["sha256"] = sha });
+            json["bios"] = bios;
+        }
         return json;
     }
 
@@ -38,6 +46,11 @@ public sealed record NetplayGame(string Title, string System, string? Sha256, st
             o["size"]?.GetValue<long>() ?? 0, o["core"]?.ToString() ?? "", options)
         {
             Build = o["build"]?.ToString() is { } build && NetplayBuilds.Valid(build) ? build : null,
+            Bios = o["bios"] is JsonArray bios
+                ? bios.OfType<JsonObject>().Select(b => (b["name"]?.ToString() ?? "", b["sha256"]?.ToString() ?? ""))
+                    .Where(b => b.Item1.Length is > 0 and < 64 && !b.Item1.Contains('/') && !b.Item1.Contains('\\') && !b.Item1.Contains("..")
+                        && b.Item2.Length == 64 && b.Item2.All(Uri.IsHexDigit)).Take(8).ToList()
+                : Array.Empty<(string, string)>(),
         };
     }
 }
@@ -219,9 +232,11 @@ public sealed class NetplaySession : IDisposable
     }
 
     /// The joiner can't play the host's game (not in its library, another core): tells the host why, and stops.
-    public async Task DeclineAsync(string why)
+    public async Task DeclineAsync(string why, string? code = null)
     {
-        if (_hostLobbyId != null) await _lobby.SignalAsync(_hostLobbyId, new JsonObject { ["kind"] = "no", ["why"] = why });
+        var no = new JsonObject { ["kind"] = "no", ["why"] = why };
+        if (code != null) no["code"] = code;
+        if (_hostLobbyId != null) await _lobby.SignalAsync(_hostLobbyId, no);
         Dispose();
     }
 

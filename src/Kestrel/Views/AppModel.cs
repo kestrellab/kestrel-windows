@@ -1119,6 +1119,13 @@ public sealed partial class AppModel
         }
         while (true)
         {
+            // The same BIOS as the host's, for the host's options (section 2 of the shared design).
+            if (wanted.Bios.Count > 0 && !Netplay.NetplayBios.Matches(wanted.System, wanted.Options, wanted.Bios))
+            {
+                await joined.session.DeclineAsync("their BIOS differs from yours, or they have none", "bios");
+                Window.ShowToast($"To join, you need the same {game.System.Name()} BIOS as your friend ({string.Join(", ", wanted.Bios.Select(b => b.Name))}) in System files");
+                return;
+            }
             var core = CoreCatalog.CorePath(game) is string dll ? Path.GetFileNameWithoutExtension(dll) : "";
             // Their core, for this game and this time only, when this PC has it: the player's own choice stays. The
             // name comes from the other player, so only one this build lists for the console is taken, as our own

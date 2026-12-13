@@ -15,7 +15,7 @@ public static class NetplayBuilds
     {
         "mesen_libretro", "mesens_libretro", "clownmdemu_libretro", "mgba_libretro", "gearsystem_libretro", "mednafen_pce_fast_libretro",
         "mednafen_ngp_libretro", "mednafen_wswan_libretro", "handy_libretro", "mednafen_vb_libretro", "prosystem_libretro",
-        "stella_libretro", "gearcoleco_libretro", "freeintv_libretro", "a5200_libretro",
+        "stella_libretro", "gearcoleco_libretro", "freeintv_libretro", "a5200_libretro", "geolith_libretro",
     };
 
     public static bool Shared(string core) => SharedCores.Contains(core);
