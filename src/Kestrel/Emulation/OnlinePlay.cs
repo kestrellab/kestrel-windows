@@ -469,10 +469,13 @@ public static class OnlinePlay
 
     // MARK: Launch
 
-    /// The variables the patched cores read (flycast-0003, dolphin-0010). Every launch sets or clears all of them, so
-    /// nothing from an earlier game carries over.
+    /// The variables the patched cores read (flycast-0003, dolphin-0010, dolphin-0011). Every launch sets or clears all
+    /// of them, so nothing from an earlier game carries over. KESTREL_NETPLAY_RTC (the host's clock, seconds since 1970)
+    /// and KESTREL_NETPLAY_GCI_A (the host's saves as slot A's GCI folder) are for a GameCube match started the
+    /// large-console way (docs/online-cores.md section 4, message 20); until then they are always cleared.
     public static readonly string[] EnvironmentNames =
-        { "KESTREL_DC_NETWORK", "KESTREL_BBA_DNS", "KESTREL_BBA_XLINK_IP", "KESTREL_WFC_DNS", "KESTREL_WFC_GECKO_DIR", "KESTREL_PPSSPP_ADHOC_SERVER" };
+        { "KESTREL_DC_NETWORK", "KESTREL_BBA_DNS", "KESTREL_BBA_XLINK_IP", "KESTREL_WFC_DNS", "KESTREL_WFC_GECKO_DIR", "KESTREL_PPSSPP_ADHOC_SERVER",
+          "KESTREL_NETPLAY_RTC", "KESTREL_NETPLAY_GCI_A" };
 
     /// What one game starts with: core options for its core, and the environment the core reads.
     public sealed record Launch(bool IsOn, Dictionary<string, string> Options, Dictionary<string, string?> Environment, string? Username = null);
