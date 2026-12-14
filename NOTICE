@@ -95,8 +95,9 @@ touchHLE             iPhone OS games (a separate      MPL-2.0          github.co
                      MPL-2.0) with emulators/patches/touchhle-*.patch, SDL 2 (zlib) and stb (MIT or public
                      domain). The libraries the games run on: zlib, SQLite and libxml2 built from source
                      (build-touchhle-guest-libs.sh); libstdc++ and libgcc_s (GPL-2.0+) from Apple's iPhoneOS
-                     4.0 SDK as touchHLE ships them, with their licences in emulators\touchhle and their source
-                     at opensource.apple.com (libstdcxx-39, gcc-5664)
+                     4.0 SDK as touchHLE ships them, with their licences in emulators\touchhle; their source
+                     (Apple's libstdcxx-39 and gcc-5664, unchanged) is at
+                     github.com/kestrellab/kestrel-third-party-source/releases/tag/touchhle-guest-libs
 Cemu                 Wii U (a separate program in     MPL-2.0          github.com/cemu-project/Cemu
                      emulators\cemu)                                   at fa7a265e0370d7d740917b1b5a23bae7978133c4
                      with emulators/patches/cemu-*.patch
