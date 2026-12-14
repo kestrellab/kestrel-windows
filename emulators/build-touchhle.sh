@@ -9,7 +9,7 @@
 #   libz, libsqlite3, libxml2: built from source by build-touchhle-guest-libs.sh, read from build/touchhle-guest.
 #   libstdc++.6.0.9 and libgcc_s.1: taken as they are from the emulator's source (from Apple's iPhoneOS 4.0 SDK, GPL v2
 #   or later; they can't practically be rebuilt). The owner allowed them with their licences and a copy of their
-#   source, which Kestrel Lab keeps (SOURCE.txt says where).
+#   source, kept at github.com/kestrellab/kestrel-third-party-source.
 # Output: build/emulators/touchhle (touchHLE.exe, dylibs, fonts, default options, licences, SOURCE.txt).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -65,6 +65,7 @@ Guest libraries in dylibs/:
     https://github.com/apple-oss-distributions/libstdcxx/tree/libstdcxx-39
   libgcc_s.1.dylib (GPL v2 or later, COPYING.libgcc): Apple's gcc-5664,
     https://github.com/apple-oss-distributions/gcc/tree/gcc-5664
-  Kestrel Lab keeps a copy of both sources (libstdcxx-39.tar.gz, gcc-5664.tar.gz) with its releases.
+  Kestrel Lab keeps a copy of both sources (libstdcxx-39.tar.gz, gcc-5664.tar.gz):
+    https://github.com/kestrellab/kestrel-third-party-source/releases/tag/touchhle-guest-libs
 EOF
 ls -la "$out" "$out/dylibs"
