@@ -287,11 +287,71 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     }
     private int _netLoads;
     (int buttons, short lx, short ly, short rx, short ry) Netplay.INetplayGame.LocalInput() =>
-        (WithKeypad(0, ButtonsFor(0)), _pad.Axis(0, 0, 0), _pad.Axis(0, 0, 1), _pad.Axis(0, 1, 0), _pad.Axis(0, 1, 1));
+        (WithTriggers(WithKeypad(0, ButtonsFor(0))), _pad.Axis(0, 0, 0), _pad.Axis(0, 0, 1), _pad.Axis(0, 1, 0), _pad.Axis(0, 1, 1));
+
+    // MARK: Trigger depth
+
+    /// GameCube: how far L and R are pressed, which Dolphin reads as analog buttons. A button the player maps to a
+    /// trigger presses it fully; the controller's own triggers give their depth, a light press included.
+    private short GameAnalogButton(int port, int id)
+    {
+        if (Game.System != GameSystem.gamecube || id is not (ControllerManager.RetroL2 or ControllerManager.RetroR2)) return 0;
+        if (Netplay is { Active: true } net)
+        {
+            // Online, the depth travels in buttons bits 16-31 (docs/online-cores.md section 3): L in 16-23, R in 24-31.
+            var depth = (net.Buttons(port) >> (id == ControllerManager.RetroL2 ? 16 : 24)) & 0xFF;
+            return depth == 255 ? (short)32767 : (short)(depth * 128);
+        }
+        return TriggerDepth(port, id);
+    }
+
+    private short TriggerDepth(int port, int id)
+    {
+        const short threshold = 16384;
+        var raw = _pad.PadButtons(port);
+        // Both triggers held for rewind (Settings) press neither.
+        if (port == 0 && TriggerRewind && (raw & BothTriggers) == BothTriggers) return 0;
+        var table = _padTable;
+        var want = 1 << id;
+        var depth = 0;
+        for (var bit = 0; bit < table.Length; bit++)
+        {
+            if ((table[bit] & want) == 0) continue;
+            var held = (raw & (1 << bit)) != 0;
+            var side = bit == ControllerManager.RetroL2 ? 0 : bit == ControllerManager.RetroR2 ? 1 : -1;
+            if (side >= 0)
+            {
+                // The trigger's own depth; held without it (a keyboard key) is a full press.
+                var axis = _pad.Trigger(port, side);
+                depth = Math.Max(depth, held && axis <= threshold ? 32767 : axis);
+            }
+            else if (held) depth = 32767;
+        }
+        // The game's buttons say L2 or R2 by some other way (a key with no pad behind it): a full press.
+        if (depth == 0 && (ButtonsAlreadyRead(port) & want) != 0) depth = 32767;
+        return (short)depth;
+    }
+
+    /// The buttons this player's game last read, without reading them again (Start's hold-for-menu counts reads).
+    private int ButtonsAlreadyRead(int port) => port is >= 0 and < 4 ? _lastButtons[port] : 0;
+    private readonly int[] _lastButtons = new int[4];
+
+    /// Player 1's trigger depth for an online GameCube game, as 0 to 255 in bits 16-31; 32767 is sent as 255.
+    private int WithTriggers(int buttons)
+    {
+        if (Game.System != GameSystem.gamecube) return buttons;
+        static int Byte(short depth) => depth >= 32767 ? 255 : Math.Clamp(depth / 128, 0, 255);
+        return (buttons & 0xFFFF) | Byte(TriggerDepth(0, ControllerManager.RetroL2)) << 16 | Byte(TriggerDepth(0, ControllerManager.RetroR2)) << 24;
+    }
     byte[] Netplay.INetplayGame.MemoryPieceHash(int piece, int pieces) => Core.SystemRamPieceHash(piece, pieces);
     double Netplay.INetplayGame.Fps => Core.AvInfo.Timing.Fps > 0 ? Core.AvInfo.Timing.Fps : 60;
 
-    private int GameButtons(int port) => Netplay is { Active: true } net ? net.Buttons(port) : WithKeypad(port, ButtonsFor(port));
+    private int GameButtons(int port)
+    {
+        var buttons = Netplay is { Active: true } net ? net.Buttons(port) : WithKeypad(port, ButtonsFor(port));
+        if (port is >= 0 and < 4) _lastButtons[port] = buttons;
+        return buttons;
+    }
 
     /// Player 1's keypad keys held on this PC (Keypads), as buttons bits 16-27.
     private int WithKeypad(int port, int buttons) => port == 0 && Game.System.InButtons() ? buttons | Kestrel.Controller.Keypads.Held : buttons;
@@ -585,6 +645,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 core.Buttons = session.GameButtons;
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = session.GameAxis;
+                core.AnalogButton = session.GameAnalogButton;
                 core.UsesComputerInput = game.System.HasKeyboard() || game.System.UsesMouse();
                 // Online, only the controllers' buttons travel, so a keypad key would put the games out of step.
                 core.UsesKeypad = game.System.HasKeypad() && !online.IsOn;

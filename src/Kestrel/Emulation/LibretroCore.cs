@@ -271,6 +271,9 @@ public sealed unsafe class LibretroCore : IDisposable
     /// Which buttons each player holds (bit per retro joypad id), and analog sticks (port, stick, axis).
     public Func<int, int> Buttons = _ => 0;
     public Func<int, int, int, short> Axis = (_, _, _) => 0;
+    /// A button's depth for cores that read buttons as analog (RETRO_DEVICE_INDEX_ANALOG_BUTTON): Dolphin's GameCube
+    /// triggers, L2 and R2. 0 to 32767.
+    public Func<int, int, short> AnalogButton = (_, _) => 0;
 
     public static LibretroCore Load(string dllPath, string systemDirectory, string saveDirectory)
     {
@@ -1273,6 +1276,7 @@ public sealed unsafe class LibretroCore : IDisposable
                 if (id == JoypadMask) return (short)(buttons & 0xFFFF);
                 return id < 32 && (buttons & (1 << (int)id)) != 0 ? (short)1 : (short)0;
             case DeviceAnalog:
+                if (index == 2) return id < 16 ? core.AnalogButton((int)port, (int)id) : (short)0;
                 return index < 2 && id < 2 ? core.Axis((int)port, (int)index, (int)id) : (short)0;
             case DeviceKeyboard when core.UsesComputerInput || core.UsesKeypad && port == 0:
                 return Computer.Key(id);

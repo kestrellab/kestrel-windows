@@ -48,6 +48,8 @@ public sealed class ControllerManager
     private readonly ManualResetEventSlim _ready = new();
     private readonly int[] _gameButtons = new int[MaxPlayers];
     private readonly short[,] _gameAxes = new short[MaxPlayers, 4];
+    /// How far each player's left and right triggers are pressed, 0 to 32767 (SDL's trigger axes).
+    private readonly short[,] _gameTriggers = new short[MaxPlayers, 2];
     private volatile int _keyboardButtons;
     private bool _sdlReady;
 
@@ -153,6 +155,13 @@ public sealed class ControllerManager
     public int KeyboardButtons => _keyboardButtons;
 
     /// Analog stick value: index 0 left, 1 right; axis 0 x, 1 y.
+    /// How far a player's trigger is pressed (side 0 left, 1 right), 0 to 32767.
+    public short Trigger(int port, int side)
+    {
+        if (port < 0 || port >= MaxPlayers || side is < 0 or > 1) return 0;
+        lock (_gameAxes) return _gameTriggers[port, side];
+    }
+
     public short Axis(int port, int index, int axis)
     {
         if (port < 0 || port >= MaxPlayers) return 0;
@@ -454,8 +463,11 @@ public sealed class ControllerManager
         var buttons = 0;
         void Set(int id, bool on) { if (on) buttons |= 1 << id; }
         bool up = Down(Sdl.Button.DpadUp), down = Down(Sdl.Button.DpadDown), left = Down(Sdl.Button.DpadLeft), right = Down(Sdl.Button.DpadRight);
-        var leftTrigger = Sdl.SDL_GameControllerGetAxis(pad, Sdl.Axis.TriggerLeft) > threshold;
-        var rightTrigger = Sdl.SDL_GameControllerGetAxis(pad, Sdl.Axis.TriggerRight) > threshold;
+        var leftDepth = Math.Max((short)0, Sdl.SDL_GameControllerGetAxis(pad, Sdl.Axis.TriggerLeft));
+        var rightDepth = Math.Max((short)0, Sdl.SDL_GameControllerGetAxis(pad, Sdl.Axis.TriggerRight));
+        lock (_gameAxes) { _gameTriggers[port, 0] = leftDepth; _gameTriggers[port, 1] = rightDepth; }
+        var leftTrigger = leftDepth > threshold;
+        var rightTrigger = rightDepth > threshold;
         var wii = ActiveSystem == Models.GameSystem.wii;
         switch (kind)
         {
