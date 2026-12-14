@@ -86,7 +86,7 @@ public sealed class NetplaySession : IDisposable
     private const byte MsgHello = 10, MsgBegin = 12, MsgChunk = 13, MsgReady = 14, MsgGo = 15, MsgCheck = 16, MsgResync = 17, MsgLeave = 18, MsgMemory = 21;
     /// Consoles checked by their memory (message 21, docs/online-cores.md "21 memory, exactly", the same in all three
     /// apps) instead of a fingerprint of their state (16): one piece of memory a frame, 120 pieces to a check.
-    private static bool ByMemory(string? system) => system is "ps1" or "intellivision";
+    private static bool ByMemory(string? system) => system is "ps1" or "intellivision" or "neoGeo" or "segaCD";
     private bool ChecksMemory => ByMemory(Game?.System);
     private System.Security.Cryptography.IncrementalHash _memoryHash = System.Security.Cryptography.IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
     private int _memoryFrame = -1;
