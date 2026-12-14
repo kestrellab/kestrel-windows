@@ -109,7 +109,7 @@ public sealed class HostedWindowGame : IHostedGame
                 var windows = TopWindows(ProcessTree());
                 if (_window == IntPtr.Zero)
                 {
-                    var game = windows.Where(w => !IsDialog(w)).OrderByDescending(Area).FirstOrDefault();
+                    var game = windows.Where(w => !IsDialog(w, SmallScreen)).OrderByDescending(Area).FirstOrDefault();
                     if (game != IntPtr.Zero && Area(game) >= 320 * 200) Adopt(game);
                     else if (_clock.Elapsed - started > BootLimit) { End($"{EmulatorName} didn't start the game within {BootLimit.TotalSeconds:0} seconds, so Kestrel Lab closed it.", kill: true); return; }
                 }
@@ -205,12 +205,17 @@ public sealed class HostedWindowGame : IHostedGame
         Native.GetWindowRect(window, out var r) ? (long)(r.Right - r.Left) * (r.Bottom - r.Top) : 0;
 
     /// A message box or a small owned window, as opposed to the game's window.
-    private static bool IsDialog(IntPtr window)
+    private static bool IsDialog(IntPtr window, bool smallScreen = false)
     {
         if (Native.ClassName(window) == "#32770") return true;
         if (Native.GetWindow(window, 4 /* owner */) != IntPtr.Zero) return true;
+        // An old iPhone game's window is 320 x 480 (or 480 x 320): small is its own size there, not a dialog's.
+        if (smallScreen) return false;
         return Native.GetWindowRect(window, out var r) && (r.Right - r.Left < 640 || r.Bottom - r.Top < 360);
     }
+
+    /// The emulator's game window may be smaller than a dialog (touchHLE: an iPhone's 320 x 480 screen).
+    private bool SmallScreen => _emulator.System == GameSystem.iphoneOS;
 
     /// The window's title and the text of its labels (a Win32 message box keeps its message in a static control).
     private static string WindowText(IntPtr window)

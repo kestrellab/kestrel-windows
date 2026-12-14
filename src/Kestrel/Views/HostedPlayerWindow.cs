@@ -598,7 +598,7 @@ public sealed class HostedPlayerWindow : Window
         _needsRestart = false;
         _root.Children.Remove(_loading!);
         _loading = new GameLoadingView(Game, "Restarting", immediate: true);
-        _root.Children.Insert(_root.Children.IndexOf(_layer), _loading);
+        PutLoading();
         var old = _game;
         _started = false;
         var ending = Task.Run(old.Dispose);
@@ -689,6 +689,14 @@ public sealed class HostedPlayerWindow : Window
         _toastTimer.Start();
     }
 
+    /// The loading screen under the game's layer when it's there (it isn't if the game never got a window), else on top.
+    private void PutLoading()
+    {
+        var under = _root.Children.IndexOf(_layer);
+        if (under >= 0) _root.Children.Insert(under, _loading!);
+        else _root.Children.Add(_loading!);
+    }
+
     // MARK: Closing
 
     /// The emulator ends first (its window must outlive it), behind the loading screen; then the window closes.
@@ -709,7 +717,7 @@ public sealed class HostedPlayerWindow : Window
         _view.IsVisible = false;
         if (_loading != null) _root.Children.Remove(_loading);
         _loading = new GameLoadingView(Game, "Closing", immediate: true);
-        _root.Children.Insert(_root.Children.IndexOf(_layer), _loading);
+        PutLoading();
         var game = _game;
         var ending = Task.Run(() =>
         {
