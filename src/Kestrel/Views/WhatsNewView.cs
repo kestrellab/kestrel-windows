@@ -16,13 +16,11 @@ public sealed class WhatsNewView : IPage
     private static readonly (string glyph, string title, string detail)[] Items =
     {
         (Icons.Controller, "Old iPhone games",
-            "A new iPhone OS console plays iPhone and iPod touch games from 2008 to 2011 through touchHLE: add your own unencrypted .ipa files or .app folders. Many games don't run yet."),
-        (Icons.Wifi, "PlayStation online, with phones too",
-            "PlayStation games can be played online between PCs, iPhones and Android phones. When a phone joins, the PC offers to start the game again in the mode phones use, just for that session; the host's memory card goes along, so everyone plays from the same saves."),
-        (Icons.Photo, "Texture packs and manuals in Cloud Sync",
-            "Cloud Sync settings have switches for HD texture packs and manuals. A pack or manual your other device already has isn't sent again, and one that comes from another device goes straight where the emulator or the game page finds it. Over Wi-Fi, the PC lets the phone know which packs it already has, so they're never sent over twice."),
-        (Icons.Key, "System files with Google Drive",
-            "When the sync folder is in Google Drive, your own BIOS and system files go up with every sync and come down to this PC by themselves. Only files the PC doesn't have yet come in; nothing is replaced."),
+            "A new iPhone OS console plays iPhone and iPod touch games from 2008 to 2011 through touchHLE: add your own unencrypted .ipa files or .app folders. Games made for the iPad too start as iPad games, the mouse taps the screen, and leaving a game brings you back to the library. Many games don't run yet."),
+        (Icons.Cloud, "iPhone OS saves in Cloud Sync",
+            "Saves from old iPhone games go between this PC and your phone with Cloud Sync, like your other saves."),
+        (Icons.Photo, "A new Cinema look",
+            "The Cinema home style shows the game you're on as a wide picture across the top of the library, fading behind its title and Play button."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
