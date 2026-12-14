@@ -29,7 +29,7 @@ public sealed class CoverPickerView : IPage
     {
         _app = app;
         _game = game;
-        _query = new TextBox { Text = game.DisplayTitle, MinWidth = 320, Watermark = "Game name" };
+        _query = new TextBox { Text = CoverArt.SearchName(game.DisplayTitle), MinWidth = 320, Watermark = "Game name" };
         _query.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) { e.Handled = true; Search(); } };
         _state = KTheme.Body("", 13, opacity: 0.65).With(t => t.TextWrapping = TextWrapping.Wrap);
 

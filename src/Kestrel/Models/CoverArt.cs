@@ -29,7 +29,7 @@ public static class CoverArt
     private static string WideMissPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-wide2.none");
 
     public static bool NeedsWide(Game game, bool retryMisses = false) => !File.Exists(WidePath(game)) && !Declined(game)
-        && !(!retryMisses && File.Exists(WideMissPath(game)) && DateTime.UtcNow - File.GetLastWriteTimeUtc(WideMissPath(game)) < TimeSpan.FromDays(14));
+        && !(!retryMisses && RecentMiss(WideMissPath(game)));
 
     /// Looks up wide art for a game. A miss is remembered only when SteamGridDB answered.
     public static async Task<Outcome> FetchWideAsync(Game game, CancellationToken cancel = default)
@@ -56,7 +56,7 @@ public static class CoverArt
     private static string PortraitMissPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-portrait.none");
 
     public static bool NeedsPortrait(Game game, bool retryMisses = false) => !File.Exists(PortraitPath(game)) && !Declined(game)
-        && !(!retryMisses && File.Exists(PortraitMissPath(game)) && DateTime.UtcNow - File.GetLastWriteTimeUtc(PortraitMissPath(game)) < TimeSpan.FromDays(14))
+        && !(!retryMisses && RecentMiss(PortraitMissPath(game)))
         && !OwnPictures(game).Any(File.Exists) && Aspect(Load(game)) > 1.1;
 
     public static async Task<Outcome> FetchPortraitAsync(Game game, CancellationToken cancel = default)
@@ -189,7 +189,14 @@ public static class CoverArt
     }
 
     // "-3": SteamGridDB joined as a source (and build 120's key didn't work), so games missed before are looked up again.
-    private static string MissedFile => Path.Combine(IndexFolder, "missed-3.json");
+    // "-4": names lose their version and leftover extension before SteamGridDB is asked, so misses are tried again.
+    private static string MissedFile => Path.Combine(IndexFolder, "missed-4.json");
+
+    /// Wide and upright misses remembered before names were cleaned for SteamGridDB don't count.
+    private static readonly DateTime MissesCleanedAt = new(2026, 12, 14, 6, 0, 0, DateTimeKind.Utc);
+
+    private static bool RecentMiss(string path) => File.Exists(path) && File.GetLastWriteTimeUtc(path) is var at
+        && at > MissesCleanedAt && DateTime.UtcNow - at < TimeSpan.FromDays(14);
 
     /// Games looked up in the last two weeks and not found.
     public static HashSet<Guid> Missed()
@@ -292,9 +299,16 @@ public static class CoverArt
     /// The title without region and version tags; then, for SteamGridDB, without a copy number a file name picked up
     /// ("Mario Kart 8 Deluxe 2"). That second try only runs when SteamGridDB knows no game by the whole title, so a
     /// real sequel ("Super Mario Bros. 3") is always found by its own name first; and it still has to be an exact name.
+    /// The name to search by: without region tags, version or a leftover extension ("Flappy Bird v1.1" is "Flappy Bird").
+    public static string SearchName(string title) => TitleTries(title).FirstOrDefault() ?? title;
+
     private static IEnumerable<string> TitleTries(string title)
     {
         var clean = Regex.Replace(title, @"\s*[\(\[][^\)\]]*[\)\]]", "").Trim();
+        // Names taken from files keep what the file name carried: a version ("Flappy Bird v1.1", "Mario Kart World
+        // v1.9.0") or a second extension ("Curious George.xiso"). SteamGridDB knows the game by its name alone.
+        clean = Game.WithoutLeftoverExtension(clean) ?? clean;
+        clean = Regex.Replace(clean, @"[\s_-]+(v|ver\.?|version\s?|rev\s?)\d+(\.\d+)*[a-z]?$", "", RegexOptions.IgnoreCase).Trim();
         if (clean.Length > 0) yield return clean;
         var shorter = Regex.Replace(clean, @"\s+\d$", "");
         if (shorter != clean && shorter.Length > 0) yield return shorter;
