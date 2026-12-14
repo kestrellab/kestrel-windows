@@ -32,6 +32,12 @@ public static class ConsoleStorage
         public override bool Matches(string name) => name.Length is >= 1 and <= 32 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
     }
 
+    /// An iPhone app's bundle ID (com.example.game), the name touchHLE gives its save folder.
+    private sealed record BundleId : Part
+    {
+        public override bool Matches(string name) => SafeName(name) && name.Length <= 155 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_');
+    }
+
     private sealed record Rule(string Id, string Title, string Root, Part[] Path, bool SingleFile);
 
     private static readonly Rule[] Rules =
@@ -43,6 +49,8 @@ public static class ConsoleStorage
         new("wiiu", "Wii U save", "Emulators/Cemu/mlc01/usr/save", new Part[] { new OneOf(new[] { "00050000", "00050002", "0005000c", "0005000e" }), new Hex(8) }, false),
         new("gc-card", "GameCube memory card", "Saves/User/GC", new Part[] { new ExtensionOf(new[] { "raw", "gcp" }) }, true),
         new("gc-gci", "GameCube save", "Saves/User/GC", new Part[] { new AnyName(), new AnyName(), new ExtensionOf(new[] { "gci" }) }, true),
+        // touchHLE keeps each old iPhone game's whole sandbox (Documents, Library/Preferences…) by bundle ID.
+        new("iphoneos-save", "iPhone OS save", "Emulators/touchHLE/Saves", new Part[] { new BundleId() }, false),
         new("wii", "Wii save", "Saves/User/Wii/title", new Part[] { new OneOf(new[] { "00010000", "00010001", "00010004", "00010005" }), new Hex(8), new Literal("data") }, false),
     };
 
