@@ -354,6 +354,10 @@ public sealed class LibraryStore
         try
         {
             store.Games = AtomicFile.ReadJson<List<Game>>(AppPaths.LibraryFile, Options, "library") ?? new();
+            // Titles added with a second extension still on them ("Curious George.xiso") lose it.
+            var leftover = store.Games.Where(g => Game.WithoutLeftoverExtension(g.Title) != null).ToList();
+            foreach (var game in leftover) game.Title = Game.WithoutLeftoverExtension(game.Title)!;
+            if (leftover.Count > 0) store.Save();
             // Switch updates and DLC listed as games by earlier versions go with their games instead.
             var addOns = store.Games.Where(g => g.System is GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 && SwitchContent.IsAddOn(g.Path)).ToList();
             if (addOns.Count > 0)

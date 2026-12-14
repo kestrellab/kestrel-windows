@@ -85,11 +85,25 @@ public sealed class Game
     }
 
     /// Turns "Some_Game (USA) [!].iso" into "Some Game" (RomIdentifier.cleanTitle).
+    private static readonly string[] InnerExtensions = { ".nkit", ".xiso", ".iso", ".cso", ".gcm", ".wbfs" };
+
+    private static string? InnerExtension(string name) =>
+        InnerExtensions.FirstOrDefault(e => name.Length > e.Length && name.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+
+    /// A title an earlier version made with an extension still on it ("Curious George.xiso"), without it; null if none.
+    public static string? WithoutLeftoverExtension(string title)
+    {
+        if (InnerExtension(title) == null) return null;
+        while (InnerExtension(title) is { } inner) title = title[..^inner.Length];
+        return title.Trim();
+    }
+
     public static string CleanTitle(string path)
     {
         var name = global::System.IO.Path.GetFileNameWithoutExtension(path);
         var original = name;
-        if (name.EndsWith(".nkit", StringComparison.OrdinalIgnoreCase)) name = name[..^5];
+        // A second extension left on the name: "Game.nkit.iso", "Game (USA).xiso.iso".
+        while (InnerExtension(name) is { } inner) name = name[..^inner.Length];
         name = Regex.Replace(name, @"\s*[\(\[][^\)\]]*[\)\]]", "");
         name = name.Replace("_", " ");
         name = Regex.Replace(name, @"\s{2,}", " ");
