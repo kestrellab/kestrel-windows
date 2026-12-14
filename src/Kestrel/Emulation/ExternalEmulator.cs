@@ -161,9 +161,9 @@ public sealed class ExternalEmulator
             info.WorkingDirectory = DataFolder;
             info.ArgumentList.Add(ConsoleFolders.IsIphoneApp(game.Path) ? Path.GetDirectoryName(game.Path)! : game.Path);
             // A PC screen is big: a game made for the iPad too runs as one (768 x 1024; touchHLE ignores this for a game
-            // that isn't), at twice the resolution so it stays sharp when Kestrel Lab fills the window with it.
+            // that isn't). No --scale-hack: games that size their scene by the screen draw it zoomed in (Flappy Bird
+            // showed only its ground).
             info.ArgumentList.Add("--device-family=ipad");
-            info.ArgumentList.Add("--scale-hack=2");
         }
         else if (System == GameSystem.vita)
         {
