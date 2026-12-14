@@ -106,7 +106,15 @@ public sealed class HostedWindowGame : IHostedGame
                         ? null : $"{EmulatorName} closed straight away (exit code {code}). Its log is in the data folder, under Emulators\\{EmulatorName}.", kill: false);
                     return;
                 }
-                var windows = TopWindows(ProcessTree());
+                // touchHLE is started hidden (it's a console program) and SDL shows its window only once, so that window
+                // stays hidden: it's taken in all the same (Adopt shows it).
+                var windows = TopWindows(ProcessTree(), SmallScreen && _window == IntPtr.Zero ? "SDL_app" : null);
+                // Leaving the game (Home, Esc) takes touchHLE to its own game list, titled "Kestrel Lab …": the game is over.
+                if (SmallScreen && _window != IntPtr.Zero && windows.Append(_window).Any(w => Native.Text(w).StartsWith("Kestrel Lab", StringComparison.Ordinal)))
+                {
+                    End(null, kill: true);
+                    return;
+                }
                 if (_window == IntPtr.Zero)
                 {
                     var game = windows.Where(w => !IsDialog(w, SmallScreen)).OrderByDescending(Area).FirstOrDefault();
@@ -195,7 +203,8 @@ public sealed class HostedWindowGame : IHostedGame
         Native.SetWindowLongPtrW(window, -20, new IntPtr(ex));
         Native.SetParent(window, _host);
         Native.SetWindowPos(window, IntPtr.Zero, 0, 0, _width, _height, 0x0020 | 0x0004 | 0x0040); // frame changed, no z-order, show
-        Native.EnableWindow(window, false);
+        // The mouse is a finger in an old iPhone game (touchHLE reads the left button as a touch), so its window takes it.
+        if (!SmallScreen) Native.EnableWindow(window, false);
         _window = window;
         Log.Write($"{EmulatorName}: game window taken in ({Native.ClassName(window)})");
         FirstFrame?.Invoke();
@@ -252,13 +261,14 @@ public sealed class HostedWindowGame : IHostedGame
         return ids;
     }
 
-    private static List<IntPtr> TopWindows(HashSet<uint> processes)
+    /// `hiddenClass`: windows of this class count while still hidden.
+    private static List<IntPtr> TopWindows(HashSet<uint> processes, string? hiddenClass = null)
     {
         var found = new List<IntPtr>();
         Native.EnumWindows((window, _) =>
         {
             Native.GetWindowThreadProcessId(window, out var id);
-            if (processes.Contains(id) && Native.IsWindowVisible(window)) found.Add(window);
+            if (processes.Contains(id) && (Native.IsWindowVisible(window) || hiddenClass != null && Native.ClassName(window) == hiddenClass)) found.Add(window);
             return true;
         }, IntPtr.Zero);
         return found;
