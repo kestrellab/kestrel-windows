@@ -106,9 +106,9 @@ public sealed class HostedWindowGame : IHostedGame
                         ? null : $"{EmulatorName} closed straight away (exit code {code}). Its log is in the data folder, under Emulators\\{EmulatorName}.", kill: false);
                     return;
                 }
-                // touchHLE is started hidden (it's a console program) and SDL shows its window only once, so that window
-                // stays hidden: it's taken in all the same (Adopt shows it).
-                var windows = TopWindows(ProcessTree(), SmallScreen && _window == IntPtr.Zero ? "SDL_app" : null);
+                // touchHLE and Xenia are started hidden (console programs) and show their window only once, so it stays
+                // hidden: it's taken in all the same (Adopt shows it).
+                var windows = TopWindows(ProcessTree(), _window == IntPtr.Zero ? HiddenGameWindow : null);
                 // Leaving the game (Home, Esc) takes touchHLE to its own game list, titled "Kestrel Lab …": the game is over.
                 if (SmallScreen && _window != IntPtr.Zero && windows.Append(_window).Any(w => Native.Text(w).StartsWith("Kestrel Lab", StringComparison.Ordinal)))
                 {
@@ -302,6 +302,14 @@ public sealed class HostedWindowGame : IHostedGame
         if (smallScreen) return false;
         return Native.GetWindowRect(window, out var r) && (r.Right - r.Left < 640 || r.Bottom - r.Top < 360);
     }
+
+    /// The class of the emulator's game window when it stays hidden after a hidden start.
+    private string? HiddenGameWindow => _emulator.System switch
+    {
+        GameSystem.iphoneOS => "SDL_app",
+        GameSystem.xbox360 => "XeniaWindowClass",
+        _ => null,
+    };
 
     /// The emulator's game window may be smaller than a dialog (touchHLE: an iPhone's 320 x 480 screen).
     private bool SmallScreen => _emulator.System == GameSystem.iphoneOS;
