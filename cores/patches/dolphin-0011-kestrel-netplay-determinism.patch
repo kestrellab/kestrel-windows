@@ -1,0 +1,139 @@
+Kestrel Lab netplay (GameCube, lockstep): a shared clock (KESTREL_NETPLAY_RTC, the host's time) for the RTC,
+the default SRAM and the memory card's format time, and the host's saves in a GCI folder for slot A
+(KESTREL_NETPLAY_GCI_A). Unset, nothing changes. The Android app's dolphin-0010-kestrel-netplay-determinism, made
+to build with MSVC: the variables are read from the live process environment (Common::KestrelWFC::Env, dolphin-0010).
+
+diff --git a/Source/Core/Core/HW/EXI/EXI.cpp b/Source/Core/Core/HW/EXI/EXI.cpp
+index 144fdd5..8a1c44e 100644
+--- a/Source/Core/Core/HW/EXI/EXI.cpp
++++ b/Source/Core/Core/HW/EXI/EXI.cpp
+@@ -4,9 +4,11 @@
+ #include "Core/HW/EXI/EXI.h"
+ 
+ #include <array>
++#include <cstdlib>
+ #include <memory>
+ 
+ #include "Common/ChunkFile.h"
++#include "Common/KestrelWFC.h"
+ #include "Common/CommonTypes.h"
+ #include "Common/IOFile.h"
+ 
+@@ -27,6 +29,15 @@
+ 
+ namespace ExpansionInterface
+ {
++// Kestrel Lab netplay: the host's clock (seconds since 1970) both players start from, or 0 outside a match. Read from
++// the live process environment (Common/KestrelWFC.h), since on Windows the C runtime's copy misses what the frontend
++// sets just before a game.
++static u64 NetplayClock()
++{
++  const std::string value = Common::KestrelWFC::Env("KESTREL_NETPLAY_RTC");
++  return !value.empty() ? std::strtoull(value.c_str(), nullptr, 10) : 0;
++}
++
+ ExpansionInterfaceManager::ExpansionInterfaceManager(Core::System& system) : m_system(system)
+ {
+ }
+@@ -110,6 +121,12 @@ void ExpansionInterfaceManager::Init(const Sram* override_sram)
+     sram = *override_sram;
+     m_using_overridden_sram = true;
+   }
++  else if (NetplayClock() != 0)
++  {
++    // Kestrel Lab netplay: both players start from the console's default SRAM, which is never written back.
++    InitSRAM(&sram, std::string());
++    m_using_overridden_sram = true;
++  }
+   else
+   {
+     InitSRAM(&sram, SConfig::GetInstance().m_strSRAM);
+@@ -129,8 +146,10 @@ void ExpansionInterfaceManager::Init(const Sram* override_sram)
+     const CardFlashId& flash_id = sram.settings_ex.flash_id[Memcard::SLOT_A];
+     const u32 rtc_bias = sram.settings.rtc_bias;
+     const u32 sram_language = static_cast<u32>(sram.settings.language);
++    // Kestrel Lab netplay: the virtual card's format time (part of its serial) comes from the shared clock.
+     const u64 format_time =
+-        Common::Timer::GetLocalTimeSinceJan1970() - ExpansionInterface::CEXIIPL::GC_EPOCH;
++        (NetplayClock() != 0 ? NetplayClock() : Common::Timer::GetLocalTimeSinceJan1970()) -
++        ExpansionInterface::CEXIIPL::GC_EPOCH;
+ 
+     for (u32 i = 0; i < MAX_EXI_CHANNELS; i++)
+     {
+diff --git a/Source/Core/Core/HW/EXI/EXI_DeviceIPL.cpp b/Source/Core/Core/HW/EXI/EXI_DeviceIPL.cpp
+index 82650ff..f3b5e23 100644
+--- a/Source/Core/Core/HW/EXI/EXI_DeviceIPL.cpp
++++ b/Source/Core/Core/HW/EXI/EXI_DeviceIPL.cpp
+@@ -3,10 +3,12 @@
+ 
+ #include "Core/HW/EXI/EXI_DeviceIPL.h"
+ 
++#include <cstdlib>
+ #include <cstring>
+ #include <string>
+ 
+ #include "Common/Assert.h"
++#include "Common/KestrelWFC.h"
+ #include "Common/ChunkFile.h"
+ #include "Common/CommonPaths.h"
+ #include "Common/CommonTypes.h"
+@@ -398,6 +400,15 @@ void CEXIIPL::TransferByte(u8& data)
+   }
+ }
+ 
++// Kestrel Lab netplay: the host's clock (seconds since 1970) both players start from, or 0 outside a match. Read from
++// the live process environment (Common/KestrelWFC.h), since on Windows the C runtime's copy misses what the frontend
++// sets just before a game.
++static u64 NetplayClock()
++{
++  const std::string value = Common::KestrelWFC::Env("KESTREL_NETPLAY_RTC");
++  return !value.empty() ? std::strtoull(value.c_str(), nullptr, 10) : 0;
++}
++
+ u32 CEXIIPL::GetEmulatedTime(Core::System& system, u32 epoch)
+ {
+   u64 ltime = 0;
+@@ -417,6 +428,12 @@ u32 CEXIIPL::GetEmulatedTime(Core::System& system, u32 epoch)
+     // let's keep time moving forward, regardless of what it starts at
+     ltime += system.GetCoreTiming().GetTicks() / system.GetSystemTimers().GetTicksPerSecond();
+   }
++  else if (const u64 shared = NetplayClock(); shared != 0)
++  {
++    // The same clock on both sides, moving with emulated time only, never with the host's wall clock.
++    ltime = shared;
++    ltime += system.GetCoreTiming().GetTicks() / system.GetSystemTimers().GetTicksPerSecond();
++  }
+   else
+   {
+     ASSERT(!Core::WantsDeterminism());
+diff --git a/Source/Core/DolphinLibretro/Boot.cpp b/Source/Core/DolphinLibretro/Boot.cpp
+index 02f83de..8da199e 100644
+--- a/Source/Core/DolphinLibretro/Boot.cpp
++++ b/Source/Core/DolphinLibretro/Boot.cpp
+@@ -510,6 +510,26 @@ bool retro_load_game(const struct retro_game_info* game)
+       Config::SetBase(Config::MAIN_ENABLE_CHEATS, true);
+   }
+ 
++  // Kestrel Lab netplay (lockstep over the frontend's own connection): both players boot with the same clock
++  // (KESTREL_NETPLAY_RTC, the host's time, also read by the EXI clock and SRAM) and the same memory card, a GCI
++  // folder the frontend fills with the host's saves for this game (KESTREL_NETPLAY_GCI_A). Slot B stays empty on
++  // both sides. Unset, everything goes back to Dolphin's defaults so nothing carries over to the next game.
++  {
++    const std::string rtc = Common::KestrelWFC::Env("KESTREL_NETPLAY_RTC");
++    const std::string gci = Common::KestrelWFC::Env("KESTREL_NETPLAY_GCI_A");
++    const bool netplay = !rtc.empty();
++    Config::SetBase(Config::MAIN_CUSTOM_RTC_ENABLE, netplay);
++    Config::SetBase(Config::MAIN_CUSTOM_RTC_VALUE, netplay ?
++                    static_cast<u32>(std::strtoul(rtc.c_str(), nullptr, 10)) :
++                    Config::MAIN_CUSTOM_RTC_VALUE.GetDefaultValue());
++    const bool folder = netplay && !gci.empty();
++    Config::SetBase(Config::MAIN_GCI_FOLDER_A_PATH_OVERRIDE, folder ? gci : std::string());
++    Config::SetBase(Config::MAIN_SLOT_A, folder ? ExpansionInterface::EXIDeviceType::MemoryCardFolder :
++                    Config::MAIN_SLOT_A.GetDefaultValue());
++    Config::SetBase(Config::MAIN_SLOT_B, netplay ? ExpansionInterface::EXIDeviceType::None :
++                    Config::MAIN_SLOT_B.GetDefaultValue());
++  }
++
+   // SYSCONF.IPL
+   Config::SetBase(Config::SYSCONF_WIDESCREEN,
+                  Libretro::GetOption<bool>(sysconf::WIDESCREEN, /*def=*/true));
