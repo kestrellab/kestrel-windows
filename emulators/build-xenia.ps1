@@ -5,7 +5,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot/.."
 $repo = 'xenia-canary/xenia-canary'
-$rev = '47c5fe5dc793e91ad6dc0f319a50705bae994b6b'
+$rev = '8152196bd0253b9e1d325add5a50cb7391eae356'
 $src = "$root/build/src-xenia"
 $out = "$root/build/emulators/xenia"
 if (-not (Test-Path "$src/.git")) {
