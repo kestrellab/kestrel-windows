@@ -971,8 +971,10 @@ public static partial class Achievements
     private static async Task SendAsync(string? url, string? post, string? contentType, IntPtr request)
     {
         byte[] response = Array.Empty<byte>();
-        // -1 (RC_API_SERVER_RESPONSE_CLIENT_ERROR): the request never reached the server, so rc_client tries again later.
-        var status = -1;
+        // -2 (RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR): the request never reached the server, so rc_client tries
+        // again later. (-1 is a client error it gives up on: an unlock earned offline was lost.)
+        const int retry = -2;
+        var status = retry;
         try
         {
             if (url == null || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || !Allowed(uri))
@@ -997,7 +999,7 @@ public static partial class Achievements
         catch (Exception)
         {
             response = Array.Empty<byte>();
-            status = -1;
+            status = retry;
         }
         finally
         {

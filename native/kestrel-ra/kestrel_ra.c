@@ -65,7 +65,11 @@ static void copy_text(char *to, size_t size, const char *from) {
 
 static uint32_t read_memory(uint32_t address, uint8_t *buffer, uint32_t count, rc_client_t *c) {
     (void)c;
-    return regions_ready ? rc_libretro_memory_read(&regions, address, buffer, count) : 0;
+    // Under the lock: a game ending (kra_unload_game) or its regions being found must not free them mid-read.
+    kra_lock(&memory_lock);
+    uint32_t read = regions_ready ? rc_libretro_memory_read(&regions, address, buffer, count) : 0;
+    kra_unlock(&memory_lock);
+    return read;
 }
 
 static void server_call(const rc_api_request_t *request, rc_client_server_callback_t callback, void *callback_data,
@@ -187,6 +191,10 @@ void kra_init(kra_http_fn http, kra_event_fn event) {
     event_sink = event;
     client = rc_client_create(read_memory, server_call);
     rc_client_set_event_handler(client, on_event);
+    // The achievements' addresses are checked in kra_do_frame, on the emulator's thread once the game's memory is
+    // there, not on the network thread as soon as the game's data comes (where memory a core gives late reads as 0
+    // and rcheevos would turn those achievements off for good).
+    rc_client_set_allow_background_memory_reads(client, 0);
     // Softcore unless the player turns hardcore on (kra_set_hardcore): saves, rewind and cheats stay on.
     rc_client_set_hardcore_enabled(client, 0);
     rc_client_set_unofficial_enabled(client, 0);
