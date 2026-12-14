@@ -25,6 +25,9 @@ public sealed class ExternalEmulator
     /// Original Xbox games through xemu (QEMU-based, GPL-2.0), with the player's own BIOS, MCPX boot ROM and hard disk
     /// image (XboxFiles); its settings file, EEPROM and logs in Kestrel Lab's data folder (Emulators\xemu).
     public static readonly ExternalEmulator Xemu = new(GameSystem.xbox, "xemu", "xemu", "xemu.exe");
+    /// Old iPhone and iPod touch games through touchHLE (MPL-2.0), as iDared 32bit v1.6.0 ships it, in its SDL window;
+    /// each game's documents and its settings in Kestrel Lab's data folder (Emulators\touchHLE\Saves\<bundle ID>).
+    public static readonly ExternalEmulator TouchHle = new(GameSystem.iphoneOS, "touchHLE", "touchhle", "touchHLE.exe");
 
     public GameSystem System { get; }
     public string Name { get; }
@@ -50,6 +53,7 @@ public sealed class ExternalEmulator
         GameSystem.wiiu => Cemu,
         GameSystem.vita => Vita3K,
         GameSystem.xbox => Xemu,
+        GameSystem.iphoneOS => TouchHle,
         _ => null,
     };
 
@@ -149,6 +153,13 @@ public sealed class ExternalEmulator
             info.ArgumentList.Add(WriteXemuConfig());
             info.ArgumentList.Add("-dvd_path");
             info.ArgumentList.Add(game.Path);
+        }
+        else if (System == GameSystem.iphoneOS)
+        {
+            // touchHLE keeps Saves\, Options.txt and Log.txt in its working folder, and finds dylibs\ and fonts\
+            // beside its exe (Kestrel Lab's patch). An .app folder is opened as the folder.
+            info.WorkingDirectory = DataFolder;
+            info.ArgumentList.Add(ConsoleFolders.IsIphoneApp(game.Path) ? Path.GetDirectoryName(game.Path)! : game.Path);
         }
         else if (System == GameSystem.vita)
         {

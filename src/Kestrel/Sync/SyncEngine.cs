@@ -631,7 +631,7 @@ public sealed partial class SyncEngine
     public static bool CanSend(Game game) =>
         game.System is not (GameSystem.ps3 or GameSystem.xbox360 or GameSystem.xbox or GameSystem.nintendoSwitch2)
         && File.Exists(game.Path)
-        && Path.GetExtension(game.Path).ToLowerInvariant() is not (".cue" or ".gdi" or ".m3u" or ".ccd" or ".toc" or ".mds");
+        && Path.GetExtension(game.Path).ToLowerInvariant() is not (".cue" or ".gdi" or ".m3u" or ".ccd" or ".toc" or ".mds" or ".plist");
 
     private Result Pass(IReadOnlyList<Game> games, ISet<Guid> busy, SyncChoice? choice, Action<string> status, ISet<Guid> send)
     {

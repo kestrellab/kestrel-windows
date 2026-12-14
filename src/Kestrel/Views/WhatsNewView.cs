@@ -15,6 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
+        (Icons.Controller, "Old iPhone games",
+            "A new iPhone OS console plays iPhone and iPod touch games from 2008 to 2011 through touchHLE: add your own unencrypted .ipa files or .app folders. Many games don't run yet."),
         (Icons.Wifi, "PlayStation online, with phones too",
             "PlayStation games can be played online between PCs, iPhones and Android phones. When a phone joins, the PC offers to start the game again in the mode phones use, just for that session; the host's memory card goes along, so everyone plays from the same saves."),
         (Icons.Photo, "Texture packs and manuals in Cloud Sync",

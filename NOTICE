@@ -87,6 +87,16 @@ Vita3K               PlayStation Vita (a separate     GPL-2.0          github.co
                      with emulators/patches/vita3k-*.patch; it includes psvpfstools
                      (github.com/Vita3K/psvpfstools), which has no license file upstream, and FFmpeg
                      (LGPL-2.1+) built from source
+xemu                 Original Xbox (a separate        GPL-2.0          github.com/xemu-project/xemu
+                     program in emulators\xemu)                        at 04ff7fb4a750496e311498550bfb8ce5f54b7534
+touchHLE             iPhone OS games (a separate      MPL-2.0          github.com/touchHLE/touchHLE, as
+                     program in emulators\touchhle)                    iDared 32bit v1.6.0 ships it
+                     (github.com/iDared32bit-emu/iDared32bit at 343b16d607859b9e35c6f89c49e4ea9bd1e38566,
+                     MPL-2.0) with emulators/patches/touchhle-*.patch, SDL 2 (zlib) and stb (MIT or public
+                     domain). The libraries the games run on: zlib, SQLite and libxml2 built from source
+                     (build-touchhle-guest-libs.sh); libstdc++ and libgcc_s (GPL-2.0+) from Apple's iPhoneOS
+                     4.0 SDK as touchHLE ships them, with their licences in emulators\touchhle and their source
+                     at opensource.apple.com (libstdcxx-39, gcc-5664)
 Cemu                 Wii U (a separate program in     MPL-2.0          github.com/cemu-project/Cemu
                      emulators\cemu)                                   at fa7a265e0370d7d740917b1b5a23bae7978133c4
                      with emulators/patches/cemu-*.patch

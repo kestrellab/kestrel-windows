@@ -23,11 +23,18 @@ public static class ConsoleFolders
                 return (eboot, GameSystem.ps3, Ps3Title(folder) ?? Game.CleanTitle(Path.GetFileName(folder) == "PS3_GAME" ? Path.GetDirectoryName(folder)! : folder));
             var xex = Path.Combine(folder, "default.xex");
             if (File.Exists(xex)) return (xex, GameSystem.xbox360, Game.CleanTitle(folder));
+            var plist = Path.Combine(folder, "Info.plist");
+            if (IsIphoneApp(plist)) return (plist, GameSystem.iphoneOS, Game.CleanTitle(folder));
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         return null;
     }
+
+    /// An old iPhone game kept as a folder: Info.plist at the top of a folder named <name>.app (touchHLE opens the folder).
+    public static bool IsIphoneApp(string plist) =>
+        Path.GetFileName(plist).Equals("Info.plist", StringComparison.OrdinalIgnoreCase) && File.Exists(plist)
+        && Path.GetDirectoryName(plist) is string app && app.EndsWith(".app", StringComparison.OrdinalIgnoreCase);
 
     /// The folder with PARAM.SFO for a PS3 EBOOT.BIN (…/USRDIR/EBOOT.BIN), or null when it isn't one.
     public static string? Ps3Root(string eboot)
@@ -54,6 +61,7 @@ public static class ConsoleFolders
                 return Game.CleanTitle(Path.GetDirectoryName(path)!);
             if (Path.GetExtension(path).Length == 0 && XboxPackageTitle(path) is string name) return name;
         }
+        if (system == GameSystem.iphoneOS && IsIphoneApp(path)) return Game.CleanTitle(Path.GetDirectoryName(path)!);
         if (ArcadeSets.Title(path, system) is string arcade) return arcade;
         if (EngineFolder(path, system) is string folder) return Game.CleanTitle(folder);
         return Game.CleanTitle(path);

@@ -135,7 +135,7 @@ public static partial class MoreSystems
     /// Wii, the Switch 2 right after the Switch), so the iPhone's order is otherwise unchanged.
     public static GameSystem[] BuildTabOrder()
     {
-        var pcOnly = new[] { GameSystem.xbox, GameSystem.xbox360, GameSystem.ps3, GameSystem.nintendoSwitch2 };
+        var pcOnly = new[] { GameSystem.xbox, GameSystem.xbox360, GameSystem.ps3, GameSystem.nintendoSwitch2, GameSystem.iphoneOS };
         var order = Enum.GetValues<GameSystem>()
             .Where(s => !pcOnly.Contains(s) && !SecondBatch.Contains(s) && !ThirdBatch.Contains(s) && !ExtrasPlaced.Contains(s)).ToList();
         foreach (var (system, follows) in SecondBatchFollows)
@@ -160,6 +160,7 @@ public static partial class MoreSystems
         }
         After(GameSystem.wii, GameSystem.xbox, GameSystem.xbox360, GameSystem.ps3);
         After(GameSystem.nintendoSwitch, GameSystem.nintendoSwitch2);
+        After(GameSystem.vita, GameSystem.iphoneOS);
         return order.ToArray();
     }
 

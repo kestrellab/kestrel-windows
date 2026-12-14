@@ -30,6 +30,8 @@ public enum GameSystem
     doom3, quake2, freeGames, gameMusic,
     // PC only: the original Xbox (xemu), placed beside the Xbox 360 in the tabs.
     xbox,
+    // Old iPhone and iPod touch games (iPhone OS 2 to 4) through touchHLE, on every app; placed after the PS Vita.
+    iphoneOS,
 }
 
 public static class GameSystems
@@ -72,6 +74,7 @@ public static class GameSystems
         GameSystem.wii => "Wii",
         GameSystem.xbox360 => "Xbox 360",
         GameSystem.xbox => "Xbox",
+        GameSystem.iphoneOS => "iPhone OS",
         GameSystem.ps3 => "PlayStation 3",
         GameSystem.n3ds => "Nintendo 3DS",
         GameSystem.vita => "PlayStation Vita",
@@ -115,6 +118,7 @@ public static class GameSystems
         GameSystem.wii => "WII",
         GameSystem.xbox360 => "X360",
         GameSystem.xbox => "XBOX",
+        GameSystem.iphoneOS => "IOS",
         GameSystem.ps3 => "PS3",
         GameSystem.n3ds => "3DS",
         GameSystem.vita => "VITA",
@@ -146,7 +150,7 @@ public static class GameSystems
     /// batches' engines that keep no states are listed in MoreSystems.WithoutStates.
     public static bool SupportsSaveStates(this GameSystem system) =>
         system != GameSystem.wiiu && system != GameSystem.vita && system != GameSystem.nintendoSwitch && system != GameSystem.nintendoSwitch2
-        && system != GameSystem.xbox360 && system != GameSystem.xbox && system != GameSystem.ps3 && !MoreSystems.WithoutStates.Contains(system);
+        && system != GameSystem.xbox360 && system != GameSystem.xbox && system != GameSystem.ps3 && system != GameSystem.iphoneOS && !MoreSystems.WithoutStates.Contains(system);
 
     /// Home computers: a keyboard, disks to change, and for some a mouse (GameSystem.isComputer).
     public static bool IsComputer(this GameSystem system) => MoreSystems.FirstComputers.Contains(system) || MoreSystems.SecondComputers.Contains(system);
@@ -231,7 +235,7 @@ public static class GameSystems
         {
             // Placed by hand below, so adding them moved no other console's colour. The computers, fantasy consoles and
             // engines have hues of their own, off the consoles' arc.
-            if (system is GameSystem.jaguar or GameSystem.nintendoSwitch2 or GameSystem.xbox || MoreSystems.HasOwnHue(system)) continue;
+            if (system is GameSystem.jaguar or GameSystem.nintendoSwitch2 or GameSystem.xbox or GameSystem.iphoneOS || MoreSystems.HasOwnHue(system)) continue;
             var index = Array.IndexOf(FirstConsoles, system);
             if (index < 0) { waiting.Add(system); continue; }
             Spread(index);
@@ -244,6 +248,8 @@ public static class GameSystems
         result[GameSystem.nintendoSwitch2] = result[GameSystem.nintendoSwitch] + 0.25;
         // The original Xbox sits just before the Xbox 360.
         result[GameSystem.xbox] = result[GameSystem.xbox360] - 0.25;
+        // iPhone OS just past the PS Vita.
+        result[GameSystem.iphoneOS] = result[GameSystem.vita] + 0.25;
         // The second, third, fourth and extras batches, each between the consoles around it in the tabs.
         MoreSystems.PlaceHues(result);
         return result;

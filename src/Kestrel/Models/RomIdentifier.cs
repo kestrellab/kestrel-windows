@@ -182,6 +182,9 @@ public static class RomIdentifier
             return GameSystem.ps3;
         // The original Xbox: disc images only (xemu runs a disc, not a game's folder of files).
         if (ext == "xiso") return ConsoleFolders.IsXboxDisc(path) ? GameSystem.xbox : null;
+        // Old iPhone games: an .ipa (a zip) or an .app folder, listed by its Info.plist.
+        if (ext == "ipa") return Head(path, 0, 2) is [0x50, 0x4B] ? GameSystem.iphoneOS : null;
+        if (ext == "plist") return ConsoleFolders.IsIphoneApp(path) ? GameSystem.iphoneOS : null;
         if (ext == "xex") return !strict || System.IO.Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase) ? GameSystem.xbox360 : null;
         if (ext.Length == 0) return ConsoleFolders.IsXboxPackage(path) ? GameSystem.xbox360 : null;
         if (strict && Ambiguous.Contains(ext)) return null;
@@ -385,7 +388,7 @@ public static class RomIdentifier
 
     public static IEnumerable<string> KnownExtensions => ByExtension.Keys.Concat(new[]
     {
-        "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin", "zip", "7z", "xex", "xiso",
+        "md", "iso", "rvz", "wia", "cue", "chd", "m3u", "bin", "zip", "7z", "xex", "xiso", "ipa", "plist",
         // Shared by the later batches and told apart by their headers.
         "rom", "img", "tap", "cas", "dsk", "nib", "fdi", "crt", "prg", "sna", "d88", "88d", "ccd", "pak",
     });
