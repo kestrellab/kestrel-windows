@@ -160,6 +160,10 @@ public sealed class ExternalEmulator
             // beside its exe (Kestrel Lab's patch). An .app folder is opened as the folder.
             info.WorkingDirectory = DataFolder;
             info.ArgumentList.Add(ConsoleFolders.IsIphoneApp(game.Path) ? Path.GetDirectoryName(game.Path)! : game.Path);
+            // A PC screen is big: a game made for the iPad too runs as one (768 x 1024; touchHLE ignores this for a game
+            // that isn't), at twice the resolution so it stays sharp when Kestrel Lab fills the window with it.
+            info.ArgumentList.Add("--device-family=ipad");
+            info.ArgumentList.Add("--scale-hack=2");
         }
         else if (System == GameSystem.vita)
         {
