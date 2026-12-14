@@ -1,0 +1,13 @@
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -374,7 +374,9 @@
+                 .build()
+                 .unwrap();
+             window
+-        } else if fullscreen {
++        } else if fullscreen && std::env::var_os("KESTREL_FIT_WINDOW").is_none() {
++            // Kestrel Lab: with KESTREL_FIT_WINDOW the window stays an ordinary one (Kestrel Lab takes it into its own
++            // window and sizes it), and the game is scaled to fit it as in full screen.
+             let (width, height) = video_ctx.display_bounds(0).unwrap().size();
+             let window = video_ctx
+                 .window(title, width, height)

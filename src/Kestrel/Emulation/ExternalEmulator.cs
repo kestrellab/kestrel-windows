@@ -164,6 +164,10 @@ public sealed class ExternalEmulator
             // that isn't). No --scale-hack: games that size their scene by the screen draw it zoomed in (Flappy Bird
             // showed only its ground).
             info.ArgumentList.Add("--device-family=ipad");
+            // Scaled to fit the window Kestrel Lab gives it, like full screen, while staying an ordinary window
+            // (touchhle-0003-kestrel-fit-window.patch); without it the game sat at its own size in a corner.
+            info.ArgumentList.Add("--fullscreen");
+            info.Environment["KESTREL_FIT_WINDOW"] = "1";
         }
         else if (System == GameSystem.vita)
         {
