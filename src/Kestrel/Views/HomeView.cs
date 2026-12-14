@@ -114,6 +114,7 @@ public sealed class HomeView : IPage
         }
         else
         {
+            _backdrop.Cinema = false;
             if (_query.Length == 0 && QuickPlayShelf() is Control shelf) page.Children.Add(shelf);
             page.Children.Add(Emulated(games));
         }
@@ -160,6 +161,7 @@ public sealed class HomeView : IPage
         if (picks.Count == 0) return null;
         var style = DeckStyles.Parse(_app.Settings.DeckStyle);
         _deck.Style = style;
+        _backdrop.Cinema = style == DeckStyle.cinema;
         var keep = _deck.Games.Count > 0 && _deck.Current < _deck.Games.Count ? _deck.Games[_deck.Current].Id : (Guid?)null;
         var select = keep is Guid id ? picks.ToList().FindIndex(g => g.Id == id) : -1;
         _backdrop.SetGames(picks);

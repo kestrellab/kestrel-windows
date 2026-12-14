@@ -113,7 +113,9 @@ public sealed class JumpBackDeck : Canvas
     {
         var k = Math.Clamp(width / 1000, 1.0, 1.5);
         if (_style == DeckStyle.spotlight) return SpotWidth(width) / ArtKind.wide.AspectRatio() + 30;
-        return (_style == DeckStyle.cinema ? 250 : 236) * k;
+        // Cinema is the top of the home: its art is the backdrop, so the deck is the room for the words and the strip.
+        if (_style == DeckStyle.cinema) return Math.Clamp(width * 0.24, 250 * k, 480);
+        return 236 * k;
     }
 
     private string _pictures = "";
@@ -284,11 +286,6 @@ public sealed class JumpBackDeck : Canvas
         Children.Clear();
         _cards.Clear();
         _infoFor = -1;
-        if (_style == DeckStyle.cinema)
-        {
-            Children.Add(_hero);
-            Children.Add(_heroShade);
-        }
         for (var i = 0; i < _games.Count; i++)
         {
             var index = i;
@@ -541,16 +538,8 @@ public sealed class JumpBackDeck : Canvas
     private void LayoutCinema(double width, double height)
     {
         var k = _k;
-        var lower = Math.Clamp((int)Math.Floor(_position), 0, _games.Count - 1);
-        var blend = Math.Clamp(_position - lower, 0, 1);
-        _heroA.Source = Hero(_games[lower]);
-        _heroB.Source = lower + 1 < _games.Count ? Hero(_games[lower + 1]) : null;
-        _heroB.Opacity = blend;
-        Place(_hero, 0, 0, width, height);
-        Place(_heroShade, 0, 0, width, height);
-        _hero.ZIndex = 0;
-        _heroShade.ZIndex = 1;
-        double tw = 164 * k, th = tw * 9 / 16, gap = 14; // the chosen tile is 4% larger than the rest
+        // The art is the home's backdrop (SpotlightBackdrop.Cinema); here only the words and the filmstrip.
+        double tw = Math.Clamp(width * 0.13, 160, 300), th = tw * 9 / 16, gap = 14; // the chosen tile is 4% larger than the rest
         var stripX = width * 0.5;
         var stripY = height - th - 18;
         for (var i = 0; i < _cards.Count; i++)
@@ -570,7 +559,7 @@ public sealed class JumpBackDeck : Canvas
             card.Face.CornerRadius = card.Host.CornerRadius = new CornerRadius(12);
             card.Ring.Opacity = near;
             card.Ring.CornerRadius = new CornerRadius(12);
-            card.Dim.Opacity = (1 - near) * 0.2;
+            card.Dim.Opacity = (1 - near) * 0.12;
         }
         ShowInfo(28 * Math.Min(k, 1.2), width * 0.44, 20, height * 0.2, Resting(2.4), 200);
     }
