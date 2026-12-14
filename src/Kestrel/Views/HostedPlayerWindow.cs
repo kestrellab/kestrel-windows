@@ -130,6 +130,10 @@ public sealed class HostedPlayerWindow : Window
             if (_closing || game != _game) return;
             _loading?.Finish();
             if (!_paused) _view.IsVisible = true;
+            // The emulator's window showed by itself before it was taken in, and took the keyboard with it: Escape (the
+            // pause card) and F12 come back to this window, which has them.
+            Activate();
+            Focus();
         });
         game.MenuRequested += () => Dispatcher.UIThread.Post(() => { if (!_paused && game == _game) _ = PauseAsync(); });
         game.Message += (text, fatal) => Dispatcher.UIThread.Post(() => { if (game == _game && !_closing && !_busy) _ = ShowMessageAsync(text, fatal); });
