@@ -128,6 +128,14 @@ public sealed class HostedWindowGame : IHostedGame
                 {
                     if (_window == IntPtr.Zero && !IsDialog(other)) continue;
                     var text = WindowText(other);
+                    // A file picker is a question for the player, not an error: Xenia's "Please insert disc 1" when a game
+                    // wants another disc. Kestrel Lab answers it with that disc when it's beside this one, else shows it.
+                    if (IsFilePicker(other))
+                    {
+                        busy = true;
+                        AnswerFilePicker(other, text);
+                        continue;
+                    }
                     if (!LooksLikeError(other, text)) { busy = true; continue; }
                     Native.ShowWindow(other, 0);
                     Log.Write($"{EmulatorName} showed an error window: {text}");
@@ -158,6 +166,78 @@ public sealed class HostedWindowGame : IHostedGame
         if (_comboSince == DateTime.MaxValue) _comboSince = DateTime.UtcNow;
         else if (DateTime.UtcNow - _comboSince > TimeSpan.FromSeconds(1)) { _comboSince = DateTime.MaxValue; MenuRequested?.Invoke(); }
     }
+
+    private static bool IsFilePicker(IntPtr window)
+    {
+        if (Native.ClassName(window) != "#32770") return false;
+        var picker = false;
+        Native.EnumChildWindows(window, (child, _) =>
+        {
+            if (Native.ClassName(child) is "ComboBoxEx32" or "DirectUIHWND") picker = true;
+            return !picker;
+        }, IntPtr.Zero);
+        return picker;
+    }
+
+    private readonly HashSet<IntPtr> _pickersAnswered = new();
+
+    private void AnswerFilePicker(IntPtr picker, string text)
+    {
+        if (!_pickersAnswered.Add(picker)) return;
+        if (System.Text.RegularExpressions.Regex.Match(text, @"disc\s*(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase) is { Success: true } wanted
+            && OtherDisc(int.Parse(wanted.Groups[1].Value)) is string disc && FileNameBox(picker) is var box && box != IntPtr.Zero)
+        {
+            Log.Write($"{EmulatorName} asked for disc {wanted.Groups[1].Value}: {disc}");
+            Native.SendMessageW(box, 0x000C /* WM_SETTEXT */, IntPtr.Zero, disc);
+            Native.PostMessageW(picker, 0x0111 /* WM_COMMAND */, new IntPtr(1) /* IDOK */, IntPtr.Zero);
+            return;
+        }
+        // Not beside this one: the player picks it, over the game.
+        Log.Write($"{EmulatorName} asks the player for a file: {text}");
+        Native.SetWindowPos(picker, new IntPtr(-1) /* topmost */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040); // no size, no move, show
+        Native.SetForegroundWindow(picker);
+    }
+
+    /// The file name box of a file picker (the edit field inside its ComboBoxEx32).
+    private static IntPtr FileNameBox(IntPtr picker)
+    {
+        var box = IntPtr.Zero;
+        Native.EnumChildWindows(picker, (child, _) =>
+        {
+            if (Native.ClassName(child) == "Edit" && Native.ClassName(Native.GetParent(child)) is "ComboBox" or "ComboBoxEx32") box = child;
+            return box == IntPtr.Zero;
+        }, IntPtr.Zero);
+        return box;
+    }
+
+    /// Disc `number` of this game: a file named "(Disc N)" with the same name before it, in this disc's folder or one
+    /// beside it ("Game (Disc 1) (Install)\Game (Disc 1) (Install).iso" next to "Game (Disc 2) (Play)\…").
+    private string? OtherDisc(int number)
+    {
+        try
+        {
+            var path = Game.Path;
+            var name = Path.GetFileNameWithoutExtension(path);
+            var stem = System.Text.RegularExpressions.Regex.Match(name, @"^(.*?)\s*\(Disc\s*\d+\)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!stem.Success) return null;
+            var key = CoverKey(stem.Groups[1].Value);
+            var folder = Path.GetDirectoryName(path)!;
+            var places = new List<string> { folder };
+            if (Path.GetDirectoryName(folder) is string parent) places.AddRange(Directory.EnumerateDirectories(parent));
+            var ext = Path.GetExtension(path);
+            foreach (var place in places.Distinct())
+                foreach (var file in Directory.EnumerateFiles(place, "*" + ext))
+                {
+                    var other = Path.GetFileNameWithoutExtension(file);
+                    var match = System.Text.RegularExpressions.Regex.Match(other, @"^(.*?)\s*\(Disc\s*(\d+)\)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    if (match.Success && int.Parse(match.Groups[2].Value) == number && CoverKey(match.Groups[1].Value) == key) return file;
+                }
+        }
+        catch (Exception error) { Log.Write($"{EmulatorName}: other disc: {error.Message}"); }
+        return null;
+    }
+
+    private static string CoverKey(string name) => Models.CoverArt.Key(name);
 
     private static bool LooksLikeError(IntPtr window, string text)
     {
@@ -371,6 +451,9 @@ public sealed class HostedWindowGame : IHostedGame
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect rect);
         [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr window, out Rect rect);
         [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr w, string l);
+        [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr window);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(IntPtr window, StringBuilder text, int max);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr window, StringBuilder text, int max);
