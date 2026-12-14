@@ -357,7 +357,10 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         }
     }
 
-    public void Remove()
+    /// Removes the files, and Cloud Sync remembers they were removed here, so another device's copy doesn't come back.
+    public void Remove() => Sync.SyncBios.RememberRemoval(RemoveFiles);
+
+    private void RemoveFiles()
     {
         if (Id == "ps3Firmware")
         {

@@ -62,6 +62,58 @@ public static class SyncBios
         return null;
     }
 
+    // MARK: Removed here
+
+    /// System files the player removed on this PC (catalog paths): another device's copy doesn't come back by itself.
+    /// "Download all system files" brings them back, as does adding the file again.
+    private static string RemovedFile => Path.Combine(Models.AppPaths.Root, "CloudSync", "removed-system-files.json");
+    private static readonly object RemovedLock = new();
+
+    public static HashSet<string> Removed()
+    {
+        lock (RemovedLock)
+        {
+            try { return File.Exists(RemovedFile) ? System.Text.Json.JsonSerializer.Deserialize<HashSet<string>>(File.ReadAllText(RemovedFile)) ?? new() : new(); }
+            catch (Exception) { return new(); }
+        }
+    }
+
+    private static void SaveRemoved(HashSet<string> removed)
+    {
+        lock (RemovedLock)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(RemovedFile)!);
+                if (removed.Count == 0) File.Delete(RemovedFile);
+                else File.WriteAllText(RemovedFile, System.Text.Json.JsonSerializer.Serialize(removed.OrderBy(p => p, StringComparer.Ordinal)));
+            }
+            catch (Exception error) { Models.Log.Write("sync: removed system files: " + error.Message); }
+        }
+    }
+
+    /// Runs a removal and remembers the catalog paths it took away.
+    public static void RememberRemoval(Action remove)
+    {
+        var before = Local().Keys.ToHashSet(StringComparer.Ordinal);
+        remove();
+        var gone = before.Except(Local().Keys).ToList();
+        if (gone.Count == 0) return;
+        var removed = Removed();
+        removed.UnionWith(gone);
+        SaveRemoved(removed);
+    }
+
+    /// Paths here again (added by the player, or brought back on purpose) are no longer removed.
+    public static void Forget(IEnumerable<string> paths)
+    {
+        var removed = Removed();
+        if (removed.Count == 0) return;
+        var before = removed.Count;
+        removed.ExceptWith(paths);
+        if (removed.Count != before) SaveRemoved(removed);
+    }
+
     /// This PC's BIOS files: path in the catalog -> file on disk.
     public static Dictionary<string, string> Local()
     {

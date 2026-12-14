@@ -461,12 +461,16 @@ public sealed partial class SyncEngine
     {
         bool Chosen(string path) => only == null || only.Contains(SyncConsoles.Group(path));
         var have = _own.Extras.TryGetValue("bios", out var own) ? own : new Dictionary<string, SyncBlob>();
+        // What the player removed here stays removed, unless they chose to download it ("only"); a file added back
+        // by hand is no longer counted as removed.
+        SyncBios.Forget(have.Keys);
+        var removed = only == null ? SyncBios.Removed() : new HashSet<string>();
         var others = _catalogs.Values.Where(c => c.Writer != _writer).OrderBy(c => Upper(c.Writer), StringComparer.Ordinal).ToList();
         var wanted = new Dictionary<string, SyncBlob>(StringComparer.Ordinal);
         foreach (var catalog in others)
             if (catalog.Extras.TryGetValue("bios", out var files))
                 foreach (var (path, blob) in files)
-                    if (Chosen(path) && (only != null || !have.ContainsKey(path)) && !SyncBios.IsSwitchFirmware(path) && !SyncBios.IsPs3Firmware(path)
+                    if (Chosen(path) && !removed.Contains(path) && (only != null || !have.ContainsKey(path)) && !SyncBios.IsSwitchFirmware(path) && !SyncBios.IsPs3Firmware(path)
                         && SyncBios.LocalPath(path) is string target && !File.Exists(target) && !Missing(blob))
                         wanted.TryAdd(path, blob);
 
@@ -480,7 +484,7 @@ public sealed partial class SyncEngine
         var firmware = new List<(Dictionary<string, SyncBlob> Files, string Folder, string Prefix)>();
         foreach (var set in sets)
         {
-            if (set.Installed || (only == null ? have.Keys.Any(set.Is) : !only.Contains(set.Prefix))) continue;
+            if (set.Installed || (only == null ? have.Keys.Any(set.Is) || removed.Any(set.Is) : !only.Contains(set.Prefix))) continue;
             var source = others.Select(c => c.Extras.TryGetValue("bios", out var f) ? f.Where(p => set.Is(p.Key)).ToDictionary(p => p.Key, p => p.Value) : null)
                 .FirstOrDefault(f => f is { Count: > 0 } && f.Values.All(b => !Missing(b)) && f.Keys.All(k => SyncBios.SafePath(k)));
             if (source != null) firmware.Add((source, set.Folder, set.Prefix));
@@ -518,6 +522,7 @@ public sealed partial class SyncEngine
             finally { try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch (IOException) { } }
         }
         Progress.End();
+        if (only != null) SyncBios.Forget(wanted.Keys.Concat(firmware.SelectMany(f => f.Files.Keys)));
     }
 
     private string Download(Dictionary<string, SyncBlob> files)

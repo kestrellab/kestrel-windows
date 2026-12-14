@@ -162,6 +162,12 @@ public static class SyncCheck
             Expect(Text(one) == "made-up one" && !File.Exists(two), "the marked one comes, the other doesn't");
             new SyncEngine(work, pc, "PC", CancellationToken.None) { AllSystemFiles = true }.Run(new[] { game }, new HashSet<Guid>(), null, _ => { });
             Expect(Text(two) == "made-up two", "with every system file wanted, a sync brings the rest");
+            SyncBios.RememberRemoval(() => File.Delete(two));
+            Expect(SyncBios.Removed().Contains("scph5501.bin"), "a system file removed here is remembered");
+            new SyncEngine(work, pc, "PC", CancellationToken.None) { AllSystemFiles = true }.Run(new[] { game }, new HashSet<Guid>(), null, _ => { });
+            Expect(!File.Exists(two), "a removed system file doesn't come back with the next sync");
+            new SyncEngine(work, pc, "PC", CancellationToken.None).DownloadSystemFiles(new HashSet<string> { "scph5501.bin" }, _ => { });
+            Expect(Text(two) == "made-up two" && !SyncBios.Removed().Contains("scph5501.bin"), "downloading it on purpose brings it back");
             Expect(SyncConsoles.Of("pcsx2/bios/x.bin") == "ps2" && SyncConsoles.Of("Switch/system/prod.keys") == "nintendoSwitch"
                 && SyncConsoles.Of("vice/C64/anything.bin") is var c64 && c64 == SyncConsoles.Other && SyncConsoles.Of("colecovision.rom") == "colecoVision"
                 && SyncConsoles.Group("Switch/bis/system/Contents/registered/a.nca/00") == SyncBios.FirmwarePrefix, "system files are matched to their consoles");
