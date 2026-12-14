@@ -48,6 +48,9 @@ cmake -DMSYS2_CLANG_BIN="$(cygpath -w /clang64/bin)" -DMSYS2_USR_BIN="$(cygpath 
 rm -rf "$out"
 mkdir -p "$out"
 cp -r ./bin/. "$out/"
+# The Vulkan loader comes with the graphics driver (System32). RPCS3 stops with "vulkan-1.dll was incorrectly
+# installed" when it finds its own copy beside it, which the dependency script copies from MSYS2.
+rm -f "$out/vulkan-1.dll"
 cp ../LICENSE "$out/LICENSE.txt"
 echo "https://github.com/$repo/tree/$rev" > "$out/SOURCE.txt"
 du -sh "$out"
