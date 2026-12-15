@@ -622,6 +622,14 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                     : game.System.IsRomSet() ? ArcadeSets.LaunchFile(game) : Archives.Playable(game);
                 // Options that follow the game file (a computer's model, PUAE's Kickstart) under the game's own.
                 var options = Computers.FileOptions(game.System, coreName, content);
+                // Arcade light-gun games (iOS LibretroCore.Kind.optionDefaults for MAME): MAME reads the libretro light gun,
+                // which the mouse aims and fires (LightGun); reload shots go to the bottom right corner, off the picture.
+                var lightgun = coreName is "mame_libretro" or "flycast_libretro" && LightGuns.Uses(game);
+                if (lightgun && coreName == "mame_libretro")
+                {
+                    options["mame_lightgun_mode"] = "lightgun";
+                    options["mame_lightgun_offscreen_mode"] = "fixed (bottom right)";
+                }
                 foreach (var (key, value) in GamePreferences.For(game.Id).CoreOptions(game)) options[key] = value;
                 // Hosting a friend whose device needs the core's shared mode: for this start only.
                 if (optionsOverride == null && CoreChoice.OptionsForOnline is { } shared && shared.Game == game.Id)
@@ -649,6 +657,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 core.UsesComputerInput = game.System.HasKeyboard() || game.System.UsesMouse();
                 // Online, only the controllers' buttons travel, so a keypad key would put the games out of step.
                 core.UsesKeypad = game.System.HasKeypad() && !online.IsOn;
+                core.UsesLightgun = lightgun;
+                LightGun.Reset();
                 Keypads.Clear();
                 LibretroCore.Computer.ReleaseAll();
                 // A game on several discs starts from a playlist of them, on cores that read one.
@@ -674,6 +684,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // Ports that take another device than the joypad, and the keyboards on ports of their own (Fuse, 81),
                 // plugged in after the load.
                 foreach (var (port, device) in Computers.PortDevices(coreName).Concat(Engines.PortDevices(coreName))) core.SetPortDevice(port, device);
+                // A NAOMI or Atomiswave gun game: player 1 holds Flycast's light gun (iOS EmulatorSession.connectPort).
+                if (lightgun && coreName == "flycast_libretro") core.SetPortDevice(0, LibretroCore.DeviceLightgun);
                 // Azahar opens the game while setting up its graphics and can only say so in a message: a sentence that
                 // says why (cores/patches/azahar-0011).
                 if (game.System == GameSystem.n3ds && core.ContextResetMessage is string failure)

@@ -47,6 +47,11 @@ public static class ArcadeCheck
             Check(ConsoleFolders.TitleFor(sf2, GameSystem.arcade) == "Street Fighter II: The World Warrior", "its title is MAME's: " + ConsoleFolders.TitleFor(sf2, GameSystem.arcade));
             Check(ArcadeSets.Missing(Of(sf2, GameSystem.arcade)) == null, "nothing is missing from it");
             Check(ArcadeSets.LaunchFile(Of(sf2, GameSystem.arcade)) == sf2, "it starts from its own folder");
+            // Light guns (LightGuns): only gun games get the mouse as a gun.
+            Check(!LightGuns.Uses(Of(sf2, GameSystem.arcade)), "sf2 isn't a light-gun game");
+            Check(LightGuns.Uses(Of(Path.Combine(other, "desertgu.zip"), GameSystem.arcade)), "desertgu (Desert Gun) is a light-gun game");
+            Check(LightGuns.Uses(Of(Path.Combine(other, "hotd2.zip"), GameSystem.naomi)), "hotd2 (NAOMI) is a light-gun game");
+            Check(!LightGuns.Uses(Of(Path.Combine(other, "desertgu.zip"), GameSystem.nes)), "a NES game is never one");
 
             var renamed = Zip(other, "Street Fighter 2 (World).zip", sets["sf2"].Crcs);
             Check(RomIdentifier.Classify(renamed) == GameSystem.arcade, "a renamed set is known by its ROMs");
