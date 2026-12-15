@@ -1055,7 +1055,7 @@ public sealed class PlayerWindow : Window
             }) : null;
             actions = UI.VStack(6, resume, heading, top, saves, undoRow, time, capture, keypadRow, discRow, settingsRow, achievementsRow, onlineRow, playerRow,
                 VolumeRow(), GlowSupported ? PlainRow(PauseItem.glow, "Ambient glow · " + (_app.Settings.AmbientGlow ? "On" : "Off"), Icons.Sparkle) : null,
-                LynxRotation.Offered(_session) ? PlainRow(PauseItem.lynxRotation, "Rotate screen · " + LynxRotation.Title(LynxRotation.Current(_prefs)), Icons.Sync) : null,
+                LynxRotation.Here(_session.Game, _prefs) ? PlainRow(PauseItem.lynxRotation, "Rotate screen · " + LynxRotation.Title(LynxRotation.Of(_prefs)), Icons.Sync) : null,
                 hint);
         }
 
@@ -2538,7 +2538,7 @@ public sealed class PlayerWindow : Window
                 break;
             case PauseItem.lynxRotation:
             {
-                var next = LynxRotation.Next(LynxRotation.Current(_prefs));
+                var turns = LynxRotation.Values; var next = turns[(Math.Max(0, Array.IndexOf(turns, LynxRotation.Of(_prefs))) + 1) % turns.Length];
                 LynxRotation.Set(_prefs, next);
                 _prefs.Save(_session.Game.Id);
                 await _session.ApplyOptionsAsync(new Dictionary<string, string> { [LynxRotation.Key] = next });
