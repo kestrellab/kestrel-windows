@@ -67,11 +67,11 @@ public sealed class ManualReaderView : IPage
         });
         var right = UI.HStack(0, hint, done);
         right.VerticalAlignment = VerticalAlignment.Center;
-        var close = UI.GlassIconButton(Icons.Close, Close);
+        var closeButton = UI.GlassIconButton(Icons.Close, Close);
         var header = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 12) };
-        DockPanel.SetDock(close, Dock.Left);
+        DockPanel.SetDock(closeButton, Dock.Left);
         DockPanel.SetDock(right, Dock.Right);
-        header.Children.Add(close);
+        header.Children.Add(closeButton);
         header.Children.Add(right);
         header.Children.Add(heading);
 
