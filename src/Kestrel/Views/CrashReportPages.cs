@@ -39,12 +39,8 @@ public sealed partial class SettingsView
             _ => "Kestrel Lab closed while you were playing this game.",
         };
         form.Children.Add(Section($"{report.GameTitle} · {report.Console}",
-            message + " Sending opens an email in your mail app with the main details; nothing is sent until you send it. To add the logs, copy the whole report and paste it into the email.",
-            Row("Send report", Chevron(""), () =>
-            {
-                try { Open(DeveloperContact.MailTo(report)); }
-                catch (Exception error) { Models.Log.Write("crash reports: " + error.Message); _app.Window.ShowToast("No mail app opened. Copy the whole report instead."); }
-            }, Icons.Sparkle),
+            message + " Send report lets you say what you were doing, then opens an email in your mail program with the report and its logs attached; nothing is sent until you send it.",
+            Row("Send report", Chevron(""), () => OpenReportProblem(ProblemContext.From(report)), Icons.Sparkle),
             Row("Copy the whole report", Chevron(""), () => { _ = _app.Window.Clipboard?.SetTextAsync(report.Subject + "\n\n" + report.Text); ShowCopied(); }, Icons.Document),
             Row("Open the reports folder", KTheme.Icon(Icons.Folder, 14), () => OpenFolder(CrashReports.Folder)),
             Row("Delete this report", null, () => { CrashReports.Delete(report.Id); if (_detail == _openedOn) _app.Window.CloseSheet(); else GoBack(); }, Icons.Trash)));

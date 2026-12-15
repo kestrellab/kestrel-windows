@@ -102,6 +102,8 @@ public sealed class GameLoadingView : Grid
     private void Animate(TimeSpan _)
     {
         if (!IsVisible) return;
+        // Windows' Animation effects off: the mark rests.
+        if (Access.ReduceMotion) { _lift.Y = 0; _glow.Opacity = 1; return; }
         var position = (DateTime.UtcNow - _start).TotalSeconds / Cycle % 1;
         // A hop in the first 60% of each cycle, then a rest; the glow under the mark fades as it rises.
         var hop = position < 0.6 ? Math.Sin(Math.PI * position / 0.6) : 0;

@@ -91,7 +91,7 @@ public sealed partial class SettingsView
     private void OpenGuide(string id)
     {
         _guideFrom = _detail;
-        (_guide, _guideStep, _guidePlaying) = (id, 0, true);
+        (_guide, _guideStep, _guidePlaying) = (id, 0, !Access.ReduceMotion);
         _detail = OnlineGuidePage;
         _focus = 1;
         Build();

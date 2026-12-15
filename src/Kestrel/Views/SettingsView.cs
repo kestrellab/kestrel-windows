@@ -75,6 +75,10 @@ public sealed partial class SettingsView : IPage
         void OnManuals() { if (_detail == ManualsPage) Dispatcher.UIThread.Post(UpdateManualSearch); }
         _root.AttachedToVisualTree += (_, _) => ManualSearch.Shared.Changed += OnManuals;
         _root.DetachedFromVisualTree += (_, _) => ManualSearch.Shared.Changed -= OnManuals;
+        // Menu music's Preview / Stop preview follows a preview that ends by itself; leaving Settings stops it.
+        void OnPreview() => Dispatcher.UIThread.Post(() => { if (_detail == null && _category == "Display" && _capturing == null) Build(); });
+        _root.AttachedToVisualTree += (_, _) => _app.Audio.PreviewChanged += OnPreview;
+        _root.DetachedFromVisualTree += (_, _) => { _app.Audio.PreviewChanged -= OnPreview; _app.Audio.StopPreview(); };
         Build();
     }
 
@@ -158,6 +162,7 @@ public sealed partial class SettingsView : IPage
         else if (_detail == ManualsPage) BuildManuals(form);
         else if (_detail == AchievementsPage) BuildAchievements(form);
         else if (_detail == HelpPage) BuildHelp(form);
+        else if (_detail == ReportProblemPage) BuildReportProblem(form);
         else if (After(_detail, HelpPrefix) != null) BuildHelpArticle(form);
         else if (DetailSystem is GameSystem system) BuildConsoleControls(form, system);
         else if (CoreSystem is GameSystem coreSystem) BuildCoreDefault(form, coreSystem);
@@ -236,8 +241,16 @@ public sealed partial class SettingsView : IPage
         if (Shows("Display")) BuildAppIcon(form);
 
         // Each picker's sample picture shows its effect as it changes (iOS: the preview above the effect lists).
-        var (handheldPreview, handheldOverlay) = EffectPreview("Handhelds", "EffectSampleHandheld.png", 160, 144, GameSystem.gba, settings.HandheldEffect);
-        var (tvPreview, tvOverlay) = EffectPreview("TV consoles", "EffectSampleTV.png", 256, 224, GameSystem.snes, settings.TvEffect);
+        // "Show game picture" (iOS ScreenEffectPreview): the newest save state's picture of the game played last in
+        // each group instead of the sample.
+        var handheldGame = EffectGamePicture(ScreenEffects.Handhelds);
+        var tvGame = EffectGamePicture(ScreenEffects.TvConsoles);
+        var (handheldPreview, handheldOverlay) = _effectGamePicture && handheldGame is { } hg
+            ? EffectPreview("Handhelds", hg.picture, hg.picture.PixelSize.Width, hg.picture.PixelSize.Height, hg.system, settings.HandheldEffect)
+            : EffectPreview("Handhelds", "EffectSampleHandheld.png", 160, 144, GameSystem.gba, settings.HandheldEffect);
+        var (tvPreview, tvOverlay) = _effectGamePicture && tvGame is { } tg
+            ? EffectPreview("TV consoles", tg.picture, tg.picture.PixelSize.Width, tg.picture.PixelSize.Height, tg.system, settings.TvEffect)
+            : EffectPreview("TV consoles", "EffectSampleTV.png", 256, 224, GameSystem.snes, settings.TvEffect);
         // Each group's own choices (Game Boy green and Soft LCD for handhelds, Arcade CRT for TV consoles).
         ComboBox EffectPicker(Func<ScreenEffect> get, Action<ScreenEffect> set, ScreenEffectOverlay overlay, HashSet<GameSystem> group)
         {
@@ -296,13 +309,24 @@ public sealed partial class SettingsView : IPage
             trackNote.Pad(16, 0, 16, 8),
         };
         if (songs.Count < UserMusic.Limit) musicRows.Add(Row("Add a song of your own…", null, () => _ = AddSongAsync(), Icons.Plus));
-        foreach (var song in songs) musicRows.Add(Row($"Remove {song.Name}", null, () => RemoveSong(song), Icons.Close));
+        // Each song of the player's own: Preview (its first 20 seconds, even with the music level at nothing), Rename
+        // and Remove (iOS MenuMusicSettingsView's row, play button and context menu).
+        foreach (var song in songs)
+        {
+            var previewing = _app.Audio.Previewing == song.Id;
+            musicRows.Add(Row(previewing ? $"Stop preview of {song.Name}" : $"Preview {song.Name}", null, () => _app.Audio.TogglePreview(song), previewing ? Icons.Close : Icons.Play));
+            musicRows.Add(Row($"Rename {song.Name}…", null, () => _ = RenameSongAsync(song), Icons.Pencil));
+            musicRows.Add(Row($"Remove {song.Name}", null, () => RemoveSong(song), Icons.Trash));
+        }
         if (Shows("Display")) form.Children.Add(Section("Menu music",
-            $"Music for the menus: Kestrel Lab's own, or up to {UserMusic.Limit} of your songs (MP3, M4A, WAV, WMA or FLAC), copied into the data folder. It's quiet while a game plays. The level is in the quick menu.",
+            $"Music for the menus: Kestrel Lab's own, or up to {UserMusic.Limit} of your songs (MP3, M4A, WAV, WMA or FLAC), copied into the data folder, so each keeps working if the original moves. Preview plays a song's first 20 seconds, even with the music turned down. It's quiet while a game plays. The level is in the quick menu.",
             musicRows.ToArray()));
         if (Shows("Display")) form.Children.Add(Section("Screen effects",
             "How the picture of older consoles looks: an LCD grid like a handheld's screen, a CRT like a tube TV, or scanlines. The pictures above show each choice. A game can choose its own effect and picture shape in Game settings while it's paused. Later consoles draw at high resolution and aren't offered one. Bezels: a PNG frame around the picture, from your own files in the Bezels folder, named after a game or its console.",
             previews,
+            (handheldGame != null || tvGame != null)
+                ? Row(_effectGamePicture ? "Show sample picture" : "Show game picture", null, () => { _effectGamePicture = !_effectGamePicture; Build(); }, Icons.Photo)
+                : KTheme.Body("Play a game and save its state to preview the effects on its own picture.", 12, opacity: 0.55).With(t => t.TextWrapping = TextWrapping.Wrap).Pad(16, 8, 16, 8),
             Row("Handhelds (Game Boy, DS, PSP…)", handheldEffect, () => handheldEffect.SelectedIndex = (handheldEffect.SelectedIndex + 1) % handheldEffect.ItemCount),
             Row("TV consoles (NES to PlayStation)", tvEffect, () => tvEffect.SelectedIndex = (tvEffect.SelectedIndex + 1) % tvEffect.ItemCount),
             Row("Picture shape for all games", aspectPicker, () => aspectPicker.SelectedIndex = (aspectPicker.SelectedIndex + 1) % aspects.Length),
@@ -712,15 +736,25 @@ public sealed partial class SettingsView : IPage
         };
         // Help and feedback (the iPhone's ContactDeveloperSection): an email with the details a reply needs, which the
         // player reviews and sends themselves; their logs can go with it by hand.
-        if (Shows("About")) form.Children.Add(Section(null, "Answers to common questions: adding games, system files, slow games, saves, controllers and online play.",
+        if (Shows("About")) form.Children.Add(Section(null, "Answers to common questions, in groups and with a search: adding games, system files, slow games and crashes, 3DS, Vita and Wii U, saves, controllers, online play and reporting.",
             Row(HelpPage, Chevron(""), () => OpenHelp(), Icons.Info)));
-        if (Shows("About")) form.Children.Add(Section("Help and feedback",
-            "Opens an email to the developer in your mail app with your Kestrel Lab version, Windows version, language, controllers and how many games each console has: no game titles, file names or account details. Nothing is sent until you send it. For a problem, attach the newest file from the Logs folder.",
+        var helpRows = new List<Control>
+        {
             Row("Send feedback", Chevron(""), () => Open(DeveloperContact.MailTo(false, _app)), Icons.Sparkle),
-            Row("Report a problem", Chevron(""), () => Open(DeveloperContact.MailTo(true, _app)), Icons.Info),
+            Row("Report a problem", Chevron(""), () => OpenReportProblem(), Icons.Info),
             Row("Copy the details", Chevron(""), () => { _ = _app.Window.Clipboard?.SetTextAsync(DeveloperContact.Details(_app)); ShowCopied(); }, Icons.Document),
             Row(CrashReportsPage, Chevron(Emulation.CrashReports.All().Count is var kept && kept > 0 ? kept.ToString() : "None"), () => { _detail = CrashReportsPage; _focus = 0; Build(); }, Icons.Info),
-            Row("Open the Logs folder", KTheme.Icon(Icons.Folder, 14), () => OpenFolder(AppPaths.Logs))));
+            Row("Open the Logs folder", KTheme.Icon(Icons.Folder, 14), () => OpenFolder(AppPaths.Logs)),
+        };
+        // touchHLE (old iPhone games) keeps its own log; it's added to crash reports and problem reports for its games.
+        if (File.Exists(Emulation.CrashReports.TouchHleLogFile))
+        {
+            helpRows.Add(Row("Open the touchHLE log", KTheme.Icon(Icons.Document, 14), () => Open(Emulation.CrashReports.TouchHleLogFile)));
+            helpRows.Add(Row("Copy the touchHLE log", Chevron(""), () => { _ = _app.Window.Clipboard?.SetTextAsync(ProblemReportMail.TouchHleLog() ?? ""); ShowCopied(); }, Icons.Document));
+        }
+        if (Shows("About")) form.Children.Add(Section("Help and feedback",
+            "Send feedback opens an email to the developer in your mail program with your Kestrel Lab version, Windows version, language, controllers and how many games each console has: no game titles, file names or account details. Report a problem asks for the console, game and error and attaches the recent log. Nothing is sent until you send it.",
+            helpRows.ToArray()));
 
         if (Shows("About")) form.Children.Add(Section("About",
             "The update check asks this project's GitHub releases for the newest build and sends nothing else. Update now downloads it, closes Kestrel Lab, puts the new version in place of this one and opens it again; games, saves and settings stay. Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges.",
@@ -729,6 +763,7 @@ public sealed partial class SettingsView : IPage
             UpdateCheck.Available is { } release
                 ? Row(_app.Updating ? $"Updating to build {release.Build}…" : $"Update now to build {release.Build}", Chevron(""), () => _ = _app.InstallUpdateAsync(release), Icons.Tray)
                 : Row("Check now", Chevron(""), () => _ = AfterwardsRebuild(_app.CheckForUpdatesAsync(quiet: false)), Icons.Sync),
+            Row("What's New", Chevron(AppVersion.Display), () => _app.Window.ShowSheet(new WhatsNewView(_app)), Icons.StarFill),
             Row("Welcome tour", Chevron(""), () => _app.Window.ShowSheet(new OnboardingView(_app)), Icons.Sparkle),
             Row("Open-source licenses", Chevron(""), () => { _detail = "Open-source licenses"; _focus = 0; Build(); }, Icons.Document),
             Row("Source code", Chevron("GitHub"), () => Open("https://github.com/kestrellab/kestrel-windows"), Icons.Code)));
@@ -1115,8 +1150,17 @@ public sealed partial class SettingsView : IPage
         Build();
     }
 
+    private async System.Threading.Tasks.Task RenameSongAsync(UserSong song)
+    {
+        var name = await TextPrompt.AskAsync(_app.Window, "Rename song", "Name", song.Name);
+        if (string.IsNullOrWhiteSpace(name)) return;
+        UserMusic.Rename(song, name);
+        Build();
+    }
+
     private void RemoveSong(UserSong song)
     {
+        if (_app.Audio.Previewing == song.Id) _app.Audio.StopPreview();
         UserMusic.Remove(song);
         if (_app.Settings.MenuTrack == song.Choice)
         {
@@ -1316,11 +1360,13 @@ public sealed partial class SettingsView : IPage
     {
         // Back out of a search first, then out of Settings.
         if (_detail == null && Searching && _search != null) { _search.Text = ""; return; }
+        if (_detail == HelpPage && _helpQuery.Trim().Length > 0 && _helpSearch != null) { _helpSearch.Text = ""; return; }
         StopCapture();
         if (_detail == HomeDesignPage) DropDraft();
         if (_detail == null || _detail == _openedOn) _app.Window.CloseSheet();
         else if (After(_detail, CrashReportPrefix) != null) { _detail = CrashReportsPage; _focus = 0; Build(); }
         else if (After(_detail, HelpPrefix) != null) OpenHelp();
+        else if (_detail == ReportProblemPage && _report?.Crash is { } fromCrash) { _detail = CrashReportPage(fromCrash); _focus = 0; Build(); }
         else if (_detail == OnlineGuidePage && _guideFrom != null) { _detail = _guideFrom; _focus = 0; Build(); }
         else if (CloudParent is string parent) GoTo(parent);
         else if (_detail == GameFilesPage) { _detail = AddGamesPage; _focus = 0; Build(); }
@@ -1987,7 +2033,38 @@ public sealed partial class SettingsView : IPage
     {
         if (!EffectSamples.TryGetValue(file, out var bitmap))
             EffectSamples[file] = bitmap = new Bitmap(AssetLoader.Open(new Uri("avares://KestrelLab/Assets/" + file)));
-        const double shown = 210;
+        return EffectPreview(caption, bitmap, width, height, system, effect);
+    }
+
+    /// The effect previews show a game's own picture instead of the samples (Show game picture).
+    private static bool _effectGamePicture;
+
+    /// The picture of the newest save state (manual or automatic) of the game played last in `group`, as iOS
+    /// ScreenEffectSamples.gamePicture; null when none of those games has a saved picture.
+    private (Bitmap picture, GameSystem system)? EffectGamePicture(HashSet<GameSystem> group)
+    {
+        try
+        {
+            foreach (var game in _app.Library.Games.Where(g => g.LastPlayedAt != null && group.Contains(g.System)).OrderByDescending(g => g.LastPlayedAt).Take(6))
+            {
+                // Only games that have saved: Slots makes the folder it looks in.
+                if (!Directory.Exists(Path.Combine(AppPaths.States, game.Id.ToString().ToUpperInvariant()))) continue;
+                foreach (var slot in Emulation.SaveStateStore.Timeline(game.Id).Take(4))
+                {
+                    if (!File.Exists(slot.ThumbnailPath)) continue;
+                    var picture = new Bitmap(slot.ThumbnailPath);
+                    if (picture.PixelSize.Width > 0 && picture.PixelSize.Height > 0) return (picture, game.System);
+                }
+            }
+        }
+        catch (Exception error) { Log.Write("effect preview: " + error.Message); }
+        return null;
+    }
+
+    private static (Control view, ScreenEffectOverlay overlay) EffectPreview(string caption, Bitmap bitmap, int width, int height, GameSystem system, ScreenEffect effect)
+    {
+        // 210 high, as the iPhone's; a game's own wide picture is kept within 300 wide.
+        var shown = Math.Min(210.0, 300.0 * height / width);
         var image = new Image { Source = bitmap, Stretch = Stretch.Fill };
         RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.None);
         var overlay = new ScreenEffectOverlay { Effect = effect };
@@ -2028,7 +2105,10 @@ public sealed partial class SettingsView : IPage
         label.VerticalAlignment = VerticalAlignment.Center;
         // The iOS settings tint each row's icon teal (.tealIcon).
         dock.Children.Add(content ?? (glyph == null ? label : UI.HStack(12, KTheme.Icon(glyph, 16, new SolidColorBrush(KTheme.V)), label)));
-        var ring = new FocusRing(dock, 14, 1.0, 2) { Tag = title };
+        var ring = new FocusRing(dock, 14, 1.0, 2) { Tag = title, Invoke = action };
+        // Narrator: the row is a button named by its title; a switch, picker or field in it is named the same.
+        ring.Named(title);
+        if (accessory is ToggleSwitch or ComboBox or Slider or TextBox or CheckBox) accessory.Named(title);
         _focusables.Add((ring, action));
         ring.Tapped += (_, e) =>
         {
@@ -2110,7 +2190,7 @@ public sealed partial class SettingsView : IPage
 
     private void PadSearch()
     {
-        var box = _detail == null ? _search : _detail == ControlsPage ? _consoleSearch : _detail == GameFilesPage ? _filesSearchBox : CloudPicking ? _cloudSearchBox : null;
+        var box = _detail == null ? _search : _detail == HelpPage ? _helpSearch : _detail == ControlsPage ? _consoleSearch : _detail == GameFilesPage ? _filesSearchBox : CloudPicking ? _cloudSearchBox : null;
         if (box?.IsEffectivelyVisible != true) return;
         box.Focus();
         PadKeyboard.Open(box);

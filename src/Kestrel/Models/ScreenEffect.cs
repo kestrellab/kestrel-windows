@@ -2,7 +2,8 @@ namespace Kestrel.Models;
 
 /// The look of the game picture, as on the iPhone: none, an LCD grid, a CRT, or scanlines. Offered for the consoles of
 /// the sprite era (handhelds and TV consoles up to the PlayStation and N64); later consoles draw at high resolution.
-/// Texel 1.0.6 added Game Boy green, Soft LCD and Arcade CRT (Texel Pro there; free here).
+/// Texel 1.0.6 added Pocket Green, Soft Panel and Arcade Tube (Texel Pro there; free here). Titles follow the iPhone;
+/// the enum names stay as they were so saved settings still load.
 public enum ScreenEffect { none, lcd, crt, scanlines, gameBoyGreen, softLCD, arcadeCRT }
 
 public static class ScreenEffects
@@ -14,9 +15,9 @@ public static class ScreenEffects
         ScreenEffect.lcd => "LCD grid",
         ScreenEffect.crt => "CRT",
         ScreenEffect.scanlines => "Scanlines",
-        ScreenEffect.gameBoyGreen => "Game Boy green",
-        ScreenEffect.softLCD => "Soft LCD",
-        ScreenEffect.arcadeCRT => "Arcade CRT",
+        ScreenEffect.gameBoyGreen => "Pocket Green",
+        ScreenEffect.softLCD => "Soft Panel",
+        ScreenEffect.arcadeCRT => "Arcade Tube",
         _ => "No effect",
     };
 

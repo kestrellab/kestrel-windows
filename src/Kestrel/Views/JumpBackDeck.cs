@@ -186,6 +186,8 @@ public sealed class JumpBackDeck : Canvas
     {
         const double dt = 0.015;
         var before = Current;
+        // Windows' Animation effects off: the deck goes straight to the game.
+        if (Access.ReduceMotion) { _position = _target; _velocity = 0; }
         _velocity += (-_omega * _omega * (_position - _target) - 2 * _damping * _omega * _velocity) * dt;
         _position += _velocity * dt;
         if (Math.Abs(_position - _target) < 0.001 && Math.Abs(_velocity) < 0.01)

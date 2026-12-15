@@ -64,20 +64,21 @@ public static class KTheme
 
     public static TextBlock Display(string text, double size, FontWeight weight = FontWeight.Bold) => new()
     {
-        Text = text, FontFamily = DisplayFamily, FontSize = size, FontWeight = weight, Foreground = Brushes.White,
+        Text = text, FontFamily = DisplayFamily, FontSize = Access.Text(size), FontWeight = weight, Foreground = Brushes.White,
         TextTrimming = TextTrimming.CharacterEllipsis,
     };
 
     /// Numbers, timers and small labels.
     public static TextBlock Mono(string text, double size, FontWeight weight = FontWeight.Medium) => new()
     {
-        Text = text, FontFamily = TextFamily, FontSize = size, FontWeight = weight, Foreground = Brushes.White,
+        Text = text, FontFamily = TextFamily, FontSize = Access.Text(size), FontWeight = weight, Foreground = Brushes.White,
         TextTrimming = TextTrimming.CharacterEllipsis,
     };
 
+    /// Windows' Text size applies to Display, Mono and Body text (Access.TextScale), as Dynamic Type does on the iPhone.
     public static TextBlock Body(string text, double size = 14, FontWeight weight = FontWeight.Normal, double opacity = 1) => new()
     {
-        Text = text, FontFamily = TextFamily, FontSize = size, FontWeight = weight, Foreground = Tint(opacity),
+        Text = text, FontFamily = TextFamily, FontSize = Access.Text(size), FontWeight = weight, Foreground = Tint(opacity),
         TextWrapping = TextWrapping.Wrap,
     };
 

@@ -52,6 +52,8 @@ public sealed class HostedPlayerWindow : Window
 
     public Game Game => _game.Game;
 
+    private readonly DateTime _opened = DateTime.Now;
+
     public HostedPlayerWindow(AppModel app, Func<IHostedGame> make)
     {
         _app = app;
@@ -151,7 +153,12 @@ public sealed class HostedPlayerWindow : Window
             if (_closing || game != _game) return;
             _stopped = true;
             if (why == null) Close();
-            else _ = ShowMessageAsync(why, true);
+            else
+            {
+                // Kept as a crash report (with touchHLE's own log for an old iPhone game), offered after the game.
+                try { CrashReports.HostedStopped(Game, game.EmulatorName, why, _opened); } catch (Exception error) { Log.Write("crash reports: " + error.Message); }
+                _ = ShowMessageAsync(why, true);
+            }
         });
         game.AskText = AskText;
     }

@@ -203,7 +203,8 @@ public sealed class PlayerWindow : Window
         {
             if (_closing) return;
             Close();
-            _app.Window.ShowToast("The game stopped because of an error.");
+            // The problem card with its crash report (GameProblemView), instead of a toast.
+            _app.ShowStoppedProblem(_session.Game, _session.Fault);
         });
         _session.Crashed += _ => Stopped();
         // A frozen game (EmulationWatchdog): wait for it, or end it with its save kept.
@@ -219,6 +220,7 @@ public sealed class PlayerWindow : Window
         if (_app.Settings.KeepAwake) KeepAwake.Set(true);
         var autoSaves = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         autoSaves.Tick += (_, _) => { AutoSaveTick(); FrameRateTick(); ResumeTick(); };
+        Closed += (_, _) => FrameRateLog.Finish(_session.Game.Id);
         autoSaves.Start();
         Closing += (_, _) => autoSaves.Stop();
         // Consoles with a touch screen or pointer keep the mouse visible: it is the stylus or the Wii Remote (and on the
@@ -435,6 +437,8 @@ public sealed class PlayerWindow : Window
         if (_session.Recording && !_paused) { _recordedSeconds++; parts.Add("\u25CF " + RecordedTime); }
         if (clock) parts.Add(DateTime.Now.ToShortTimeString());
         if (rate) parts.Add($"{frames - _fpsFrames} fps");
+        // How fast it runs, for "How does it run?" on the game's page (FrameRateLog): at normal speed only.
+        if (!_paused && _fpsFrames >= 0 && _session.EffectiveSpeed == 1) FrameRateLog.Add(_session.Game.Id, frames - _fpsFrames);
         if (parts.Count > 0) _fpsText.Text = string.Join("  ·  ", parts);
         _fps.IsVisible = parts.Count > 0;
         _fpsFrames = frames;
@@ -996,15 +1000,15 @@ public sealed class PlayerWindow : Window
         else
         {
             var resume = ActionRow(PauseItem.resume, "Resume", Icons.Play);
-            var top = new UniformGrid { Columns = 2 };
+            var top = new UniformGrid { Columns = Access.LargeText ? 1 : 2, RowSpacing = Access.LargeText ? 6 : 0 };
             top.Children.Add(ActionTile(PauseItem.restart, "Restart", Icons.Restart).Pad(0, 0, 3, 0));
             top.Children.Add(ActionTile(PauseItem.exit, "Exit game", Icons.Close, destructive: true).Pad(3, 0, 0, 0));
-            var saves = new UniformGrid { Columns = 2 };
+            var saves = new UniformGrid { Columns = Access.LargeText ? 1 : 2, RowSpacing = Access.LargeText ? 6 : 0 };
             saves.Children.Add(ActionTile(PauseItem.save, "Save state", Icons.SaveState).Pad(0, 0, 3, 0));
             var load = ActionTile(PauseItem.load, _session.IsOnline ? "Load state · off online" : Achievements.BlocksAssists ? "Load state · not in hardcore" : "Load state", Icons.LoadState);
             if (_latestSlot == null || Achievements.BlocksAssists || _session.IsOnline) load.Opacity = 0.45;
             saves.Children.Add(load.Pad(3, 0, 0, 0));
-            var time = new UniformGrid { Columns = 2 };
+            var time = new UniformGrid { Columns = Access.LargeText ? 1 : 2, RowSpacing = Access.LargeText ? 6 : 0 };
             var speed = _session.Speed;
             var fast = ActionTile(PauseItem.speed, _session.IsOnline ? "Fast forward · off online" : speed == 1 ? "Fast forward" : $"Fast forward · {speed}×", Icons.FastForward);
             if (_session.IsOnline) fast.Opacity = 0.45;
@@ -1027,7 +1031,7 @@ public sealed class PlayerWindow : Window
                 row.Children.Add(savesTile.Pad(undoRow != null ? 3 : 0, 0, 0, 0));
                 undoRow = row;
             }
-            var capture = new UniformGrid { Columns = 2 };
+            var capture = new UniformGrid { Columns = Access.LargeText ? 1 : 2, RowSpacing = Access.LargeText ? 6 : 0 };
             capture.Children.Add(ActionTile(PauseItem.screenshot, "Screenshot", Icons.Camera).Pad(0, 0, 3, 0));
             capture.Children.Add(ActionTile(PauseItem.record, _session.Recording ? $"Stop recording · {RecordedTime}" : "Record", Icons.Video, destructive: _session.Recording).Pad(3, 0, 0, 0));
             var heading = KTheme.Body("Game controls", 13, FontWeight.SemiBold, 0.6);
@@ -1036,7 +1040,8 @@ public sealed class PlayerWindow : Window
                 b.Background = KTheme.Tint(0.045);
                 b.Tag = "plain";
             }) : null;
-            var settingsRow = new UniformGrid { Columns = GameCheats.Supports(game.System) ? 2 : 1 };
+            // Windows' Text size from 150%: the pairs stack in one column (Access.LargeText).
+            var settingsRow = new UniformGrid { Columns = GameCheats.Supports(game.System) && !Access.LargeText ? 2 : 1, RowSpacing = Access.LargeText ? 6 : 0 };
             settingsRow.Children.Add(ActionTile(PauseItem.settings, "Game settings", Icons.Sliders).Pad(0, 0, GameCheats.Supports(game.System) ? 3 : 0, 0));
             if (GameCheats.Supports(game.System))
             {
@@ -1672,8 +1677,8 @@ public sealed class PlayerWindow : Window
             focusedRow?.BringIntoView();
         }, DispatcherPriority.Loaded);
         var help = KTheme.Body(_cheats.Count == 0
-            ? "Cheats come from the libretro database on GitHub (only the game's name is sent), a .cht file, or codes you type."
-            : "Enter or A turns a cheat on or off · Delete removes it · Back, Esc or B returns. Some cheats need a restart.", 11.5, opacity: 0.5);
+            ? "Cheats come from the libretro database on GitHub (only the game's name is sent), a .cht file, or codes you type. Game settings › Cheats lists the other matching files. " + GameCheats.FreezeWarning
+            : "Enter or A turns a cheat on or off · Delete removes it · Back, Esc or B returns. Some cheats need a restart. Community codes can freeze a game: if it freezes, turn cheats off one at a time.", 11.5, opacity: 0.5);
         help.TextWrapping = TextWrapping.Wrap;
         var back = BackRow(() => { _cheats = null; _selected = PauseItem.cheats; BuildPauseCard(); });
         return UI.VStack(8, heading, list, back, help);
