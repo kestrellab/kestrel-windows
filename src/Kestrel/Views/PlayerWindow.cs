@@ -13,7 +13,7 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, undoLoad, screenshot, record, disc, settings, cheats, playerOne, achievements, online, keypad }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, undoLoad, screenshot, record, disc, settings, cheats, playerOne, achievements, online, keypad, saves, volume, glow, lynxRotation }
     /// The cheats panel (iOS GameCheatsView): three actions, then the game's cheats.
     private List<GameCheat>? _cheats;
     private int _cheatIndex;
@@ -148,14 +148,15 @@ public sealed class PlayerWindow : Window
         var root = new Grid();
         // Ambient glow (iOS AmbientGlow): consoles with a plain picture, drawn from the copied frame, so a GPU core
         // never reads its picture back for it.
-        if (_app.Settings.AmbientGlow && _gpu == null && session.Game.System is GameSystem.nes or GameSystem.snes
-                or GameSystem.gb or GameSystem.gbc or GameSystem.gba or GameSystem.n64 or GameSystem.psp)
+        // Built whenever the console has it, shown as Settings or the pause card's Ambient glow says.
+        if (GlowSupported)
         {
-            _glow = new Image { Stretch = Stretch.Fill, Opacity = 0, IsHitTestVisible = false, Margin = new Thickness(-60) };
+            _glow = new Image { Stretch = Stretch.Fill, Opacity = 0, IsHitTestVisible = false, Margin = new Thickness(-60), IsVisible = _app.Settings.AmbientGlow };
             RenderOptions.SetBitmapInterpolationMode(_glow, BitmapInterpolationMode.HighQuality);
             root.Children.Add(_glow);
-            root.Children.Add(new Border
+            root.Children.Add(_glowShade = new Border
             {
+                IsVisible = _app.Settings.AmbientGlow,
                 IsHitTestVisible = false,
                 Background = new RadialGradientBrush
                 {
@@ -221,26 +222,32 @@ public sealed class PlayerWindow : Window
         Closing += (_, _) => autoSaves.Stop();
         // Consoles with a touch screen or pointer keep the mouse visible: it is the stylus or the Wii Remote (and on the
         // TI-83, a click presses the calculator key under it, as a tap does on iPhone).
+        // An arcade light-gun game shows a crosshair: the mouse is the gun (AimGun).
+        var gun = _session.Core.UsesLightgun;
         var usesPointer = _session.Game.System is GameSystem.nds or GameSystem.n3ds or GameSystem.wii or GameSystem.wiiu or GameSystem.ti83
-            || _computerMouse;
-        Cursor = usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
+            || _computerMouse || gun;
+        Cursor = gun ? new Cursor(StandardCursorType.Cross) : usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
         PointerMoved += (_, e) =>
         {
-            Cursor = _paused || usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
+            Cursor = _paused ? Cursor.Default : gun ? new Cursor(StandardCursorType.Cross) : usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
+            if (gun) AimGun(e.GetPosition(_image), PointerUpdateKind.Other);
             UpdatePointer(e.GetPosition(_image), null);
             MoveComputerMouse(e.GetPosition(this));
         };
         PointerPressed += (_, e) =>
         {
+            if (gun) AimGun(e.GetPosition(_image), e.GetCurrentPoint(this).Properties.PointerUpdateKind);
             UpdatePointer(e.GetPosition(_image), e.GetCurrentPoint(this).Properties.IsLeftButtonPressed);
             SetComputerMouseButtons(e.GetCurrentPoint(this).Properties);
         };
         PointerReleased += (_, e) =>
         {
+            if (gun) AimGun(e.GetPosition(_image), e.GetCurrentPoint(this).Properties.PointerUpdateKind);
             UpdatePointer(e.GetPosition(_image), false);
             SetComputerMouseButtons(e.GetCurrentPoint(this).Properties);
         };
-        PointerExited += (_, _) => { LibretroCore.PointerX = LibretroCore.PointerY = -0x8000; LibretroCore.PointerDown = false; };
+        PointerExited += (_, _) => { LibretroCore.PointerX = LibretroCore.PointerY = -0x8000; LibretroCore.PointerDown = false; LightGun.Release(); };
+        if (gun && startNote == null) Opened += (_, _) => ShowToast("Light gun: aim with the mouse and click to shoot. Right-click to reload.", 4);
 
         Opened += (_, _) => RequestAnimationFrame(OnFrame);
         if (TestScript != null) Opened += (_, _) => RunTestScript(TestScript);
@@ -297,11 +304,25 @@ public sealed class PlayerWindow : Window
             if (!SteadyAspect) _screen.Aspect = _prefs.AspectRatio ?? core.AspectRatio;
             _image.InvalidateVisual();
             _shader.Push(core.Frame, width, height);
-            if (_glow != null && DateTime.UtcNow - _glowAt >= TimeSpan.FromMilliseconds(100)) SampleGlow(core.Frame, width, height);
+            if (_glow is { IsVisible: true } && DateTime.UtcNow - _glowAt >= TimeSpan.FromMilliseconds(100)) SampleGlow(core.Frame, width, height);
         }
     }
 
     private Image? _glow;
+    private Border? _glowShade;
+
+    /// Consoles with a plain picture, drawn from the copied frame, so a GPU core never reads its picture back for it.
+    private bool GlowSupported => _gpu == null && _session.Game.System is GameSystem.nes or GameSystem.snes
+        or GameSystem.gb or GameSystem.gbc or GameSystem.gba or GameSystem.n64 or GameSystem.psp;
+
+    /// The pause card's Ambient glow (iOS PlayerView's ambientGlow toggle): the same setting as in Settings, live.
+    private void ToggleGlow()
+    {
+        _app.Settings.AmbientGlow = !_app.Settings.AmbientGlow;
+        _app.Settings.Save();
+        if (_glow != null) _glow.IsVisible = _app.Settings.AmbientGlow;
+        if (_glowShade != null) _glowShade.IsVisible = _app.Settings.AmbientGlow;
+    }
     private WriteableBitmap? _glowBitmap;
     private DateTime _glowAt;
     private const int GlowWidth = 32, GlowHeight = 18;
@@ -528,6 +549,32 @@ public sealed class PlayerWindow : Window
         if (inside) LibretroCore.MouseAimUntil = Environment.TickCount64 + 1500;
     }
 
+    /// Arcade light-gun games (iOS LibretroHost's aimsLightgun): the mouse aims, the left button is the trigger, and the
+    /// right button or a shot off the picture reloads (two fingers on iPhone).
+    private void AimGun(Point position, PointerUpdateKind kind)
+    {
+        var size = _image.Bounds.Size;
+        if (kind == PointerUpdateKind.LeftButtonReleased) { LightGun.Release(); return; }
+        if (_paused || size.Width <= 0 || size.Height <= 0) return;
+        double x = position.X / size.Width * 2 - 1, y = position.Y / size.Height * 2 - 1;
+        var inside = x is >= -1 and <= 1 && y is >= -1 and <= 1;
+        switch (kind)
+        {
+            case PointerUpdateKind.RightButtonPressed:
+                LightGun.Reload();
+                break;
+            case PointerUpdateKind.LeftButtonPressed when !inside:
+                LightGun.Reload();
+                break;
+            case PointerUpdateKind.LeftButtonPressed:
+                LightGun.Aim(x, y, true);
+                break;
+            default:
+                if (inside) LightGun.Aim(x, y, null);
+                break;
+        }
+    }
+
     // MARK: Keyboard
 
     /// The keys for this console, from Settings > Controls (standard: arrows, Z X A S, Q W, Return, right Shift).
@@ -592,6 +639,7 @@ public sealed class PlayerWindow : Window
             }
             if (_picking != null && e.Key == Key.Delete) { DeletePicked(); return; }
             if (_picking != null && e.Key == Key.Space) { MarkPicked(); return; }
+            if (_saveTimeline != null && e.Key == Key.T) { _saveTimeline.Test(); return; }
             if (_capturingKey is int button) { CaptureKey(button, e.Key); return; }
             if (_capturingPad != null) { if (e.Key == Key.Escape) { StopPadCapture(); BuildPauseCard(); } return; }
             if (FocusManager?.GetFocusedElement() is TextBox) { e.Handled = e.Key == Key.Escape && CloseCheatEntry(); return; }
@@ -635,11 +683,13 @@ public sealed class PlayerWindow : Window
         _paused = true;
         _session.Paused = true;
         LibretroCore.Computer.ReleaseAll();
+        LightGun.Release();
         _app.Pad.GameHasInput = false;
         _app.Pad.ClearKeyboard();
         _selected = PauseItem.resume;
         _confirmRestart = _confirmExit = false;
         _picking = null;
+        _saveTimeline = null;
         _keypadIndex = null;
         _settingRows = null;
         _coreOptions = null;
@@ -671,7 +721,7 @@ public sealed class PlayerWindow : Window
         _app.Pad.ResetKeys();
         _app.Pad.GameHasInput = true;
         _session.Paused = false;
-        Cursor = new Cursor(StandardCursorType.None);
+        Cursor = new Cursor(_session.Core.UsesLightgun ? StandardCursorType.Cross : StandardCursorType.None);
     }
 
     /// The pause card's Achievements list while it's open (it takes the card's place and the controller).
@@ -750,6 +800,12 @@ public sealed class PlayerWindow : Window
         {
             _pauseLayer.Children.Clear();
             _pauseLayer.Children.Add(_timeline.View);
+            return;
+        }
+        if (_saveTimeline != null)
+        {
+            _pauseLayer.Children.Clear();
+            _pauseLayer.Children.Add(_saveTimeline.View);
             return;
         }
         if (_achievementList != null)
@@ -937,6 +993,16 @@ public sealed class PlayerWindow : Window
                 b.Background = KTheme.Tint(0.045);
                 b.Tag = "plain";
             }) : null;
+            // Saves (iOS "Saves"): every save on a timeline ending at Now, beside Undo load when that shows.
+            if (game.System.SupportsSaveStates())
+            {
+                var savesTile = ActionTile(PauseItem.saves, "Saves", Icons.Clock);
+                if (Achievements.BlocksAssists || _session.IsOnline) savesTile.Opacity = 0.45;
+                var row = new UniformGrid { Columns = undoRow != null ? 2 : 1 };
+                if (undoRow != null) row.Children.Add(undoRow.Pad(0, 0, 3, 0));
+                row.Children.Add(savesTile.Pad(undoRow != null ? 3 : 0, 0, 0, 0));
+                undoRow = row;
+            }
             var capture = new UniformGrid { Columns = 2 };
             capture.Children.Add(ActionTile(PauseItem.screenshot, "Screenshot", Icons.Camera).Pad(0, 0, 3, 0));
             capture.Children.Add(ActionTile(PauseItem.record, _session.Recording ? $"Stop recording · {RecordedTime}" : "Record", Icons.Video, destructive: _session.Recording).Pad(3, 0, 0, 0));
@@ -987,7 +1053,10 @@ public sealed class PlayerWindow : Window
                 b.Background = KTheme.Tint(0.045);
                 b.Tag = "plain";
             }) : null;
-            actions = UI.VStack(6, resume, heading, top, saves, undoRow, time, capture, keypadRow, discRow, settingsRow, achievementsRow, onlineRow, playerRow, hint);
+            actions = UI.VStack(6, resume, heading, top, saves, undoRow, time, capture, keypadRow, discRow, settingsRow, achievementsRow, onlineRow, playerRow,
+                VolumeRow(), GlowSupported ? PlainRow(PauseItem.glow, "Ambient glow · " + (_app.Settings.AmbientGlow ? "On" : "Off"), Icons.Sparkle) : null,
+                LynxRotation.Offered(_session) ? PlainRow(PauseItem.lynxRotation, "Rotate screen · " + LynxRotation.Title(LynxRotation.Current(_prefs)), Icons.Sync) : null,
+                hint);
         }
 
         var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
@@ -1068,6 +1137,48 @@ public sealed class PlayerWindow : Window
         border.Tap(() => Run(action));
         _actionViews[action] = border;
         return border;
+    }
+
+    private Border PlainRow(PauseItem action, string title, string glyph) => ActionRow(action, title, glyph).With(b =>
+    {
+        b.Background = KTheme.Tint(0.045);
+        b.Tag = "plain";
+    });
+
+    /// Game volume on the card (iOS GamePauseCard's sound sheet): the same level as the Quick menu's Game slider.
+    private Border VolumeRow()
+    {
+        var level = _app.Settings.GameLevel;
+        var percent = KTheme.Mono($"{level * 100:0}%", 13, FontWeight.Bold).With(t => { t.Width = 44; t.TextAlignment = TextAlignment.Right; t.VerticalAlignment = VerticalAlignment.Center; });
+        var slider = new Slider { Minimum = 0, Maximum = 1, Value = level, Margin = new Thickness(10, 0), VerticalAlignment = VerticalAlignment.Center, Focusable = false };
+        slider.ValueChanged += (_, e) =>
+        {
+            _app.Settings.GameLevel = Math.Round(e.NewValue, 2);
+            _app.Settings.Save();
+            percent.Text = $"{_app.Settings.GameLevel * 100:0}%";
+        };
+        var label = UI.HStack(9, KTheme.Icon(Icons.Volume, 14), KTheme.Display("Game volume", 15, FontWeight.SemiBold)).With(s =>
+        {
+            s.VerticalAlignment = VerticalAlignment.Center;
+            foreach (var child in s.Children) child.VerticalAlignment = VerticalAlignment.Center;
+        });
+        var line = new DockPanel { Margin = new Thickness(14, 0) };
+        DockPanel.SetDock(label, Dock.Left);
+        DockPanel.SetDock(percent, Dock.Right);
+        line.Children.Add(label);
+        line.Children.Add(percent);
+        line.Children.Add(slider);
+        var border = new Border { Child = line, MinHeight = 44, CornerRadius = new CornerRadius(11), Tag = "plain" };
+        _actionViews[PauseItem.volume] = border;
+        return border;
+    }
+
+    /// Left and right on the Game volume row: a tenth at a time.
+    private void ChangeVolume(double step)
+    {
+        _app.Settings.GameLevel = Math.Clamp(Math.Round((_app.Settings.GameLevel + step) * 10) / 10, 0, 1);
+        _app.Settings.Save();
+        BuildPauseCard();
     }
 
     private void UpdateSelection()
@@ -2180,6 +2291,7 @@ public sealed class PlayerWindow : Window
         if (!_paused) return;
         if (_placedBefore != null) { HandleAdjust(command); return; }
         if (_timeline != null) { _timeline.Handle(command); return; }
+        if (_saveTimeline != null) { _saveTimeline.Handle(command); return; }
         if (_achievementList != null) { _achievementList.Handle(command); return; }
         if (_keypadIndex is int key)
         {
@@ -2285,6 +2397,10 @@ public sealed class PlayerWindow : Window
             PauseItem.save => (2, 0),
             PauseItem.load => (2, 1),
             PauseItem.undoLoad => (3, 0),
+            PauseItem.saves => (3, 1),
+            PauseItem.volume => (12, 0),
+            PauseItem.glow => (13, 0),
+            PauseItem.lynxRotation => (14, 0),
             PauseItem.speed => (4, 0),
             PauseItem.rewind => (4, 1),
             PauseItem.screenshot => (5, 0),
@@ -2308,8 +2424,11 @@ public sealed class PlayerWindow : Window
                 for (var row = r - 1; row >= 0; row--) if (Find(row, c) is PauseItem up) { _selected = up; break; }
                 break;
             case PadCommand.down:
-                for (var row = r + 1; row <= 11; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
+                for (var row = r + 1; row <= 20; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
                 break;
+            case PadCommand.left or PadCommand.right when _selected == PauseItem.volume:
+                ChangeVolume(command == PadCommand.left ? -0.1 : 0.1);
+                return;
             case PadCommand.left: if (Find(r, c - 1) is PauseItem left && Place(left).column < c) _selected = left; break;
             case PadCommand.right: if (Find(r, c + 1) is PauseItem right && Place(right).column > c) _selected = right; break;
             case PadCommand.confirm:
@@ -2410,6 +2529,23 @@ public sealed class PlayerWindow : Window
             case PauseItem.rewind:
                 await OpenTimeline();
                 break;
+            case PauseItem.saves:
+                await OpenSaves();
+                break;
+            case PauseItem.glow:
+                ToggleGlow();
+                BuildPauseCard();
+                break;
+            case PauseItem.lynxRotation:
+            {
+                var next = LynxRotation.Next(LynxRotation.Current(_prefs));
+                LynxRotation.Set(_prefs, next);
+                _prefs.Save(_session.Game.Id);
+                await _session.ApplyOptionsAsync(new Dictionary<string, string> { [LynxRotation.Key] = next });
+                ShowToast("Screen rotation: " + LynxRotation.Title(next));
+                BuildPauseCard();
+                break;
+            }
             case PauseItem.load:
                 if (_session.IsOnline) { ShowToast("Save states can't be loaded while a game plays online"); return; }
                 if (Achievements.BlocksAssists) { ShowToast("Save states can't be loaded in RetroAchievements hardcore"); return; }
@@ -2449,6 +2585,64 @@ public sealed class PlayerWindow : Window
         }
         catch (Exception error) { Log.Write("rewind timeline: " + error.Message); ShowToast("Couldn't open Rewind"); }
         finally { _timelineOpening = false; }
+    }
+
+    /// The saves timeline while it's open (iOS RewindTimelineView; it takes the whole window and the controller).
+    private SaveTimelineView? _saveTimeline;
+
+    private async Task OpenSaves()
+    {
+        if (_session.IsOnline) { ShowToast("Save states can't be loaded while a game plays online"); return; }
+        if (Achievements.BlocksAssists) { ShowToast("Save states can't be loaded in RetroAchievements hardcore"); return; }
+        try
+        {
+            if (_gpu != null) await _session.CaptureAsync();
+            Bitmap? now = null;
+            if (Thumbnail() is { } png) using (var stream = new MemoryStream(png)) now = new Bitmap(stream);
+            _saveTimeline = new SaveTimelineView(_session.Game, _app.Settings, now, _screen.Aspect, PlaySaveAsync, TestSaveAsync, () =>
+            {
+                _saveTimeline = null;
+                _selected = PauseItem.saves;
+                BuildPauseCard();
+            });
+            BuildPauseCard();
+        }
+        catch (Exception error) { Log.Write("saves timeline: " + error.Message); ShowToast("Couldn't open Saves"); }
+    }
+
+    /// Plays on from a save (null: Now, back to the game as it was).
+    private async Task PlaySaveAsync(SaveSlot? slot)
+    {
+        if (slot == null) { _saveTimeline = null; Resume(); return; }
+        var data = SaveStateStore.Read(slot);
+        var before = data != null ? await _session.SaveStateAsync() : null;
+        if (data == null || !await _session.LoadStateAsync(data))
+        {
+            ShowToast(SaveStateStore.CoreMismatch(slot) ?? (data == null ? "This save is in a format a PC can't read yet" : "Couldn't load that moment"), 3);
+            return;
+        }
+        _beforeLoad = before;
+        _saveTimeline = null;
+        Resume();
+        ShowToast($"Rewound to {slot.Date.ToLocalTime():HH:mm:ss}");
+    }
+
+    /// Tests a save: where you are is saved first (an automatic save, so it stays on the timeline), then the save loads.
+    private async Task TestSaveAsync(SaveSlot slot)
+    {
+        var data = SaveStateStore.Read(slot);
+        if (data == null) { ShowToast(SaveStateStore.CoreMismatch(slot) ?? "This save is in a format a PC can't read yet", 3); return; }
+        var state = await _session.SaveStateAsync();
+        var picture = Thumbnail();
+        var id = _session.Game.Id;
+        var saved = state == null ? null : await Task.Run(() => SaveStateStore.Write(state, picture, id, "auto"));
+        if (saved == null) { ShowToast("Couldn't save your current place"); return; }
+        _latestSlot = SaveStateStore.Timeline(id).FirstOrDefault();
+        if (!await _session.LoadStateAsync(data)) { ShowToast("Couldn't load that moment"); return; }
+        _beforeLoad = state;
+        _saveTimeline = null;
+        Resume();
+        ShowToast("Testing this moment. Your place is saved in Saves.", 3);
     }
 
     internal void ShowToast(string message, double seconds = 1.6)

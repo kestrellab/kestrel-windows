@@ -20,7 +20,7 @@ public sealed unsafe class LibretroCore : IDisposable
         EnvGetCoreOptionsVersion = 52, EnvSetCoreOptionsDisplay = 55, EnvGetMessageInterfaceVersion = 59, EnvSetContentInfoOverride = 65,
         EnvGetGameInfoExt = 66, EnvSetCoreOptions = 53, EnvSetCoreOptionsIntl = 54, EnvSetCoreOptionsV2 = 67, EnvSetCoreOptionsV2Intl = 68;
 
-    public const uint DeviceJoypad = 1, DeviceAnalog = 5;
+    public const uint DeviceJoypad = 1, DeviceAnalog = 5, DeviceLightgun = 4;
     private const uint DeviceMouse = 2, DeviceKeyboard = 3, EnvSetKeyboardCallback = 12;
     public const uint JoypadMask = 256;
     public const uint MemorySaveRam = 0;
@@ -617,6 +617,7 @@ public sealed unsafe class LibretroCore : IDisposable
         CollectGpuFrame();
         if (UsesComputerInput) Computer.Poll(_keyboardEvent);
         else if (UsesKeypad) Computer.Poll(null);
+        if (UsesLightgun) LightGun.Poll();
         _vk?.BeginFrame();
         _run();
         _vk?.EndFrame();
@@ -628,6 +629,8 @@ public sealed unsafe class LibretroCore : IDisposable
     /// The console's controller has a keypad (Keypads): its keys are polled as keyboard keys. A core's own keyboard
     /// callback isn't called, as it would press them a second time.
     public bool UsesKeypad { get; set; }
+    /// An arcade light-gun game (LightGuns): player 1's gun is the mouse (LightGun). Set before the game starts.
+    public bool UsesLightgun { get; set; }
     /// The core's retro_keyboard_event_t, if it registered one.
     private delegate* unmanaged[Cdecl]<byte, uint, uint, ushort, void> _keyboardEvent;
 
@@ -1282,6 +1285,11 @@ public sealed unsafe class LibretroCore : IDisposable
                 return Computer.Key(id);
             case DeviceMouse when core.UsesComputerInput && port == 0:
                 return Computer.Mouse(id);
+            case DeviceLightgun when core.UsesLightgun && port == 0:
+                // Flycast reads Start and the coin from the gun as well (its START and SELECT): the pad's Start and Select.
+                if (id is 6 or 7 && core._name == "flycast_libretro")
+                    return (core.Buttons(0) & (1 << (id == 6 ? 3 : 2))) != 0 ? (short)1 : (short)0;
+                return LightGun.Value(id);
             case DevicePointer when (port == 0 || WiiMotion.Offered) && index == 0:
                 // Wii motion aims the chosen player's Remote, and each phone its own player's, while the mouse rests;
                 // the mouse is Player 1's.

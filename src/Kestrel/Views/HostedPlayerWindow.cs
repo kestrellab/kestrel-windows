@@ -16,7 +16,7 @@ namespace Kestrel.Views;
 /// to the library; nothing of the emulator's own is ever left on screen.
 public sealed class HostedPlayerWindow : Window
 {
-    private enum Item { resume, restart, exit, confirmRestart, cancelRestart, back, ok, settings, screenshot }
+    private enum Item { resume, restart, exit, confirmRestart, cancelRestart, back, ok, settings, screenshot, adjustPicture, resetPicture, controls, clock }
 
     // Game settings: this emulator's options for this game (EmulatorOptions). Row 0 resets them; the last row, once
     // something that needs it changed, restarts the game with them.
@@ -69,8 +69,12 @@ public sealed class HostedPlayerWindow : Window
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 24, 0, 0), Opacity = 0, IsHitTestVisible = false,
             Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromSeconds(0.2) } },
         };
-        _root.Children.Add(_backdrop);
-        _root.Children.Add(_view);
+        // The picture as the player placed it (Adjust picture): the emulator's window and its paused stand-in together.
+        _placed.Children.Add(_backdrop);
+        _placed.Children.Add(_view);
+        var prefs = GamePreferences.For(Game.Id);
+        _placed.Placement = (prefs.PictureX, prefs.PictureY, prefs.PictureZoom);
+        _root.Children.Add(_placed);
         _root.Children.Add(_loading = new GameLoadingView(Game, immediate: true));
         _root.Children.Add(new TvScale(_layer));
         _root.Children.Add(new TvScale(_toast));
@@ -107,6 +111,9 @@ public sealed class HostedPlayerWindow : Window
         Opened += async (_, _) => await StartGameAsync();
         if (TestScripts.Script is string script) Opened += (_, _) => TestScripts.Run(this, script, OnKeyDown, OnKeyUp);
         Closing += OnClosing;
+        // The time of day in the corner (Settings' Show the time while playing; the Wii U's pause card turns it on and off).
+        _clockTimer.Tick += (_, _) => UpdateClock();
+        _clockTimer.Start();
     }
 
     private bool _touching;
@@ -177,6 +184,8 @@ public sealed class HostedPlayerWindow : Window
         _app.Pad.ClearKeyboard();
         _confirmRestart = false;
         _settings = false;
+        _controlsShown = false;
+        UpdateClock();
         await ShowPictureAsync();
         _game.Pause();
         _selected = Item.resume;
@@ -227,6 +236,7 @@ public sealed class HostedPlayerWindow : Window
         _app.Pad.GameHasInput = true;
         Cursor = new Cursor(StandardCursorType.None);
         _game.Resume();
+        UpdateClock();
     }
 
     private async Task ShowMessageAsync(string text, bool fatal)
@@ -325,9 +335,18 @@ public sealed class HostedPlayerWindow : Window
             _order = message.fatal ? new List<Item> { Item.back } : new List<Item> { Item.ok, Item.back };
             actions = UI.VStack(12, text, row);
         }
+        else if (_placedBefore != null)
+        {
+            ShowAdjust();
+            return;
+        }
         else if (_settings)
         {
             actions = SettingsList();
+        }
+        else if (_controlsShown)
+        {
+            actions = ControlsPanel();
         }
         else if (_confirmRestart)
         {
@@ -352,12 +371,29 @@ public sealed class HostedPlayerWindow : Window
                 top.Children.Add(Tile(tiles[i].item, tiles[i].title, tiles[i].glyph, tiles[i].destructive).Pad(i == 0 ? 0 : 3, 0, i == tiles.Count - 1 ? 0 : 3, 0));
             _order = new List<Item> { Item.resume };
             _order.AddRange(tiles.Select(t => t.item));
+            // Adjust and Reset picture (iOS Switch and Wii U menus), then the console's own rows.
+            var picture = new UniformGrid { Columns = 2 };
+            picture.Children.Add(Tile(Item.adjustPicture, "Adjust picture", Icons.Sliders).Pad(0, 0, 3, 0));
+            picture.Children.Add(Tile(Item.resetPicture, "Reset picture", Icons.Restart).Pad(3, 0, 0, 0));
+            _order.Add(Item.adjustPicture);
+            _order.Add(Item.resetPicture);
+            Control? controlsRow = null, clockRow = null;
+            if (Game.System == GameSystem.nintendoSwitch)
+            {
+                controlsRow = PlainRow(Item.controls, "Show the controls", Icons.Controller);
+                _order.Add(Item.controls);
+            }
+            if (Game.System == GameSystem.wiiu)
+            {
+                clockRow = PlainRow(Item.clock, "Clock · " + (_app.Settings.ShowClock ? "On" : "Off"), Icons.Clock);
+                _order.Add(Item.clock);
+            }
             var note = Game.System == GameSystem.nintendoSwitch
                 ? "Switch games save as they do on a Switch; Ryujinx has no save states. Hold Plus or press Guide or Esc for this card. F12 saves a screenshot."
                 : $"{_game.EmulatorName} is paused. The game saves as on its console; {_game.EmulatorName} has no save states. Hold Start + Back or press Guide or Esc for this card. F12 saves a screenshot.";
             var hint = KTheme.Body(note, 11.5, opacity: 0.5);
             hint.TextWrapping = TextWrapping.Wrap;
-            actions = UI.VStack(6, resume, KTheme.Body("Game controls", 13, FontWeight.SemiBold, 0.6), top, hint);
+            actions = UI.VStack(6, resume, KTheme.Body("Game controls", 13, FontWeight.SemiBold, 0.6), top, picture, controlsRow, clockRow, hint);
         }
         if (!_order.Contains(_selected) && _order.Count > 0) _selected = _order[0];
 
@@ -396,6 +432,12 @@ public sealed class HostedPlayerWindow : Window
         return border;
     }
 
+    private Border PlainRow(Item item, string title, string glyph) => Row(item, title, glyph).With(b =>
+    {
+        b.Background = KTheme.Tint(0.045);
+        b.Tag = "plain";
+    });
+
     private Border Tile(Item item, string title, string glyph, bool destructive = false)
     {
         var icon = KTheme.Icon(glyph, 16, new SolidColorBrush(destructive ? KTheme.Rose : KTheme.V));
@@ -424,7 +466,13 @@ public sealed class HostedPlayerWindow : Window
     private void HandlePad(PadCommand command)
     {
         if (!_paused || _textEntry != null) { if (_textEntry != null && command is PadCommand.back) FinishText(false); else if (_textEntry != null) (_textWalk ??= new PadWalk(() => _layer)).Handle(command); return; }
+        if (_placedBefore != null) { HandleAdjust(command); return; }
         if (_settings && _message == null) { HandleSettingsPad(command); return; }
+        if (_controlsShown && _message == null)
+        {
+            if (command is PadCommand.back or PadCommand.menu or PadCommand.confirm) { _controlsShown = false; _selected = Item.controls; BuildCard(); }
+            return;
+        }
         var at = Math.Max(0, _order.IndexOf(_selected));
         switch (command)
         {
@@ -452,6 +500,18 @@ public sealed class HostedPlayerWindow : Window
             case Item.confirmRestart: await RestartAsync(); break;
             case Item.exit or Item.back: Close(); break;
             case Item.screenshot: await ScreenshotAsync(); break;
+            case Item.adjustPicture: BeginAdjust(); break;
+            case Item.resetPicture:
+                Place(0, 0, 1);
+                GamePreferences.For(Game.Id).Save(Game.Id);
+                ShowToast("The picture is back in its usual place");
+                break;
+            case Item.controls: _controlsShown = true; BuildCard(); break;
+            case Item.clock:
+                _app.Settings.ShowClock = !_app.Settings.ShowClock;
+                _app.Settings.Save();
+                BuildCard();
+                break;
         }
     }
 
@@ -617,6 +677,216 @@ public sealed class HostedPlayerWindow : Window
         await StartGameAsync();
     }
 
+    // MARK: Adjust picture (iOS PictureAdjuster): the game stays paused while its picture is moved and zoomed
+
+    private const double AdjustStep = 0.02, AdjustZoomStep = 1.06;
+    private readonly PlacedPanel _placed = new();
+    /// Where the picture was when Adjust picture opened; null while it's closed.
+    private (double X, double Y, double Zoom)? _placedBefore;
+    private TextBlock? _adjustZoom;
+
+    private void BeginAdjust()
+    {
+        var prefs = GamePreferences.For(Game.Id);
+        _placedBefore = (prefs.PictureX, prefs.PictureY, prefs.PictureZoom);
+        BuildCard();
+    }
+
+    private void FinishAdjust(bool save)
+    {
+        if (_placedBefore is not { } before) return;
+        _placedBefore = null;
+        if (save) GamePreferences.For(Game.Id).Save(Game.Id);
+        else Place(before.X, before.Y, before.Zoom);
+        _selected = Item.adjustPicture;
+        BuildCard();
+    }
+
+    /// Moves the picture there, keeping some of it on screen, and settling on the middle and the usual size when close.
+    private void Place(double x, double y, double zoom)
+    {
+        var prefs = GamePreferences.For(Game.Id);
+        zoom = Math.Clamp(zoom, 0.5, 3);
+        if (Math.Abs(zoom - 1) < 0.02) zoom = 1;
+        var reach = 0.4 + zoom / 2;
+        prefs.PictureX = Math.Abs(x) < 0.005 ? 0 : Math.Clamp(x, -reach, reach);
+        prefs.PictureY = Math.Abs(y) < 0.005 ? 0 : Math.Clamp(y, -reach, reach);
+        prefs.PictureZoom = zoom;
+        _placed.Placement = (prefs.PictureX, prefs.PictureY, prefs.PictureZoom);
+        if (_adjustZoom != null) _adjustZoom.Text = $"{zoom * 100:0}%";
+    }
+
+    private void NudgeAdjust(double dx, double dy, double zoom = 1)
+    {
+        var prefs = GamePreferences.For(Game.Id);
+        Place(prefs.PictureX + dx, prefs.PictureY + dy, prefs.PictureZoom * zoom);
+    }
+
+    private void HandleAdjust(PadCommand command)
+    {
+        switch (command)
+        {
+            case PadCommand.up: NudgeAdjust(0, -AdjustStep); break;
+            case PadCommand.down: NudgeAdjust(0, AdjustStep); break;
+            case PadCommand.left: NudgeAdjust(-AdjustStep, 0); break;
+            case PadCommand.right: NudgeAdjust(AdjustStep, 0); break;
+            case PadCommand.previousTab: NudgeAdjust(0, 0, 1 / AdjustZoomStep); break;
+            case PadCommand.nextTab: NudgeAdjust(0, 0, AdjustZoomStep); break;
+            case PadCommand.confirm or PadCommand.menu: FinishAdjust(save: true); break;
+            case PadCommand.back: FinishAdjust(save: false); break;
+            case PadCommand.favorite: Place(0, 0, 1); break;
+        }
+    }
+
+    /// The paused picture stays in view to move: drag to move, the wheel zooms.
+    private void ShowAdjust()
+    {
+        var surface = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll) };
+        Point? grabbed = null;
+        (double X, double Y) from = default;
+        surface.PointerPressed += (_, e) =>
+        {
+            var prefs = GamePreferences.For(Game.Id);
+            grabbed = e.GetPosition(surface);
+            from = (prefs.PictureX, prefs.PictureY);
+            e.Pointer.Capture(surface);
+        };
+        surface.PointerMoved += (_, e) =>
+        {
+            if (grabbed is not Point start || _placed.Bounds.Width < 1 || _placed.Bounds.Height < 1) return;
+            var moved = e.GetPosition(surface) - start;
+            Place(from.X + moved.X / _placed.Bounds.Width, from.Y + moved.Y / _placed.Bounds.Height, GamePreferences.For(Game.Id).PictureZoom);
+        };
+        surface.PointerReleased += (_, e) => { grabbed = null; e.Pointer.Capture(null); };
+        surface.PointerWheelChanged += (_, e) => { if (e.Delta.Y != 0) NudgeAdjust(0, 0, e.Delta.Y > 0 ? AdjustZoomStep : 1 / AdjustZoomStep); };
+
+        Border Choice(string title, bool main, Action action)
+        {
+            var button = new Border
+            {
+                Child = KTheme.Body(title, 14, FontWeight.SemiBold), Padding = new Thickness(18, 8), CornerRadius = new CornerRadius(16),
+                Background = new SolidColorBrush(main ? KTheme.V.Opacity(0.55) : Color.FromArgb(40, 255, 255, 255)), Cursor = new Cursor(StandardCursorType.Hand),
+            };
+            button.PointerPressed += (_, e) => { e.Handled = true; action(); };
+            return button;
+        }
+        _adjustZoom = KTheme.Mono($"{GamePreferences.For(Game.Id).PictureZoom * 100:0}%", 13, FontWeight.Bold);
+        _adjustZoom.HorizontalAlignment = HorizontalAlignment.Center;
+        var hint = KTheme.Body(_app.Pad.IsConnected ? "Stick or D-pad moves · L and R zoom · A saves · B cancels · Y resets"
+            : "Arrow keys move · + and - zoom · Enter saves · Esc cancels · F resets", 12.5);
+        var bar = new Border
+        {
+            Padding = new Thickness(20, 14), CornerRadius = new CornerRadius(22), Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.88)),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(16, 20, 16, 0),
+            Child = UI.VStack(8, KTheme.Display("Drag to move the picture, scroll to zoom", 15, FontWeight.SemiBold).With(t => t.HorizontalAlignment = HorizontalAlignment.Center),
+                hint.With(t => { t.Opacity = 0.75; t.HorizontalAlignment = HorizontalAlignment.Center; }), _adjustZoom,
+                UI.HStack(10, Choice("Reset", false, () => Place(0, 0, 1)), Choice("Cancel", false, () => FinishAdjust(save: false)), Choice("Save", true, () => FinishAdjust(save: true)))
+                    .With(s => s.HorizontalAlignment = HorizontalAlignment.Center)),
+        };
+        _layer.Children.Clear();
+        _layer.Children.Add(surface);
+        _layer.Children.Add(bar);
+        _layer.IsVisible = true;
+    }
+
+    /// The emulator's picture where the player put it: the whole space zoomed, its middle moved by fractions of the space.
+    private sealed class PlacedPanel : Panel
+    {
+        private (double X, double Y, double Zoom) _placement = (0, 0, 1);
+
+        public (double X, double Y, double Zoom) Placement
+        {
+            get => _placement;
+            set { if (_placement != value) { _placement = value; InvalidateArrange(); } }
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            foreach (var child in Children) child.Measure(availableSize);
+            return availableSize;
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var size = new Size(finalSize.Width * _placement.Zoom, finalSize.Height * _placement.Zoom);
+            var rect = new Rect(finalSize.Width / 2 + _placement.X * finalSize.Width - size.Width / 2,
+                finalSize.Height / 2 + _placement.Y * finalSize.Height - size.Height / 2, size.Width, size.Height);
+            foreach (var child in Children) child.Arrange(rect);
+            return finalSize;
+        }
+    }
+
+    // MARK: Show the controls (Switch): what each button and key does, from Settings › Controls
+
+    private bool _controlsShown;
+
+    private Control ControlsPanel()
+    {
+        var system = Game.System;
+        var controls = _app.Controls;
+        var kind = _app.Pad.IsConnected ? _app.Pad.Kind : PadKind.xbox;
+        var keys = controls.Keys(system);
+        var rows = new List<Control>
+        {
+            KTheme.Body((_app.Pad.IsConnected ? _app.Pad.Name : "No controller · shown for an Xbox controller") + $" → {system.Name()}", 12, FontWeight.SemiBold, 0.55).Pad(4, 2, 0, 0),
+            PadDiagram.Build(system, controls, kind, 410).Pad(0, 4, 0, 6),
+            KTheme.Body("Keyboard", 12, FontWeight.SemiBold, 0.55).Pad(4, 4, 0, 0),
+        };
+        foreach (var (id, name) in ControlMappings.Directions.Concat(system.PadButtons()))
+        {
+            var assigned = keys.Where(pair => pair.Value == id).Select(pair => ControlMappings.KeyName(pair.Key)).ToList();
+            var value = KTheme.Body(assigned.Count == 0 ? "None" : string.Join(", ", assigned), 13, FontWeight.SemiBold).With(t => t.Foreground = KTheme.Tint(0.75));
+            DockPanel.SetDock(value, Dock.Right);
+            var line = new DockPanel();
+            line.Children.Add(value);
+            line.Children.Add(KTheme.Body(name, 13.5));
+            rows.Add(new Border { Child = line, Padding = new Thickness(12, 6), CornerRadius = new CornerRadius(10), Background = KTheme.Tint(0.045) });
+        }
+        var list = new ScrollViewer { MaxHeight = 380, Content = UI.VStack(5, rows.ToArray()) };
+        var back = new Border
+        {
+            Child = UI.HStack(9, KTheme.Icon(Icons.Close, 13), KTheme.Body("Back", 13.5, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center)),
+            Padding = new Thickness(12, 9), CornerRadius = new CornerRadius(10), Background = KTheme.Tint(0.12),
+            BorderBrush = new SolidColorBrush(KTheme.V), BorderThickness = new Thickness(2),
+        }.Tap(() => { _controlsShown = false; _selected = Item.controls; BuildCard(); });
+        _order = new List<Item>();
+        var help = KTheme.Body("Change them in Settings › Controls, or in a game's settings on other consoles. Hold Plus or press Esc for the pause card.", 11.5, opacity: 0.5);
+        help.TextWrapping = TextWrapping.Wrap;
+        return UI.VStack(8, KTheme.Display("Controls", 17, FontWeight.SemiBold), list, back, help);
+    }
+
+    // MARK: Clock
+
+    private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private Window? _clockWindow;
+    private readonly TextBlock _clockText = KTheme.Mono("", 12, FontWeight.Medium);
+
+    /// The time in the top left corner while the game runs, faint as on the iPhone. The emulator's window covers this
+    /// one, so the time is a small window of its own over it.
+    private void UpdateClock()
+    {
+        var show = _app.Settings.ShowClock && !_paused && _started && !_closing && !_stopped;
+        if (!show) { _clockWindow?.Hide(); return; }
+        _clockText.Text = DateTime.Now.ToShortTimeString();
+        if (_clockWindow == null)
+        {
+            _clockText.Foreground = new SolidColorBrush(Colors.White.Opacity(0.5));
+            _clockWindow = new Window
+            {
+                SystemDecorations = SystemDecorations.None, ShowInTaskbar = false, ShowActivated = false, CanResize = false,
+                SizeToContent = SizeToContent.WidthAndHeight, WindowStartupLocation = WindowStartupLocation.Manual,
+                Background = Brushes.Transparent, TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent },
+                Content = new Border { Child = _clockText, Padding = new Thickness(8, 3), CornerRadius = new CornerRadius(10), Background = KTheme.Black(0.35) },
+            };
+        }
+        _clockWindow.Position = this.PointToScreen(new Point(14, 10));
+        if (!_clockWindow.IsVisible)
+        {
+            if (_clockWindow.Owner == null) _clockWindow.Show(this);
+            else _clockWindow.Show();
+        }
+    }
+
     // MARK: Keyboard
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
@@ -632,7 +902,13 @@ public sealed class HostedPlayerWindow : Window
         {
             // The card takes the keyboard itself (not through the controller handler stack, which a page of the hidden
             // library can sit on top of when a game starts with the app).
-            if (e.Key == Key.Escape && _message == null && !_confirmRestart && !_settings) { Resume(); return; }
+            if (_placedBefore != null && e.Key is Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract)
+            {
+                NudgeAdjust(0, 0, e.Key is Key.OemPlus or Key.Add ? AdjustZoomStep : 1 / AdjustZoomStep);
+                return;
+            }
+            if (_placedBefore != null && e.Key == Key.F) { Place(0, 0, 1); return; }
+            if (e.Key == Key.Escape && _message == null && !_confirmRestart && !_settings && !_controlsShown && _placedBefore == null) { Resume(); return; }
             PadCommand? command = e.Key switch
             {
                 Key.Up => PadCommand.up, Key.Down => PadCommand.down, Key.Left => PadCommand.left, Key.Right => PadCommand.right,
@@ -717,6 +993,9 @@ public sealed class HostedPlayerWindow : Window
         _app.Pad.ClearKeyboard();
         _app.Pad.ResetKeys();
         KeepAwake.Set(false);
+        _clockTimer.Stop();
+        _clockWindow?.Close();
+        _clockWindow = null;
         _layer.IsVisible = false;
         _view.IsVisible = false;
         if (_loading != null) _root.Children.Remove(_loading);
