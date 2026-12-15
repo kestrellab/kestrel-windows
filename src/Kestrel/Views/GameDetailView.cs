@@ -247,12 +247,23 @@ public sealed class GameDetailView : IPage
                 : Focusable(Cell("Find box art", Icons.Search), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
             // The console's buttons and keys (iOS: the game page's Controls row). Xbox 360 and PS3 games use their
             // emulator's own controller settings.
-            if (external == null || external.InProcess) cells.Children.Add(Focusable(Cell("Controls", Icons.Controller), () =>
+            // Its menu picks the profile this game uses (iOS controlsMenu), or opens the console's controls.
+            if (external == null || external.InProcess)
             {
-                var settings = new SettingsView(_app, null);
-                _app.Window.ShowSheet(settings);
-                settings.Navigate("Controls:" + game.System.RawValue());
-            }, 18, 1.03).Pad(5, 5, 5, 5));
+                Control? controlsCell = null;
+                controlsCell = Focusable(Cell($"Controls · {_app.Controls.ActiveName(game.System, game.Id)}", Icons.Controller), () =>
+                {
+                    var menu = ControlsMenu(_app, game);
+                    if (ControllerManager.UsingPad)
+                    {
+                        _ = PadList.MenuAsync(_app.Window, "Controls", menu).ContinueWith(_ => Dispatcher.UIThread.Post(Rebuild));
+                        return;
+                    }
+                    menu.Closed += (_, _) => Dispatcher.UIThread.Post(Rebuild);
+                    menu.Open(controlsCell!);
+                }, 18, 1.03);
+                cells.Children.Add(controlsCell.Pad(5, 5, 5, 5));
+            }
             // The game's manual: opens in Windows' own viewer, or picks one to add.
             if (Manuals.Find(game) != null)
             {
@@ -356,6 +367,35 @@ public sealed class GameDetailView : IPage
         ContentControl { Content: Control content } => LabelOf(content, text),
         _ => null,
     };
+
+    /// The game page's Controls menu: "Use the <console> profile" or one of the console's profiles for this game
+    /// (iOS controlsMenu), and the console's controls in Settings.
+    public static ContextMenu ControlsMenu(AppModel app, Game game)
+    {
+        var controls = app.Controls;
+        var chosen = controls.GameChoice(game.System, game.Id);
+        var menu = new ContextMenu();
+        var follow = new MenuItem { Header = $"Use the {game.System.Name()} profile", ToggleType = MenuItemToggleType.CheckBox, IsChecked = chosen == null };
+        follow.Click += (_, _) => ControlProfiles.ChooseForGame(game.Id, null);
+        menu.Items.Add(follow);
+        foreach (var profile in controls.ProfilesFor(game.System))
+        {
+            var picked = profile;
+            var item = new MenuItem { Header = profile.Name, ToggleType = MenuItemToggleType.CheckBox, IsChecked = chosen?.Id == profile.Id };
+            item.Click += (_, _) => ControlProfiles.ChooseForGame(game.Id, picked);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        var edit = new MenuItem { Header = $"{game.System.Name()} controls…" };
+        edit.Click += (_, _) =>
+        {
+            var settings = new SettingsView(app, null);
+            app.Window.ShowSheet(settings);
+            settings.Navigate("Controls:" + game.System.RawValue());
+        };
+        menu.Items.Add(edit);
+        return menu;
+    }
 
     private void Rebuild()
     {

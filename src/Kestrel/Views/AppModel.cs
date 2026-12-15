@@ -1446,7 +1446,8 @@ public sealed partial class AppModel
         _joining = null;
         var hosting = _hosting;
         _hosting = null;
-        try { session = await EmulatorSession.StartAsync(game, Pad, Controls.PadTable(game.System), joining?.game.Options); }
+        ControllerManager.GameRumbleOff = GamePreferences.For(game.Id).RumbleOff == true;
+        try { session = await EmulatorSession.StartAsync(game, Pad, Controls.PadTable(game.System, game.Id), joining?.game.Options); }
         catch (Exception error)
         {
             if (joining is { } failed) { CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null; _ = failed.session.DeclineAsync("the game didn't start on their PC"); }
@@ -1555,8 +1556,9 @@ public sealed partial class AppModel
             return;
         }
         Window.CloseSheet();
+        ControllerManager.GameRumbleOff = GamePreferences.For(game.Id).RumbleOff == true;
         Func<IHostedGame> make = emulator.InProcess
-            ? () => new SwitchGame(game, Pad, Controls.PadTable(game.System))
+            ? () => new SwitchGame(game, Pad, Controls.PadTable(game.System, game.Id))
             : () => new HostedWindowGame(game, emulator, Pad);
         game.LastPlayedAt = DateTime.UtcNow;
         Library.NotifyChanged();

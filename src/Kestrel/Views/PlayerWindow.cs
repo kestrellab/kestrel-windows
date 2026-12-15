@@ -590,6 +590,7 @@ public sealed class PlayerWindow : Window
             if (_picking != null && e.Key == Key.Delete) { DeletePicked(); return; }
             if (_picking != null && e.Key == Key.Space) { MarkPicked(); return; }
             if (_capturingKey is int button) { CaptureKey(button, e.Key); return; }
+            if (_capturingPad != null) { if (e.Key == Key.Escape) { StopPadCapture(); BuildPauseCard(); } return; }
             if (FocusManager?.GetFocusedElement() is TextBox) { e.Handled = e.Key == Key.Escape && CloseCheatEntry(); return; }
             if (_cheats != null && e.Key == Key.Delete && _cheatIndex >= CheatActions) { RemoveCheat(_cheatIndex - CheatActions); return; }
             _app.Pad.KeyDown(e.Key);
@@ -641,6 +642,7 @@ public sealed class PlayerWindow : Window
         _coreOptions = null;
         _controlsOpen = false;
         _capturingKey = null;
+        StopPadCapture();
         _cardOffset = default;
         _cheats = null;
         Cursor = Cursor.Default;
@@ -1229,15 +1231,25 @@ public sealed class PlayerWindow : Window
 
     private (int id, string name)[] KeyButtons() => ControlMappings.Directions.Concat(_session.Game.System.PadButtons()).ToArray();
 
-    /// Rows: each controller button, each console button's key, then Back to standard.
-    private int ControlCount() => ControlSources().Length + KeyButtons().Length + 1;
+    /// Rows above the controller buttons: this game's profile, New profile, Rumble.
+    private const int ControlTopRows = 3;
+
+    /// Rows: the profile rows, each controller button, each console button to press-assign, each console button's key,
+    /// then Back to standard.
+    private int ControlCount() => ControlTopRows + ControlSources().Length + _session.Game.System.PadButtons().Length + KeyButtons().Length + 1;
+
+    /// The console button waiting for a controller button press (press to assign), and when that wait ends.
+    private int? _capturingPad;
+    private DispatcherTimer? _padCaptureTimer;
 
     private Control ControlsPanel()
     {
         var system = _session.Game.System;
+        var game = _session.Game.Id;
         var controls = _app.Controls;
         var kind = ControlsKind;
         var sources = ControlSources();
+        var padButtons = system.PadButtons();
         var keyButtons = KeyButtons();
         var keys = controls.Keys(system);
         _controlIndex = Math.Clamp(_controlIndex, 0, ControlCount() - 1);
@@ -1262,16 +1274,33 @@ public sealed class PlayerWindow : Window
             if (focused) focusedRow = border;
             return border;
         }
-        rows.Add(KTheme.Body((_app.Pad.IsConnected ? _app.Pad.Name : "No controller · shown for an Xbox controller") + $" → {system.Name()}", 12, FontWeight.SemiBold, 0.55).Pad(4, 2, 0, 0));
-        rows.Add(PadDiagram.Build(system, controls, kind, 410).Pad(0, 4, 0, 6));
+        Control Heading(string text) => KTheme.Body(text, 12, FontWeight.SemiBold, 0.55).Pad(4, 8, 0, 0);
+        // The profile this game uses (iOS ControllerButtonsSheet), a new one, and rumble for this game.
+        var chosen = controls.GameChoice(system, game);
+        rows.Add(Heading("Profile for this game"));
+        rows.Add(Line(0, "Profile", chosen?.Name ?? $"Console default ({controls.ConsoleProfile(system)?.Name ?? "Standard layout"})", chosen != null));
+        rows.Add(Line(1, "New profile", "Make", false));
+        rows.Add(Line(2, "Rumble", ControllerManager.RumbleScale <= 0 ? "Off in Settings" : _prefs.RumbleOff == true ? "Off" : "On", _prefs.RumbleOff == true));
+        rows.Add(KTheme.Body((_app.Pad.IsConnected ? _app.Pad.Name : "No controller · shown for an Xbox controller") + $" → {system.Name()}", 12, FontWeight.SemiBold, 0.55).Pad(4, 8, 0, 0));
+        rows.Add(PadDiagram.Build(system, controls, kind, 410, game).Pad(0, 4, 0, 6));
         rows.Add(KTheme.Body("D-pad and left stick: the d-pad and stick" + (system.HasExtendedPad() ? "; right stick: the right stick" : "")
             + (system == GameSystem.n64 ? " (the C buttons)" : "") + ". Start is Start.", 11.5, opacity: 0.55).With(t => { t.TextWrapping = TextWrapping.Wrap; t.Margin = new Thickness(4, 0, 0, 2); }));
         for (var i = 0; i < sources.Length; i++)
         {
-            var target = controls.Target(system, sources[i]);
-            rows.Add(Line(i, sources[i].Label(kind), system.ButtonName(target), target != sources[i].StandardTarget(system)));
+            var target = controls.Target(system, sources[i], game);
+            rows.Add(Line(ControlTopRows + i, sources[i].Label(kind), system.ButtonName(target), target != sources[i].StandardTarget(system)));
         }
-        rows.Add(KTheme.Body("Keyboard", 12, FontWeight.SemiBold, 0.55).Pad(4, 8, 0, 0));
+        rows.Add(Heading($"{system.Name()} button · pressed by"));
+        var assignStart = ControlTopRows + sources.Length;
+        for (var i = 0; i < padButtons.Length; i++)
+        {
+            var (id, name) = padButtons[i];
+            var pressedBy = controls.SourcesFor(system, id, game).Select(source => source.Label(kind)).ToList();
+            var text = _capturingPad == id ? "Press a button…" : pressedBy.Count == 0 ? "—" : string.Join(", ", pressedBy);
+            rows.Add(Line(assignStart + i, name, text, false));
+        }
+        rows.Add(Heading("Keyboard"));
+        var keyStart = assignStart + padButtons.Length;
         var standardKeys = ControlMappings.StandardKeys(system);
         for (var i = 0; i < keyButtons.Length; i++)
         {
@@ -1279,12 +1308,15 @@ public sealed class PlayerWindow : Window
             var assigned = keys.Where(pair => pair.Value == id).Select(pair => ControlMappings.KeyName(pair.Key)).ToList();
             var text = _capturingKey == id ? "Press a key…" : assigned.Count == 0 ? "None" : string.Join(", ", assigned);
             var standard = standardKeys.Where(pair => pair.Value == id).Select(pair => ControlMappings.KeyName(pair.Key));
-            rows.Add(Line(sources.Length + i, name, text, !assigned.SequenceEqual(standard)));
+            rows.Add(Line(keyStart + i, name, text, !assigned.SequenceEqual(standard)));
         }
-        var resetIndex = sources.Length + keyButtons.Length;
+        var resetIndex = keyStart + keyButtons.Length;
+        var active = controls.Active(system, game);
         var reset = new Border
         {
-            Child = UI.HStack(9, KTheme.Icon(Icons.Restart, 13), KTheme.Body(controls.IsChanged(system) ? $"Back to standard for every {system.Name()} game" : "All standard", 13.5, FontWeight.SemiBold)
+            Child = UI.HStack(9, KTheme.Icon(Icons.Restart, 13), KTheme.Body(controls.IsChanged(system, game)
+                    ? active is { Pad.Count: > 0 } ? $"Reset {active.Name} to the standard layout" : $"Back to standard keys for every {system.Name()} game"
+                    : "All standard", 13.5, FontWeight.SemiBold)
                 .With(t => t.VerticalAlignment = VerticalAlignment.Center)),
             Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(10),
             Background = KTheme.Tint(resetIndex == _controlIndex ? 0.12 : 0.045), BorderThickness = new Thickness(resetIndex == _controlIndex ? 2 : 1),
@@ -1304,7 +1336,9 @@ public sealed class PlayerWindow : Window
             focusedRow?.BringIntoView();
         }, DispatcherPriority.Loaded);
         var help = KTheme.Body(_capturingKey != null ? "Press the key for it. Esc cancels; Delete clears it."
-            : $"Left and right or a click change what a button does; on a keyboard row, A or Enter then a key sets it. Changes are for every {system.Name()} game and apply at once.", 11.5, opacity: 0.5);
+            : _capturingPad is int waiting ? $"Press the controller button for {system.ButtonName(waiting)}. Esc or a click cancels."
+            : $"Left and right or a click change what a button does. On a {system.Name()} button, A or Enter then a controller button assigns it; on a keyboard row, A or Enter then a key. "
+              + (active != null ? $"Changes go into the profile {active.Name}" : "A change makes a profile") + " and apply at once. Profiles are shared by every game on this console.", 11.5, opacity: 0.5);
         help.TextWrapping = TextWrapping.Wrap;
         var back = BackRow(CloseControls);
         return UI.VStack(8, heading, list, back, help);
@@ -1313,30 +1347,92 @@ public sealed class PlayerWindow : Window
     private void ChangeControl(int index, int step)
     {
         var system = _session.Game.System;
+        var game = _session.Game.Id;
         var controls = _app.Controls;
         var sources = ControlSources();
+        var padButtons = system.PadButtons();
         var keyButtons = KeyButtons();
-        if (index < sources.Length)
+        if (_capturingPad != null) { StopPadCapture(); BuildPauseCard(); return; }
+        if (index == 0)
         {
-            var options = new List<int?> { null };
-            options.AddRange(system.PadButtons().Select(button => (int?)button.id));
-            var at = Math.Max(0, options.IndexOf(controls.Target(system, sources[index])));
-            controls.SetTarget(system, sources[index], options[(at + step + options.Count) % options.Count]);
+            var options = new List<ControlProfiles.Named?> { null };
+            options.AddRange(controls.ProfilesFor(system));
+            var chosen = controls.GameChoice(system, game);
+            var at = Math.Max(0, options.FindIndex(option => option?.Id == chosen?.Id));
+            ControlProfiles.ChooseForGame(game, options[(at + step + options.Count) % options.Count], _prefs);
         }
-        else if (index < sources.Length + keyButtons.Length)
+        else if (index == 1)
         {
             if (step < 0) return;
-            _capturingKey = keyButtons[index - sources.Length].id;
+            var made = controls.Add(system, controls.Active(system, game));
+            // The console's first profile becomes its own; a later one is this game's.
+            if (controls.ConsoleProfile(system)?.Id != made.Id) ControlProfiles.ChooseForGame(game, made, _prefs);
+            ShowToast($"Made {made.Name}");
+        }
+        else if (index == 2)
+        {
+            _prefs.RumbleOff = _prefs.RumbleOff == true ? null : true;
+            _prefs.Save(game);
+            ControllerManager.GameRumbleOff = _prefs.RumbleOff == true;
+            if (_prefs.RumbleOff == true) _app.Pad.StopRumble();
+            BuildPauseCard();
+            return;
+        }
+        else if (index < ControlTopRows + sources.Length)
+        {
+            var source = sources[index - ControlTopRows];
+            var options = new List<int?> { null };
+            options.AddRange(padButtons.Select(button => (int?)button.id));
+            var at = Math.Max(0, options.IndexOf(controls.Target(system, source, game)));
+            controls.SetTarget(system, source, options[(at + step + options.Count) % options.Count], game);
+        }
+        else if (index < ControlTopRows + sources.Length + padButtons.Length)
+        {
+            if (step < 0) return;
+            StartPadCapture(padButtons[index - ControlTopRows - sources.Length].id);
+            return;
+        }
+        else if (index < ControlTopRows + sources.Length + padButtons.Length + keyButtons.Length)
+        {
+            if (step < 0) return;
+            _capturingKey = keyButtons[index - ControlTopRows - sources.Length - padButtons.Length].id;
             BuildPauseCard();
             return;
         }
         else
         {
-            if (!controls.IsChanged(system)) return;
-            controls.Reset(system);
+            if (!controls.IsChanged(system, game)) return;
+            controls.Reset(system, game);
             ShowToast($"{system.Name()} controls are back to standard");
         }
         ApplyControls();
+    }
+
+    /// Press to assign: the next controller button pressed presses `button` (iOS ControllerButtonsSheet). Ends after
+    /// 8 seconds without a press.
+    private void StartPadCapture(int button)
+    {
+        StopPadCapture();
+        _capturingPad = button;
+        _app.Pad.CaptureSource = source =>
+        {
+            if (_capturingPad != button) return;
+            StopPadCapture();
+            _app.Controls.Capture(_session.Game.System, source, button, _session.Game.Id);
+            ApplyControls();
+        };
+        _padCaptureTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        _padCaptureTimer.Tick += (_, _) => { StopPadCapture(); BuildPauseCard(); };
+        _padCaptureTimer.Start();
+        BuildPauseCard();
+    }
+
+    private void StopPadCapture()
+    {
+        _padCaptureTimer?.Stop();
+        _padCaptureTimer = null;
+        _capturingPad = null;
+        _app.Pad.CaptureSource = null;
     }
 
     private void CaptureKey(int button, Key key)
@@ -1352,13 +1448,16 @@ public sealed class PlayerWindow : Window
     private void ApplyControls()
     {
         _app.Controls.Save();
-        _session.SetPadTable(_app.Controls.PadTable(_session.Game.System));
+        // A change can make a profile for this game alone, saved in its preferences: this window's copy keeps it.
+        _prefs.ControlProfile = GamePreferences.For(_session.Game.Id).ControlProfile;
+        _session.SetPadTable(_app.Controls.PadTable(_session.Game.System, _session.Game.Id));
         _keys = null;
         BuildPauseCard();
     }
 
     private void CloseControls()
     {
+        StopPadCapture();
         _controlsOpen = false;
         _capturingKey = null;
         _selected = PauseItem.settings;
@@ -1640,7 +1739,7 @@ public sealed class PlayerWindow : Window
             SettingRow.recenter => "Recenter",
             SettingRow.core => _prefs.Core is string own && Emulation.CoreChoice.Options(system).Any(o => o.Core == own)
                 ? Emulation.CoreChoice.Name(own, system) : $"Use default ({Emulation.CoreChoice.DefaultTitle(system)})",
-            SettingRow.controls => (_app.Controls.IsChanged(_session.Game.System) ? "Changed · " : "") + (_app.Pad.IsConnected ? _app.Pad.Kind.Title() : "Keyboard"),
+            SettingRow.controls => _app.Controls.ActiveName(_session.Game.System, _session.Game.Id) + " · " + (_app.Pad.IsConnected ? _app.Pad.Kind.Title() : "Keyboard"),
             SettingRow.coreOptions => _prefs.OwnCoreOptions.Count == 0 ? "Defaults" : $"{_prefs.OwnCoreOptions.Count} changed",
             _ => OnOff(_prefs.DsSwapScreens),
         };
@@ -2051,7 +2150,7 @@ public sealed class PlayerWindow : Window
         }
         if (_controlsOpen)
         {
-            if (_capturingKey != null) return;
+            if (_capturingKey != null || _capturingPad != null) return;
             var count = ControlCount();
             switch (command)
             {
