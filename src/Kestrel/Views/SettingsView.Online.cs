@@ -148,6 +148,13 @@ public sealed partial class SettingsView
                 now.SwitchServer = host;
                 return null;
             }),
+            Typed("Player name", EmulatorOptions.SwitchPlayerName(), "The name Switch games call you, up to 10 characters. It applies the next time you start a game, and your saves stay.", now.SwitchPlayerName, text =>
+            {
+                var name = EmulatorOptions.CleanSwitchPlayerName(text);
+                if (text.Length > 0 && name.Length == 0) return "That isn't a name";
+                now.SwitchPlayerName = name;
+                return null;
+            }),
             Typed("Room passphrase", now.SwitchPassphrase.Length > 0 ? now.SwitchPassphrase : "Public rooms", "Ryujinx-1a2b3c4d, or empty for public rooms", now.SwitchPassphrase, text =>
             {
                 if (text.Length > 0 && !OnlinePlay.IsValidPassphrase(text)) return "A passphrase looks like Ryujinx-1a2b3c4d";

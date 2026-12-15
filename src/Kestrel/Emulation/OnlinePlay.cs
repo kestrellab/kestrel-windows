@@ -104,6 +104,8 @@ public static class OnlinePlay
         public string SwitchServer { get; set; } = "";
         /// Switch: a private room's passphrase (Ryujinx-1a2b3c4d), or empty for public rooms.
         public string SwitchPassphrase { get; set; } = "";
+        /// Switch: the name games call the player, online and off (EmulatorOptions.SwitchPlayerName); empty is "Player".
+        public string SwitchPlayerName { get; set; } = "";
     }
 
     private static readonly object Gate = new();

@@ -3,7 +3,7 @@ using Kestrel.Models;
 
 namespace Kestrel.Emulation;
 
-/// The settings of the whole emulators (Ryujinx, Xenia, RPCS3, Lichii) that a game can choose in its pause card's Game
+/// The settings of the whole emulators (Ryujinx, Xenia, RPCS3, Lichii, Cemu, Vita3K) that a game can choose in its pause card's Game
 /// settings: only for that emulator's games, kept per game with the game's other choices (GamePreferences'
 /// OwnCoreOptions, under keys that start with the emulator's name, so nothing a libretro core reads).
 ///
@@ -29,6 +29,7 @@ public static class EmulatorOptions
         GameSystem.ps3 => Rpcs3,
         GameSystem.nintendoSwitch2 => Lichii,
         GameSystem.wiiu => Cemu,
+        GameSystem.vita => Vita3K,
         _ => Array.Empty<Option>(),
     };
 
@@ -80,7 +81,24 @@ public static class EmulatorOptions
             new[] { ("USA", "Americas"), ("Europe", "Europe"), ("Japan", "Japan"), ("Australia", "Australia"), ("Korea", "Korea"), ("China", "China"), ("Taiwan", "Taiwan") }, "USA"),
         new("ryujinx_ignoreMissingServices", "Ignore missing services", "System", "Lets some games start that ask for a system service Ryujinx doesn't have yet. They may still not work.",
             OnOff, "off"),
+        new("ryujinx_controller", "Switch controller", "Controls", "The controller the game is told is connected. Automatic is a Pro Controller, or Handheld for games that refuse one. Pro Controller is what most games expect; Handheld is the Switch held in your hands, like a Switch Lite (it keeps the console in handheld mode); Joy-Con pair is two Joy-Con used as one controller.",
+            new[] { ("auto", "Automatic"), ("pro", "Pro Controller"), ("handheld", "Handheld"), ("pair", "Joy-Con pair") }, "auto"),
     };
+
+    /// The name Switch games call the player (Settings > Online, Switch): up to 10 characters, at most 32 bytes of UTF-8,
+    /// one line; empty means "Player". As on the iPhone.
+    public const int SwitchPlayerNameLimit = 10;
+
+    public static string CleanSwitchPlayerName(string? text)
+    {
+        var line = new string((text ?? "").Where(c => !char.IsControl(c)).ToArray()).Trim();
+        var info = new System.Globalization.StringInfo(line);
+        if (info.LengthInTextElements > SwitchPlayerNameLimit) line = info.SubstringByTextElements(0, SwitchPlayerNameLimit);
+        while (Encoding.UTF8.GetByteCount(line) > 32) line = line[..^1];
+        return line.Trim();
+    }
+
+    public static string SwitchPlayerName() => CleanSwitchPlayerName(OnlinePlay.Current.SwitchPlayerName) is { Length: > 0 } name ? name : "Player";
 
     /// What the Ryujinx bridge's Start reads: each option without its prefix, and the language.
     public static Dictionary<string, string> RyujinxStart(Game game)
@@ -88,6 +106,7 @@ public static class EmulatorOptions
         var prefs = GamePreferences.For(game.Id);
         var options = Ryujinx.ToDictionary(o => o.Key["ryujinx_".Length..], o => Value(prefs, o));
         options["language"] = LanguageValue(game, prefs) ?? "AmericanEnglish";
+        options["playerName"] = SwitchPlayerName();
         // Local wireless over internet (OnlinePlay): the LDN server and passphrase, empty when it's off.
         foreach (var (key, value) in OnlinePlay.SwitchStart(game.Id)) options[key] = value;
         return options;
@@ -258,8 +277,10 @@ public static class EmulatorOptions
 
     private static readonly Option[] Cemu =
     {
-        new("cemu_gamepad", "GamePad screen", "Display", "The Wii U GamePad's own screen, in a second window beside the TV picture (as the iPhone shows both). Off shows the TV only.",
-            TrueFalse, "true"),
+        new("cemu_gamepad", "Screens", "Display", "Both screens: the TV picture, and the Wii U GamePad's own screen in a second window beside it. TV only or GamePad only shows just that one.",
+            new[] { ("true", "Both screens"), ("false", "TV only"), ("pad", "GamePad only") }, "true"),
+        new("cemu_swap", "Swap screens", "Display", "Swaps the TV and GamePad pictures: the GamePad's in the main window, the TV's in the GamePad window (with TV only, the GamePad's alone).",
+            TrueFalse, "false"),
         new("cemu_api", "Graphics", "Graphics", "Vulkan is the fastest on most cards; OpenGL is for cards where Vulkan misbehaves.",
             new[] { ("1", "Vulkan"), ("0", "OpenGL") }, "1"),
         new("cemu_vsync", "VSync", "Display", "On keeps the game at its speed without tearing.", new[] { ("1", "On"), ("0", "Off") }, "1"),
@@ -287,7 +308,9 @@ public static class EmulatorOptions
             if (found == null) parent.Add(found = new System.Xml.Linq.XElement(name));
             return found;
         }
-        Element(root, "open_pad").Value = V("cemu_gamepad");
+        var screens = CemuScreens(game);
+        // The GamePad window: with both screens, and when swapped (it then shows the TV).
+        Element(root, "open_pad").Value = screens == "swap" || (screens == null && V("cemu_gamepad") == "true") ? "true" : "false";
         if (LanguageValue(game, prefs) is string language) Element(root, "console_language").Value = language;
         var graphic = Element(root, "Graphic");
         Element(graphic, "api").Value = V("cemu_api");
@@ -296,6 +319,50 @@ public static class EmulatorOptions
         Element(graphic, "UpscaleFilter").Value = V("cemu_upscale");
         Element(graphic, "AsyncCompile").Value = V("cemu_async");
         document.Save(settingsFile);
+    }
+
+    /// What Cemu's main window shows instead of the TV (cemu-0004-kestrel-screens.patch, KESTREL_CEMU_SCREENS): "pad" for the
+    /// GamePad alone, "swap" for the GamePad with the TV in the GamePad window; null for the TV as usual.
+    public static string? CemuScreens(Game game)
+    {
+        var prefs = GamePreferences.For(game.Id);
+        string V(string key) => Value(prefs, Cemu.First(o => o.Key == key));
+        var swap = V("cemu_swap") == "true";
+        return V("cemu_gamepad") switch
+        {
+            "pad" => "pad",
+            "true" => swap ? "swap" : null,
+            _ => swap ? "pad" : null,
+        };
+    }
+
+    // MARK: Vita3K (PS Vita)
+
+    private static readonly Option[] Vita3K =
+    {
+        new("vita3k_touch", "Vita touch input", "Controls", "What the mouse touches: the front screen, the rear pad, or both (left button the front, right button the rear). A controller's touchpad is always the rear pad.",
+            new[] { ("front", "Front screen"), ("rear", "Rear pad"), ("both", "Front and rear") }, "front"),
+    };
+
+    /// Vita3K's settings for this game: the touch input (vita3k-0005-kestrel-touch-mode.patch, KESTREL_VITA_TOUCH) and the
+    /// system language, written into its config.yml before it starts (it runs with -w, so it keeps the file as it is).
+    public static void ApplyVita3K(Game game, string dataFolder, IDictionary<string, string?> environment)
+    {
+        var prefs = GamePreferences.For(game.Id);
+        environment["KESTREL_VITA_TOUCH"] = Value(prefs, Vita3K[0]);
+        if (LanguageValue(game, prefs) is not string language) return;
+        var config = Path.Combine(dataFolder, "config.yml");
+        // Without the file Vita3K starts with its own defaults and writes one; the language applies from the next start.
+        if (!File.Exists(config)) return;
+        var lines = File.ReadAllLines(config).ToList();
+        var at = lines.FindIndex(l => l.StartsWith("sys-lang:", StringComparison.Ordinal));
+        if (at >= 0) lines[at] = "sys-lang: " + language;
+        else
+        {
+            var end = lines.FindLastIndex(l => l.TrimEnd() == "...");
+            lines.Insert(end >= 0 ? end : lines.Count, "sys-lang: " + language);
+        }
+        File.WriteAllLines(config, lines);
     }
 
     // MARK: Language

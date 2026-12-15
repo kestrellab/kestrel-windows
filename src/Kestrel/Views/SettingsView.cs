@@ -937,6 +937,8 @@ public sealed partial class SettingsView : IPage
     private bool _manualStop;
 
     /// The iPhone's System files page: what each console can use, whether it's added, and Add / Replace / Remove.
+    private bool _confirmSwitchCache;
+
     private void BuildSystemFiles(StackPanel form)
     {
         form.Children.Add(KTheme.Body("Kestrel Lab never includes or downloads these files. Dump them from consoles you own, then add them here. PlayStation 3, Switch, Saturn, PC Engine CD, Neo Geo, NAOMI and most computers' games need theirs; consoles marked Optional or Recommended run without.", 13, opacity: 0.65)
@@ -959,6 +961,23 @@ public sealed partial class SettingsView : IPage
             previous = heading;
         }
         BuildWiiSystem(form);
+        // Switch: every game's saved graphics pipelines (the iPhone's "Clear Switch graphics cache").
+        var switchCache = Emulation.SwitchHost.GraphicsCacheSize(null);
+        form.Children.Add(Section("Switch graphics cache", "Saved graphics pipelines, kept per game so games start without stutter. Clear them if a game stutters every time it starts; each game rebuilds its own once. A game's own is on its page.",
+            Row(_confirmSwitchCache ? $"Delete the Switch graphics cache of every game ({Models.Game.FormatBytes(switchCache)})? Choose again" : "Clear Switch graphics cache",
+                Chevron(switchCache > 0 ? Models.Game.FormatBytes(switchCache) : "Empty"), () =>
+                {
+                    if (switchCache == 0) { _app.Window.ShowToast("There is no Switch graphics cache yet"); return; }
+                    if (!_confirmSwitchCache) { _confirmSwitchCache = true; Build(); return; }
+                    _confirmSwitchCache = false;
+                    try
+                    {
+                        Emulation.SwitchHost.ClearGraphicsCache(null);
+                        _app.Window.ShowToast($"Cleared {Models.Game.FormatBytes(switchCache)}. Each game stutters once more while it rebuilds its own.");
+                    }
+                    catch (Exception error) { _app.Window.ShowToast(error.Message); }
+                    Build();
+                }, Icons.Trash)));
         // PS Vita: a package whose licence isn't a file (work.bin) installs with its zRIF typed in.
         form.Children.Add(Section("PS Vita", "Packages install through Vita3K with their licence: add the .pkg with its work.bin, .rif or a .zrif/.txt holding the zRIF. For a package without one, choose it here and type the zRIF from your own console.",
             Row("Install a package with its zRIF…", Chevron(""), () => _ = InstallVitaPackageAsync(), Icons.Key)));

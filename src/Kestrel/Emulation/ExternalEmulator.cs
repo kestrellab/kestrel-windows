@@ -141,6 +141,8 @@ public sealed class ExternalEmulator
             try { EmulatorOptions.ApplyCemu(game, settings); }
             catch (Exception error) { Log.Write("cemu settings: " + error.Message); }
             info.Environment["KESTREL_CEMU_DATA"] = DataFolder;
+            // The game's Screens and Swap screens (cemu-0004-kestrel-screens.patch).
+            if (EmulatorOptions.CemuScreens(game) is string screens) info.Environment["KESTREL_CEMU_SCREENS"] = screens;
             info.Environment["KESTREL_AUTOMAP"] = "1";
             info.ArgumentList.Add("-g");
             info.ArgumentList.Add(game.Path);
@@ -175,6 +177,9 @@ public sealed class ExternalEmulator
             // the first time; after that the installed game starts by its title ID. -w: Kestrel Lab's settings, not
             // whatever the last run saved.
             info.Environment["KESTREL_VITA3K_DATA"] = DataFolder;
+            // The game's touch input and language (Game settings, Game language).
+            try { EmulatorOptions.ApplyVita3K(game, DataFolder, info.Environment); }
+            catch (Exception error) { Log.Write("vita3k settings: " + error.Message); }
             info.ArgumentList.Add("--frontend");
             info.ArgumentList.Add("sdl");
             info.ArgumentList.Add("-w");

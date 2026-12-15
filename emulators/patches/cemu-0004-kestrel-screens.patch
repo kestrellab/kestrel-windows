@@ -1,0 +1,52 @@
+diff --git a/src/Cafe/HW/Latte/Core/LatteRenderTarget.cpp b/src/Cafe/HW/Latte/Core/LatteRenderTarget.cpp
+index 9c8bd67..d1aceea 100644
+--- a/src/Cafe/HW/Latte/Core/LatteRenderTarget.cpp
++++ b/src/Cafe/HW/Latte/Core/LatteRenderTarget.cpp
+@@ -18,6 +18,9 @@
+ #include "input/InputManager.h"
+ #include "Cafe/OS/libs/swkbd/swkbd.h"
+ 
++#include <cstdlib>
++#include <cstring>
++
+ uint32 prevScissorX = 0;
+ uint32 prevScissorY = 0;
+ uint32 prevScissorWidth = 0;
+@@ -1034,7 +1037,11 @@ void LatteRenderTarget_itHLECopyColorBufferToScanBuffer(MPTR colorBufferPtr, uin
+ 
+ 	bool showDRC = swkbd_hasKeyboardInputHook() == false && (isDRCPrimary ^ altScreenRequested);
+ 
+-	if ((renderTarget & RENDER_TARGET_DRC) && g_renderer->IsPadWindowActive())
++	// Kestrel Lab: with swapped screens (KESTREL_CEMU_SCREENS=swap), the GamePad window shows the TV picture while the main
++	// window shows the GamePad's.
++	static const bool kestrelSwap = [] { const char* screens = std::getenv("KESTREL_CEMU_SCREENS"); return screens && std::strcmp(screens, "swap") == 0; }();
++	const uint32 padWindowTarget = (kestrelSwap && showDRC) ? RENDER_TARGET_TV : RENDER_TARGET_DRC;
++	if ((renderTarget & padWindowTarget) && g_renderer->IsPadWindowActive())
+ 		LatteRenderTarget_copyToBackbuffer(texView, true);
+ 	if (((renderTarget & RENDER_TARGET_TV) && !showDRC) || ((renderTarget & RENDER_TARGET_DRC) && showDRC))
+ 		LatteRenderTarget_copyToBackbuffer(texView, false);
+diff --git a/src/config/ActiveSettings.cpp b/src/config/ActiveSettings.cpp
+index 2e8e155..66d5e87 100644
+--- a/src/config/ActiveSettings.cpp
++++ b/src/config/ActiveSettings.cpp
+@@ -11,6 +11,9 @@
+ #include "Cafe/Account/Account.h"
+ #include "util/helpers/helpers.h"
+ 
++#include <cstdlib>
++#include <cstring>
++
+ void ActiveSettings::SetPaths(bool isPortableMode,
+ 		const fs::path& executablePath,
+ 		const fs::path& userDataPath,
+@@ -61,6 +64,10 @@ bool ActiveSettings::LoadSharedLibrariesEnabled()
+ 
+ bool ActiveSettings::DisplayDRCEnabled()
+ {
++	// Kestrel Lab: the game's Wii U screens (KESTREL_CEMU_SCREENS). "pad" (the GamePad alone) and "swap" (the GamePad in
++	// the main window, the TV in the GamePad window) start with the GamePad view.
++	if (const char* screens = std::getenv("KESTREL_CEMU_SCREENS"); screens && (std::strcmp(screens, "pad") == 0 || std::strcmp(screens, "swap") == 0))
++		return true;
+ 	return g_current_game_profile->StartWithGamepadView();
+ }
+ 
