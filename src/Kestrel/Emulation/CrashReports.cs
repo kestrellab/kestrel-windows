@@ -148,18 +148,6 @@ public static class CrashReports
         {
             foreach (var old in Directory.GetFiles(Folder, $"*-{report.Id.ToString()[..8]}.json")) File.Delete(old);
             AtomicFile.Write(FileOf(report), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(report, Json)));
-            // An old iPhone game's report carries touchHLE's own log, cleaned like the rest.
-            Directory.CreateDirectory(Path.GetDirectoryName(TouchHleLogFile)!);
-            File.WriteAllText(TouchHleLogFile, "touchHLE self-check line from " + Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + @"\Games" + Environment.NewLine);
-            var iphone = new Game { Id = Guid.NewGuid(), Title = "Self-check App", System = GameSystem.iphoneOS, Path = game.Path };
-            var hosted = HostedStopped(iphone, "touchHLE", "the app stopped", DateTime.Now.AddMinutes(-1));
-            Expect(hosted.Logs.Any(part => part.Name.StartsWith("touchHLE", StringComparison.Ordinal) && part.Text.Contains("self-check line")
-                && !part.Text.Contains(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), StringComparison.OrdinalIgnoreCase)),
-                "an old iPhone game's report has touchHLE's log, without personal paths");
-            Expect(Pending(iphone.Id).Count == 1, "a hosted game's report is kept and offered");
-            MarkOffered(hosted.Id);
-            File.Delete(TouchHleLogFile);
-
             // Only the newest Limit are kept.
             foreach (var extra in Directory.GetFiles(Folder, "*.json").OrderByDescending(name => name, StringComparer.Ordinal).Skip(Limit))
                 try { File.Delete(extra); } catch (IOException) { }
@@ -621,6 +609,18 @@ public static class CrashReports
                 && saved.Settings.Any(field => field.Label == "Online play" && field.Value == "on")), "a game stopped on an error is reported");
             var frozen = GameFrozen(game, "mesen_libretro", "0.9.9", "inside the core, running a frame for 10 s", DateTime.Now, online: false);
             Expect(frozen.What == CrashReport.Kind.frozen && frozen.Headline.Contains("froze"), "an ended frozen game is reported");
+
+            // An old iPhone game's report carries touchHLE's own log, cleaned like the rest.
+            Directory.CreateDirectory(Path.GetDirectoryName(TouchHleLogFile)!);
+            File.WriteAllText(TouchHleLogFile, "touchHLE self-check line from " + Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + @"\Games" + Environment.NewLine);
+            var iphone = new Game { Id = Guid.NewGuid(), Title = "Self-check App", System = GameSystem.iphoneOS, Path = game.Path };
+            var hosted = HostedStopped(iphone, "touchHLE", "the app stopped", DateTime.Now.AddMinutes(-1));
+            Expect(hosted.Logs.Any(part => part.Name.StartsWith("touchHLE", StringComparison.Ordinal) && part.Text.Contains("self-check line")
+                && !part.Text.Contains(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), StringComparison.OrdinalIgnoreCase)),
+                "an old iPhone game's report has touchHLE's log, without personal paths");
+            Expect(Pending(iphone.Id).Count == 1, "a hosted game's report is kept and offered");
+            MarkOffered(hosted.Id);
+            File.Delete(TouchHleLogFile);
 
             // Only the newest Limit are kept.
             for (var i = 0; i < Limit + 3; i++)
