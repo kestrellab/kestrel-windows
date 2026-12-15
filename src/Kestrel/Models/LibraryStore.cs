@@ -256,6 +256,9 @@ public sealed class AppSettings
         _ => $"Every {seconds / 60} min",
     };
     public List<string> LibraryFolders { get; set; } = new();
+    /// Games the player left out when adding them (the list before adding): folder scans pass over them, and adding
+    /// the file again brings it back.
+    public List<string> LeftOutGames { get; set; } = new();
     /// Set once the library has been tidied of files the first drive scan wrongly took for games.
     public bool DriveScanTidied { get; set; }
     /// A folder the player chose (OneDrive, Dropbox, Google Drive...). Null means iCloud Drive, found automatically.

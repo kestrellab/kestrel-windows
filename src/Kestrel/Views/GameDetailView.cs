@@ -10,7 +10,7 @@ namespace Kestrel.Views;
 
 /// A game's page, laid out as the iOS GameDetailView is in landscape: the cover and quick actions on the left; the
 /// system pill, title, detail pills, Play and the game's buttons on the right.
-public sealed class GameDetailView : IPage
+public sealed partial class GameDetailView : IPage
 {
     private readonly AppModel _app;
     private readonly Game _game;
@@ -248,6 +248,7 @@ public sealed class GameDetailView : IPage
             // Online through community servers (Settings › Playing › Online): this game's own choice.
             if (Emulation.OnlinePlay.ConsoleOf(game.System) != null)
                 cells.Children.Add(Focusable(Cell(Emulation.OnlinePlay.IsOn(game.System, game.Id) ? "Online play · on" : "Online play · off", Icons.Wifi), () => _ = ChooseOnlineAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            AddPlayOnlineCell(cells, game);
             // The Artwork menu (the iPhone's artworkMenu): change any shape, this game's Cover style, back to automatic.
             cells.Children.Add(Focusable(Cell(_resettingArt ? "Resetting the artwork…" : "Artwork", Icons.Photo), () => _ = ArtworkMenuAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(CoverArt.PathFor(game) != null
@@ -344,7 +345,8 @@ public sealed class GameDetailView : IPage
                 missing.IsVisible = true;
             }));
         }
-        var right = UI.VStack(12, titleBlock, chips, play, notice, cells);
+        var setup = SetupNotice(game, playable);
+        var right = UI.VStack(12, titleBlock, chips, play, notice, setup, cells);
         right.MaxWidth = 520;
         right.VerticalAlignment = VerticalAlignment.Center;
 
@@ -893,13 +895,13 @@ public sealed class GameDetailView : IPage
     private async Task EditFactsAsync()
     {
         var game = _game;
-        var answers = await TextPrompt.AskAsync(_app.Window, "About this game", new[]
+        var answers = await FactsPrompt.AskAsync(_app.Window, "About this game", new[]
         {
             ("Release year", game.ReleaseYear?.ToString() ?? ""),
             ("Genre", game.Genre ?? ""),
             ("Number of players", game.Players?.ToString() ?? ""),
             ("Developer", game.Developer ?? ""),
-        });
+        }, 1, _app.Library.GenresInLibrary);
         if (answers == null) return;
         int? year = int.TryParse(answers[0].Trim(), out var y) && y is >= 1950 and <= 2100 ? y : null;
         int? players = int.TryParse(answers[2].Trim(), out var n) && n is >= 1 and <= 64 ? n : null;

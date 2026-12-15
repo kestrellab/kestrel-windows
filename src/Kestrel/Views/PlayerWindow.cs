@@ -197,6 +197,13 @@ public sealed class PlayerWindow : Window
             || startNote == null && app.Settings.ResumeGames && session.Game.System.SupportsSaveStates() && !session.PlayedAsGuest;
         if (startNote is string note) Opened += (_, _) => ShowToast(note);
         else if (_computerKeys) Opened += (_, _) => ShowToast("Keys go to the computer. Hold Esc for the menu.");
+        // Started with the game page's "Play online with a friend": a room opens once the game is running.
+        if (app.TakeHostOnStart()) Opened += async (_, _) =>
+        {
+            await Task.Delay(1500);
+            if (!_session.SupportsNetplay) ShowToast("This game can't be played online on this emulator");
+            else if (_session.Netplay == null) await ToggleOnlineAsync();
+        };
         Deactivated += (_, _) => { _app.Pad.ClearKeyboard(); LibretroCore.Computer.ReleaseAll(); };
         _session.MenuRequested += () => Dispatcher.UIThread.Post(() => { if (!_paused) Pause(); });
         void Stopped() => Dispatcher.UIThread.Post(() =>

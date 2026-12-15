@@ -594,7 +594,14 @@ public static class CoverArt
         var original = ArcadeSets.FullTitle(game.Path, game.System) ?? Path.GetFileNameWithoutExtension(game.Path);
         // The database replaces these characters in file names.
         var direct = string.Concat(original.Select(c => "&*/:`<>?\\|\"".Contains(c) ? '_' : c));
-        var data = await DownloadAsync(repository, direct, cancel);
+        // A game No-Intro or Redump identified by its checksum: the database's own name, which the thumbnails use.
+        byte[]? data = null;
+        if (GameVerification.For(game) is { Status: VerifyStatus.verified, DatabaseName: string verified } && !verified.Contains(" | "))
+        {
+            var named = string.Concat(verified.Select(c => "&*/:`<>?\\|\"".Contains(c) ? '_' : c));
+            if (named != direct) data = await DownloadAsync(repository, named, cancel);
+        }
+        data ??= await DownloadAsync(repository, direct, cancel);
         if (data == null && BestMatch(game.Title, await ListingAsync(game.System, repository, cancel), exact: true) is string name)
             data = await DownloadAsync(repository, name, cancel);
         return data;

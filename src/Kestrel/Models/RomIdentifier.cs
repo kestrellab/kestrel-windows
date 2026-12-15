@@ -496,52 +496,113 @@ public static class RomIdentifier
     }
 
     /// CHD: Dreamcast when its metadata has a GD-ROM track. A disc whose first track is music and which has a MODE1
-    /// data track is a PC Engine CD (every one starts with a warning track; PlayStation, Sega CD and Saturn discs
-    /// start with data). A first track of MODE1 data is a Sega CD or Saturn disc: which one can only be read from
-    /// the compressed sectors, so the folder's name decides ("Saturn" in it), and Sega CD otherwise. The rest are
-    /// PlayStation (iPhone rule).
+    /// data track is a PC Engine CD or a PC-FX (every one starts with a warning track; PlayStation, Sega CD and Saturn
+    /// discs start with data): the PC-FX's mark at the start of its first data track tells them apart (ChdSector reads
+    /// the compressed sector). A first track of MODE1 data is a Sega CD or Saturn disc, told apart by the boot header in
+    /// its first sector; one that reads with no Sega header is a Neo Geo CD. When the sector can't be read (an unusual
+    /// codec) the folder's name decides ("Saturn" in it), and Sega CD otherwise. The rest are PlayStation (iPhone rule).
     private static GameSystem? SniffChd(string path)
     {
         try
         {
-            using var file = File.OpenRead(path);
-            var header = Read(file, 0, 56);
-            if (header == null || System.Text.Encoding.ASCII.GetString(header, 0, 8) != "MComprHD") return null;
-            var version = (uint)(header[12] << 24 | header[13] << 16 | header[14] << 8 | header[15]);
+            var (version, gdRom, tracks) = ChdTracks(path);
+            if (version == 0) return null;
             if (version is < 3 or > 5) return GameSystem.ps1;
-            var field = version == 5 ? 48 : 36;
-            ulong offset = 0;
-            for (var i = 0; i < 8; i++) offset = offset << 8 | header[field + i];
-            var visited = new HashSet<ulong>();
-            var types = new SortedDictionary<int, string>();
-            while (offset != 0 && visited.Count < 128 && visited.Add(offset))
+            if (gdRom) return GameSystem.dreamcast;
+            if (tracks.Count > 0)
             {
-                var record = Read(file, (long)offset, 16);
-                if (record == null) break;
-                var tag = System.Text.Encoding.ASCII.GetString(record, 0, 4);
-                if (tag is "CHGD" or "CHGT") return GameSystem.dreamcast;
-                var length = record[5] << 16 | record[6] << 8 | record[7];
-                if (tag is "CHT2" or "CHTR" && length is > 0 and < 512 && Read(file, (long)offset + 16, length) is { } text)
-                {
-                    // "TRACK:1 TYPE:AUDIO SUBTYPE:NONE FRAMES:..."
-                    var fields = System.Text.Encoding.ASCII.GetString(text).TrimEnd('\0').Split(' ')
-                        .Select(field => field.Split(':')).Where(pair => pair.Length == 2).ToDictionary(pair => pair[0], pair => pair[1]);
-                    if (fields.TryGetValue("TRACK", out var number) && int.TryParse(number, out var track) && fields.TryGetValue("TYPE", out var type))
-                        types[track] = type;
-                }
-                offset = 0;
-                for (var i = 8; i < 16; i++) offset = offset << 8 | record[i];
-            }
-            if (types.Count > 0)
-            {
-                var first = types.First().Value;
-                if (first == "AUDIO" && types.Values.Any(type => type.StartsWith("MODE1", StringComparison.Ordinal))) return GameSystem.pcEngine;
+                var first = tracks[0].Type;
+                if (first == "AUDIO" && tracks.Any(track => track.Type.StartsWith("MODE1", StringComparison.Ordinal)))
+                    return IsPcfxChd(path, tracks) ? GameSystem.pcfx : GameSystem.pcEngine;
                 if (first.StartsWith("MODE1", StringComparison.Ordinal))
+                {
+                    if (ChdSector.Bytes(path) is { } head) return SegaDiscSystem(head) ?? GameSystem.neoGeoCD;
                     return path.Contains("saturn", StringComparison.OrdinalIgnoreCase) ? GameSystem.saturn : GameSystem.segaCD;
+                }
             }
             return GameSystem.ps1;
         }
         catch (Exception) { return null; }
+    }
+
+    /// A CHD track record: its type ("MODE1_RAW", "AUDIO"...), its length in frames and its pregap, and whether the
+    /// pregap's sectors are stored in the CHD (PGTYPE starting with V).
+    private sealed record ChdTrack(string Type, int Frames, int Pregap, bool PregapStored);
+
+    /// A CHD's version (0 when it isn't one), whether it holds a GD-ROM, and its tracks in order, from the metadata chain.
+    private static (uint version, bool gdRom, List<ChdTrack> tracks) ChdTracks(string path)
+    {
+        using var file = File.OpenRead(path);
+        var header = Read(file, 0, 56);
+        if (header == null || System.Text.Encoding.ASCII.GetString(header, 0, 8) != "MComprHD") return (0, false, new List<ChdTrack>());
+        var version = (uint)(header[12] << 24 | header[13] << 16 | header[14] << 8 | header[15]);
+        if (version is < 3 or > 5) return (version, false, new List<ChdTrack>());
+        var field = version == 5 ? 48 : 36;
+        ulong offset = 0;
+        for (var i = 0; i < 8; i++) offset = offset << 8 | header[field + i];
+        var visited = new HashSet<ulong>();
+        var tracks = new SortedDictionary<int, ChdTrack>();
+        while (offset != 0 && visited.Count < 128 && visited.Add(offset))
+        {
+            var record = Read(file, (long)offset, 16);
+            if (record == null) break;
+            var tag = System.Text.Encoding.ASCII.GetString(record, 0, 4);
+            if (tag is "CHGD" or "CHGT") return (version, true, new List<ChdTrack>());
+            var length = record[5] << 16 | record[6] << 8 | record[7];
+            if (tag is "CHT2" or "CHTR" && length is > 0 and < 512 && Read(file, (long)offset + 16, length) is { } text)
+            {
+                // "TRACK:1 TYPE:AUDIO SUBTYPE:NONE FRAMES:... PREGAP:150 PGTYPE:VAUDIO ..."
+                var fields = new Dictionary<string, string>();
+                foreach (var pair in System.Text.Encoding.ASCII.GetString(text).TrimEnd('\0').Split(' ').Select(word => word.Split(':')))
+                    if (pair.Length == 2) fields.TryAdd(pair[0], pair[1]);
+                int Field(string key) => fields.TryGetValue(key, out var value) && int.TryParse(value, out var count) ? Math.Max(0, count) : 0;
+                if (fields.TryGetValue("TRACK", out var number) && int.TryParse(number, out var track) && fields.TryGetValue("TYPE", out var type))
+                    tracks[track] = new ChdTrack(type, Field("FRAMES"), Field("PREGAP"), fields.TryGetValue("PGTYPE", out var pregapType) && pregapType.StartsWith('V'));
+            }
+            offset = 0;
+            for (var i = 8; i < 16; i++) offset = offset << 8 | record[i];
+        }
+        // Track 1 must be there, or the list says nothing.
+        return (version, false, tracks.ContainsKey(1) ? tracks.Values.ToList() : new List<ChdTrack>());
+    }
+
+    /// The PC-FX's mark at the start of its first data track (mednafen's pcfx.cpp looks for the same).
+    private static readonly byte[] PcfxMark = System.Text.Encoding.ASCII.GetBytes("PC-FX:Hu_CD-ROM");
+
+    /// The first sector of a CHD's first Mode 1 track carries the PC-FX mark. chdman stores every track padded to a
+    /// multiple of four frames, and a track's pregap ahead of it when the pregap's type starts with V, so both the start
+    /// of the stored track and the point after its pregap are tried (the iPhone's isPCFXCHD).
+    private static bool IsPcfxChd(string path, List<ChdTrack> tracks)
+    {
+        var frame = 0;
+        foreach (var track in tracks)
+        {
+            if (!track.Type.StartsWith("MODE1", StringComparison.Ordinal))
+            {
+                frame += (track.Frames + 3) / 4 * 4;
+                continue;
+            }
+            var skip = track.Type == "MODE1" ? 0 : 16;
+            var starts = new List<int> { frame };
+            if (track.PregapStored && track.Pregap > 0) starts.Insert(0, frame + track.Pregap);
+            return starts.Any(start => ChdSector.Sector(path, start, skip + PcfxMark.Length) is { } sector && sector.AsSpan(skip).SequenceEqual(PcfxMark));
+        }
+        return false;
+    }
+
+    /// Sega's two CD consoles open their first data sector with a boot header: "SEGADISCSYSTEM" (or "SEGABOOTDISC") on
+    /// the Sega CD, "SEGA SEGASATURN " on the Saturn, at the start of a 2048-byte sector or after the 16-byte sync and
+    /// header of a raw 2352-byte one.
+    private static GameSystem? SegaDiscSystem(byte[] header)
+    {
+        foreach (var start in new[] { 0, 16 })
+        {
+            if (header.Length < start + 16) continue;
+            var text = System.Text.Encoding.ASCII.GetString(header, start, 16);
+            if (text.StartsWith("SEGA SEGASATURN ", StringComparison.Ordinal)) return GameSystem.saturn;
+            if (text.StartsWith("SEGADISCSYSTEM", StringComparison.Ordinal) || text.StartsWith("SEGABOOTDISC", StringComparison.Ordinal)) return GameSystem.segaCD;
+        }
+        return null;
     }
 
     /// A multi-disc playlist: the first disc's console.
