@@ -866,8 +866,8 @@ public static partial class SaveImport
             var dsv = raw.Concat(DsvMarker).Concat(new byte[30]).Concat(DsvEnd).ToArray();
             Expect(DsSave(dsv).SequenceEqual(raw), "a DeSmuME footer is removed");
             Expect(DsSave(raw.Concat(new byte[16]).ToArray()).SequenceEqual(raw), "a few bytes over a power of two are trimmed");
-            var odd = DsSave(new byte[5000]);
-            Expect(odd.Length == 8192 && odd[^1] == 0xFF && odd[4999] == 0, "an odd size is padded with 0xFF");
+            var odd = DsSave(new byte[6000]);
+            Expect(odd.Length == 8192 && odd[^1] == 0xFF && odd[5999] == 0, "an odd size is padded with 0xFF");
 
             var source = Path.Combine(root, "import-source");
             var games = Path.Combine(root, "import-games");
