@@ -53,10 +53,31 @@ public sealed partial class AppModel
         catch (Exception) { return false; }
     }
 
+    /// Stops the sync under way (Settings › Cloud Sync › Stop sync): it ends at its next step, and what it already put
+    /// in place stays.
+    private CancellationTokenSource? _syncCancel;
+    public void StopSync()
+    {
+        _syncCancel?.Cancel();
+        Sync.SyncLog.Write("stop asked for");
+    }
+
+    /// A device whose list has gone from the sync folder, which this PC is still waiting for (null: none).
+    public (Guid Id, string? Name)? SyncMissingDevice { get; private set; }
+
+    /// Forgets a device at the next sync: its lists leave the sync folder (Settings › Cloud Sync › Devices).
+    public void ForgetDevice(Guid device)
+    {
+        if (!Settings.SyncForget.Contains(device)) Settings.SyncForget.Add(device);
+        Settings.Save();
+        SyncChanged?.Invoke();
+        SyncNow();
+    }
+
     private Sync.SyncEngine NewEngine(string folder, Guid writer)
     {
-        var engine = new Sync.SyncEngine(folder, writer, Environment.MachineName, CancellationToken.None) { AllSystemFiles = Settings.SyncAllSystemFiles, TexturePackFiles = Settings.SyncTexturePacks, ManualFiles = Settings.SyncManuals,
-            SystemFilesEveryTime = OnGoogleDrive(folder) };
+        var engine = new Sync.SyncEngine(folder, writer, Environment.MachineName, _syncCancel?.Token ?? CancellationToken.None) { AllSystemFiles = Settings.SyncAllSystemFiles, TexturePackFiles = Settings.SyncTexturePacks, ManualFiles = Settings.SyncManuals,
+            SystemFilesEveryTime = OnGoogleDrive(folder), Forget = Settings.SyncForget.ToHashSet() };
         engine.Progress.Report = (text, fraction) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (text != null) SyncStatus = text;
@@ -113,12 +134,20 @@ public sealed partial class AppModel
         Syncing = true;
         SyncProblem = null;
         SyncChanged?.Invoke();
+        _syncCancel = new CancellationTokenSource();
+        Sync.SyncEngine? engine = null;
         try
         {
-            var engine = NewEngine(folder, writer);
+            engine = NewEngine(folder, writer);
             engine.PlayingNow = () => _playing;
             var result = await Task.Run(() => engine
-                .Run(games, busy, choice, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); }), send, ask));
+                .Run(games, busy, choice, text =>
+                {
+                    Sync.SyncLog.Write(text);
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text; SyncChanged?.Invoke(); });
+                }, send, ask));
+            SyncMissingDevice = null;
+            foreach (var warning in engine.Warnings.Distinct()) Window.ShowToast("Cloud Sync: " + warning);
             ready = result.Ready;
             _syncAgain |= result.Again;
             // What is here by now isn't asked for any more. Something asked for while this sync ran stays.
@@ -135,14 +164,29 @@ public sealed partial class AppModel
             else if (!quiet || result.Restored > 0)
                 Window.ShowToast(result.Restored > 0 ? $"Cloud Sync brought {result.Restored} saves from your other devices" : "Synced");
         }
+        catch (OperationCanceledException)
+        {
+            Sync.SyncLog.Write("sync stopped");
+            Window.ShowToast("Sync stopped");
+        }
         catch (Exception error)
         {
             SyncProblem = error.Message;
+            if (error is Sync.SyncMissingException missing) SyncMissingDevice = (missing.Device, missing.DeviceName);
             Models.Log.Write("cloud sync: " + error);
+            Sync.SyncLog.Write("sync FAILED: " + Sync.SyncLog.Describe(error));
             if (!quiet) Window.ShowToast("Cloud Sync: " + error.Message);
         }
         finally
         {
+            // The devices whose lists went (even when the pass stopped later on).
+            if (engine != null && engine.Forgot.Count > 0)
+            {
+                Settings.SyncForget.RemoveAll(engine.Forgot.Contains);
+                Settings.Save();
+            }
+            _syncCancel?.Dispose();
+            _syncCancel = null;
             Syncing = false;
             SyncStatus = null;
             SyncFraction = null;
@@ -289,6 +333,7 @@ public sealed partial class AppModel
         if (Settings.SyncDeviceId == null) { Settings.SyncDeviceId = Guid.NewGuid(); Settings.Save(); }
         var writer = Settings.SyncDeviceId.Value;
         Syncing = true;
+        _syncCancel = new CancellationTokenSource();
         SyncChanged?.Invoke();
         var done = 0;
         var failed = new List<string>();
@@ -320,6 +365,7 @@ public sealed partial class AppModel
                     if (!Settings.SyncAdded.Contains(game.Key)) { Settings.SyncAdded.Add(game.Key); Settings.Save(); }
                     if (asked == 1) Window.ShowToast(added > 0 ? $"Added {game.Title}" : $"{game.Title} is already in your library");
                 }
+                catch (OperationCanceledException) { failed.Add(game.Title); break; }
                 catch (Exception error)
                 {
                     Models.Log.Write("cloud sync download: " + error);
@@ -333,6 +379,8 @@ public sealed partial class AppModel
         }
         finally
         {
+            _syncCancel?.Dispose();
+            _syncCancel = null;
             Syncing = false;
             SyncStatus = null;
             SyncFraction = null;
