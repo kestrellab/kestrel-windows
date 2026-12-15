@@ -1,0 +1,59 @@
+Kestrel Lab: a game closed before its first frame (a guest restarting for a match, leaving while it loads).
+Part 2 of Android's dolphin-0016-kestrel-quick-close: the core stayed Starting, and the next game's boot
+read the PowerPC core that was never set up (UpdateTitle). It goes back to Uninitialized (Core.cpp, Boot.cpp).
+Part 1 (MemTools.cpp, the POSIX signal stack) isn't needed on Windows.
+
+Shutdown only: no change to emulation.
+
+diff --git a/Source/Core/Core/Core.cpp b/Source/Core/Core/Core.cpp
+index aa4ee28..cfefe7d 100644
+--- a/Source/Core/Core/Core.cpp
++++ b/Source/Core/Core/Core.cpp
+@@ -1179,6 +1179,18 @@ CPUThreadGuard::~CPUThreadGuard()
+ }
+ 
+ #ifdef __LIBRETRO__
++// Kestrel Lab: a game unloaded before retro_run started its emulation thread. Init left the core Starting, which
++// the next game's boot takes for a running core (SetRunningGameMetadata then calls UpdateTitle, which reads the
++// PowerPC core that was never set up). Nothing else was started, so the core simply goes back to Uninitialized.
++void AbandonUnstartedBoot()
++{
++  std::lock_guard lock(s_core_mutex);
++  if (s_state.load() != State::Starting || s_emu_thread.joinable())
++    return;
++  s_state.store(State::Uninitialized);
++  g_boot_params.reset();
++}
++
+ void SingleCorePostRunShutdown()
+ {
+ #ifdef USE_MEMORYWATCHER
+diff --git a/Source/Core/Core/Core.h b/Source/Core/Core/Core.h
+index 7af6cad..2dca49e 100644
+--- a/Source/Core/Core/Core.h
++++ b/Source/Core/Core/Core.h
+@@ -198,6 +198,7 @@ void UpdateTitle(Core::System& system);
+   void EmuThread(Core::System& system, std::unique_ptr<BootParameters> boot,
+                  WindowSystemInfo wsi);
+   void SingleCorePostRunShutdown();
++  void AbandonUnstartedBoot();
+   extern std::unique_ptr<BootParameters> g_boot_params;
+   extern std::thread s_emu_thread;
+   extern bool s_frame_step;
+diff --git a/Source/Core/DolphinLibretro/Boot.cpp b/Source/Core/DolphinLibretro/Boot.cpp
+index 8da199e..04c5a36 100644
+--- a/Source/Core/DolphinLibretro/Boot.cpp
++++ b/Source/Core/DolphinLibretro/Boot.cpp
+@@ -999,6 +999,12 @@ void retro_unload_game(void)
+   Core::UndeclareAsCPUThread();
+   Core::UndeclareAsGPUThread();
+   Libretro::ResetDiskControlState();
++
++  // Kestrel Lab: a game closed before its first frame never started its emulation thread. The core goes back to
++  // Uninitialized and drops what it was to boot (and the disc that holds open), and the next game starts its thread.
++  if (!Libretro::g_emuthread_launched)
++    Core::AbandonUnstartedBoot();
++  Libretro::g_emuthread_launched = false;
+ }
+ 
+ namespace Libretro
