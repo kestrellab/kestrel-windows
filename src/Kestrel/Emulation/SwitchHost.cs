@@ -81,6 +81,27 @@ public static class SwitchHost
     public static string SwitchTitleKeysFile => Path.Combine(AppPaths.Root, "Emulators", "Ryujinx", "system", "title.keys");
     private static string FirmwareFolder => Path.Combine(AppPaths.Root, "Emulators", "Ryujinx", "bis", "system", "Contents", "registered");
     /// Firmware is installed (Ryujinx keeps one folder per .nca there). Cheap: no Ryujinx needed.
+    /// Ryujinx's saved graphics pipelines (games\<title ID>\cache\shader), kept per game so games start without stutter:
+    /// one game's, or every game's with no title ID. As the iPhone's "Clear Switch graphics cache".
+    private static IEnumerable<string> GraphicsCacheFolders(string? titleId)
+    {
+        var games = Path.Combine(AppPaths.Root, "Emulators", "Ryujinx", "games");
+        if (!Directory.Exists(games)) yield break;
+        var titles = titleId != null ? new[] { Path.Combine(games, titleId.ToLowerInvariant()) } : Directory.GetDirectories(games);
+        foreach (var title in titles)
+            if (Path.Combine(title, "cache", "shader") is var shader && Directory.Exists(shader)) yield return shader;
+    }
+
+    public static long GraphicsCacheSize(string? titleId) =>
+        GraphicsCacheFolders(titleId).Sum(folder => new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length));
+
+    public static void ClearGraphicsCache(string? titleId)
+    {
+        if (SwitchGame.Running) throw new InvalidOperationException("Close the Switch game first. Its graphics cache is in use while it runs.");
+        foreach (var folder in GraphicsCacheFolders(titleId).ToList()) Directory.Delete(folder, recursive: true);
+        Log.Write($"Switch graphics cache cleared ({titleId ?? "every game"})");
+    }
+
     public static bool FirmwareInstalled => Directory.Exists(FirmwareFolder) && Directory.EnumerateFileSystemEntries(FirmwareFolder).Any();
 
     /// Homebrew (.nro, .nso) runs without keys or firmware, as on the iPhone.
@@ -232,6 +253,7 @@ public sealed class SwitchGame : IHostedGame
                     (text, fatal) => Message?.Invoke(Friendly(text), fatal), (header, sub, initial) => AskText?.Invoke(header, sub, initial),
                     Rumble, () => FirstFrame?.Invoke());
                 _game = game;
+                Interlocked.Increment(ref _live);
                 _switch.Resize(width, height);
                 _switch.Start(EmulatorOptions.RyujinxStart(Game));
                 _switch.SetVolume(Volume());
@@ -240,7 +262,11 @@ public sealed class SwitchGame : IHostedGame
             catch (Exception error)
             {
                 TimerResolution.Release();
-                (Interlocked.Exchange(ref _game, null) as IDisposable)?.Dispose();
+                if (Interlocked.Exchange(ref _game, null) is IDisposable started)
+                {
+                    Interlocked.Decrement(ref _live);
+                    started.Dispose();
+                }
                 Log.Write($"Switch start {Game.Path}: {error}");
                 throw new InvalidOperationException(error.Message, error);
             }
@@ -351,6 +377,7 @@ public sealed class SwitchGame : IHostedGame
     {
         var game = Interlocked.Exchange(ref _game, null);
         if (game == null) return;
+        Interlocked.Decrement(ref _live);
         DiscordPresence.Stopped();
         _pad.StopRumble();
         Interlocked.Increment(ref _closing);
@@ -363,6 +390,11 @@ public sealed class SwitchGame : IHostedGame
 
     /// Games still being closed (Ryujinx runs one game at a time in this process).
     private static int _closing;
+
+    /// Games started and not yet stopped.
+    private static int _live;
+
+    public static bool Running => Volatile.Read(ref _live) > 0 || Volatile.Read(ref _closing) > 0;
 
     /// Ryujinx's own wording, in words for the player where it is about something they can fix.
     private static string Friendly(string text) =>

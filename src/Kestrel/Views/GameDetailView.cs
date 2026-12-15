@@ -185,6 +185,10 @@ public sealed class GameDetailView : IPage
                 cells.Children.Add(Focusable(Cell("Export saves", Icons.SaveState), () => _ = ExportStorageAsync(), 18, 1.03).Pad(5, 5, 5, 5));
                 cells.Children.Add(Focusable(Cell("Import saves", Icons.LoadState), () => _ = ImportStorageAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             }
+            // Switch: this game's saved graphics pipelines (the iPhone's "Clear this game's graphics cache").
+            if (game.System == GameSystem.nintendoSwitch)
+                cells.Children.Add(Focusable(Cell(_confirmCache ? $"Delete this game's graphics cache ({Game.FormatBytes(_cacheSize)})? Choose again" : "Clear this game's graphics cache", Icons.Trash),
+                    () => _ = ClearGraphicsCacheAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             else if (external == null)
             {
                 // The in-game save as a file to keep or move, as on the iPhone's Save files: the PlayStation's is its memory card.
@@ -678,6 +682,26 @@ public sealed class GameDetailView : IPage
     }
 
     private bool _confirmImport;
+    private bool _confirmCache;
+    private long _cacheSize;
+
+    /// Shows the size and asks first; the game rebuilds its cache once, stuttering on its next start.
+    private async Task ClearGraphicsCacheAsync()
+    {
+        try
+        {
+            var title = await Task.Run(() => ConsoleSaves.GameId(_game));
+            if (title == null) { _app.Window.ShowToast("Kestrel Lab couldn't read this game's title ID"); return; }
+            var size = await Task.Run(() => SwitchHost.GraphicsCacheSize(title));
+            if (size == 0) { _confirmCache = false; Rebuild(); _app.Window.ShowToast("This game has no graphics cache yet"); return; }
+            if (!_confirmCache) { _confirmCache = true; _cacheSize = size; Rebuild(); return; }
+            _confirmCache = false;
+            await Task.Run(() => SwitchHost.ClearGraphicsCache(title));
+            _app.Window.ShowToast($"Cleared {Game.FormatBytes(size)}. The next start stutters once while it is rebuilt.");
+        }
+        catch (Exception error) { _confirmCache = false; _app.Window.ShowToast(error.Message); }
+        Rebuild();
+    }
 
     private async Task ExportSaveAsync()
     {

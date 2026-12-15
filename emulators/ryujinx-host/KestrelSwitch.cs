@@ -181,6 +181,11 @@ namespace Kestrel.RyujinxHost
         private bool _wasTouching;
         private int _configuredPlayers = -1;
         private object _configuredHid;
+        // The game's Switch controller (auto, pro, handheld, pair); player 1 is the console in handheld mode while
+        // _handheldPlayerOne is set. _docked is the console mode Kestrel Lab asked for.
+        private string _controller = "auto";
+        private bool _handheldPlayerOne;
+        private bool _docked = true;
         private int _inputErrors;
         private bool _disposed;
         private Action<int, int, byte[]> _capture;
@@ -208,7 +213,8 @@ namespace Kestrel.RyujinxHost
 
         /// <summary>Loads the game and starts it with Kestrel Lab's Game settings for it (Kestrel Lab names the keys:
         /// docked, resolution, aspect, vsync, anisotropy, textureRecompression, shaderCache, macroHle, pptc, memory,
-        /// memoryManager, threading, region, ignoreMissingServices, language, ldnServer, ldnPassphrase). Throws with a message
+        /// memoryManager, threading, region, ignoreMissingServices, language, ldnServer, ldnPassphrase, controller, playerName).
+        /// Throws with a message
         /// for the player when it can't.</summary>
         public void Start(Dictionary<string, string> options)
         {
@@ -224,7 +230,19 @@ namespace Kestrel.RyujinxHost
             GraphicsConfig.EnableTextureRecompression = On("textureRecompression", false);
             GraphicsConfig.EnableShaderCache = On("shaderCache", true);
             GraphicsConfig.EnableMacroHLE = On("macroHle", true);
-            bool docked = Option("docked", "docked") != "handheld";
+            _docked = Option("docked", "docked") != "handheld";
+            _controller = Option("controller", "auto") is "pro" or "handheld" or "pair" ? Option("controller", "auto") : "auto";
+            // A Handheld controller is the console in your hands: Ryujinx drops it while docked.
+            _handheldPlayerOne = _controller == "handheld";
+            bool docked = _docked && !_handheldPlayerOne;
+            // The name games call the player (Kestrel Lab's Settings), written into the profile; its user ID stays, so do saves.
+            try
+            {
+                string playerName = Option("playerName", "Player");
+                UserProfile user = AccountService.AccountManager.LastOpenedUser;
+                if (user != null && user.Name != playerName) AccountService.AccountManager.SetUserName(user.UserId, playerName);
+            }
+            catch (Exception error) { _log("Switch player name: " + error.Message); }
             string language = Option("language", "AmericanEnglish");
 
             // Local wireless over internet (Kestrel Lab's Settings > Online): Ryujinx's LDN client with the server and
@@ -415,17 +433,18 @@ namespace Kestrel.RyujinxHost
                     for (int player = 0; player < count; player++)
                     {
                         (long buttons, int lx, int ly, int rx, int ry) = _readPad(player);
+                        HidPlayerIndex index = player == 0 && _handheldPlayerOne ? HidPlayerIndex.Handheld : (HidPlayerIndex)player;
                         GamepadInput state = new()
                         {
-                            PlayerId = (HidPlayerIndex)player,
+                            PlayerId = index,
                             Buttons = (ControllerKeys)buttons,
                             LStick = new AnalogStickState { X = lx, Y = ly },
                             RStick = new AnalogStickState { X = rx, Y = ry },
                         };
                         state.Buttons |= HidService.HidImpl.UpdateStickButtons(state.LStick, state.RStick);
                         _states.Add(state);
-                        _motion.Add(new SixAxisInput { PlayerId = (HidPlayerIndex)player, Orientation = new float[9] });
-                        ForwardRumble(player);
+                        _motion.Add(new SixAxisInput { PlayerId = index, Orientation = new float[9] });
+                        ForwardRumble(player, index);
                     }
                     HidService.HidImpl.Npads.Update(_states);
                     HidService.HidImpl.Npads.UpdateSixAxis(_motion);
@@ -443,24 +462,47 @@ namespace Kestrel.RyujinxHost
             }
         }
 
-        /// <summary>One Pro Controller per player with a controller (player 1 always), docked.</summary>
+        /// <summary>One controller per player with a controller (player 1 always), of the game's Switch controller type:
+        /// a Pro Controller or a Joy-Con pair, or player 1 as the console in handheld mode. Automatic is a Pro Controller,
+        /// or handheld once the game says it takes neither a Pro Controller nor a Joy-Con pair.</summary>
         private void ConfigurePlayers(bool force)
         {
             int count = Math.Clamp(_players?.Invoke() ?? 1, 1, 8);
             var hid = HidService.HidImpl;
             if (hid == null) return;
-            if (!force && count == _configuredPlayers && ReferenceEquals(hid, _configuredHid)) return;
+            bool handheld = _controller == "handheld" || (_controller == "auto" && RefusesControllers(hid.Npads.SupportedStyleTag));
+            if (!force && count == _configuredPlayers && ReferenceEquals(hid, _configuredHid) && handheld == _handheldPlayerOne) return;
+            if (handheld != _handheldPlayerOne)
+            {
+                _handheldPlayerOne = handheld;
+                _log(handheld ? "Switch: the game takes no Pro Controller, so player 1 is handheld." : "Switch: player 1 is a controller again.");
+                Switch.Current?.ChangeDockedModeState(_docked && !handheld);
+            }
+            ControllerType type = _controller == "pair" ? ControllerType.JoyconPair : ControllerType.ProController;
             List<InputConfig> configs = new();
             for (int player = 0; player < count; player++)
-                configs.Add(new InputConfig { PlayerIndex = (ConfigPlayerIndex)player, ControllerType = ControllerType.ProController, Id = "kestrel-" + player, Name = "Kestrel Lab" });
+            {
+                bool inHand = player == 0 && handheld;
+                configs.Add(new InputConfig
+                {
+                    PlayerIndex = inHand ? ConfigPlayerIndex.Handheld : (ConfigPlayerIndex)player,
+                    ControllerType = inHand ? ControllerType.Handheld : type,
+                    Id = "kestrel-" + player,
+                    Name = "Kestrel Lab",
+                });
+            }
             hid.RefreshInputConfig(configs);
             _configuredPlayers = count;
             _configuredHid = hid;
         }
 
-        private void ForwardRumble(int player)
+        /// <summary>A game that takes handheld play but neither a Pro Controller nor a Joy-Con pair.</summary>
+        private static bool RefusesControllers(NpadStyleTag supported) =>
+            supported != NpadStyleTag.None && (supported & (NpadStyleTag.FullKey | NpadStyleTag.JoyDual)) == 0 && (supported & NpadStyleTag.Handheld) != 0;
+
+        private void ForwardRumble(int player, HidPlayerIndex index)
         {
-            var queue = HidService.HidImpl?.Npads.GetRumbleQueue((HidPlayerIndex)player);
+            var queue = HidService.HidImpl?.Npads.GetRumbleQueue(index);
             if (queue == null) return;
             (Ryujinx.Horizon.Sdk.Hid.Types.Vibration.VibrationValue left, Ryujinx.Horizon.Sdk.Hid.Types.Vibration.VibrationValue right) last = default;
             bool any = false;
@@ -482,7 +524,12 @@ namespace Kestrel.RyujinxHost
         public void SetVolume(float volume) => Switch.Current?.SetVolume(volume);
 
         /// <summary>Docked (TV) or handheld, while the game runs, as undocking a Switch does.</summary>
-        public void SetDocked(bool docked) => Switch.Current?.ChangeDockedModeState(docked);
+        /// A Handheld controller keeps the console in handheld mode (Ryujinx drops it while docked).
+        public void SetDocked(bool docked)
+        {
+            _docked = docked;
+            Switch.Current?.ChangeDockedModeState(docked && !_handheldPlayerOne);
+        }
 
         /// <summary>
         /// The mouse as the Switch's touch screen (after Texel 1.0.6's touch-screen mode): `x`, `y` are the pointer's

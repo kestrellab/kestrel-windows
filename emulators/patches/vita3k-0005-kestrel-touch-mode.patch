@@ -1,0 +1,64 @@
+diff --git a/vita3k/touch/src/touch.cpp b/vita3k/touch/src/touch.cpp
+index d5f198a..80b1772 100644
+--- a/vita3k/touch/src/touch.cpp
++++ b/vita3k/touch/src/touch.cpp
+@@ -28,6 +28,7 @@
+ #include <SDL3/SDL_events.h>
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <cstring>
+ #include <mutex>
+ 
+@@ -39,6 +40,27 @@ static void reset_pinch(TouchState &state) {
+     state.pinch_dist = TouchState::initial_pinch_dist;
+ }
+ 
++// Kestrel Lab: the game's "Vita touch input" choice, given by Kestrel Lab in KESTREL_VITA_TOUCH. Unset keeps Vita3K's
++// own behaviour. Otherwise a controller's touchpad is always the rear pad, and the mouse touches the front screen
++// ("front"), the rear pad ("rear"), or the front with the left button and the rear with the right ("both").
++enum class KestrelTouch { unset, front, rear, both };
++
++static KestrelTouch kestrel_touch() {
++    static const KestrelTouch mode = [] {
++        const char *value = std::getenv("KESTREL_VITA_TOUCH");
++        if (!value)
++            return KestrelTouch::unset;
++        if (!strcmp(value, "front"))
++            return KestrelTouch::front;
++        if (!strcmp(value, "rear"))
++            return KestrelTouch::rear;
++        if (!strcmp(value, "both"))
++            return KestrelTouch::both;
++        return KestrelTouch::unset;
++    }();
++    return mode;
++}
++
+ static bool is_common_dialog_running(const EmuEnvState &emuenv) {
+     return emuenv.common_dialog.type != NO_DIALOG
+         && emuenv.common_dialog.status == SCE_COMMON_DIALOG_STATUS_RUNNING;
+@@ -142,6 +164,9 @@ void touch_vsync_update(EmuEnvState &emuenv) {
+     constexpr bool on_android = false;
+ #endif
+     if (touch.finger_count > 0 || touch.touchpad_finger_count > 0 || on_android) {
++        // Kestrel Lab: a touchpad is the rear pad; a touch screen follows the game's choice.
++        if (kestrel_touch() != KestrelTouch::unset)
++            touch.touchscreen_port = (touch.is_touchpad || kestrel_touch() == KestrelTouch::rear) ? SCE_TOUCH_PORT_BACK : SCE_TOUCH_PORT_FRONT;
+         SceTouchData touch_data = touch.is_touchpad ? recover_touchpad_events(emuenv) : recover_touch_events(emuenv);
+         touch_data.timeStamp = timestamp;
+ 
+@@ -169,7 +194,12 @@ void touch_vsync_update(EmuEnvState &emuenv) {
+             memset(data, 0, sizeof(SceTouchData));
+             data->timeStamp = timestamp;
+ 
+-            const bool pressed = (port == SCE_TOUCH_PORT_BACK) ? right : left;
++            bool pressed = (port == SCE_TOUCH_PORT_BACK) ? right : left;
++            // Kestrel Lab: with front or rear only, either button touches that panel.
++            if (kestrel_touch() == KestrelTouch::front)
++                pressed = port == SCE_TOUCH_PORT_FRONT && (left || right);
++            else if (kestrel_touch() == KestrelTouch::rear)
++                pressed = port == SCE_TOUCH_PORT_BACK && (left || right);
+             if (pressed && allow_mouse_touch) {
+                 if (!touch.is_touched[port]) {
+                     touch.curr_touch_id[port]++;

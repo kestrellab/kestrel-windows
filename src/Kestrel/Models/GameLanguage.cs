@@ -104,6 +104,14 @@ public static class GameLanguages
             (GameLanguage.russian, "Russian"), (GameLanguage.korean, "Korean"), (GameLanguage.simplifiedChinese, "Chinese (Simplified)"),
             (GameLanguage.traditionalChinese, "Chinese (Traditional)"),
         }),
+        // PS Vita (Vita3K): the system language (sys-lang in its config.yml, SceSystemParamLang numbers).
+        GameSystem.vita => new("vita3k_language", new[]
+        {
+            (GameLanguage.english, "1"), (GameLanguage.britishEnglish, "18"), (GameLanguage.japanese, "0"), (GameLanguage.french, "2"),
+            (GameLanguage.spanish, "3"), (GameLanguage.german, "4"), (GameLanguage.italian, "5"), (GameLanguage.dutch, "6"),
+            (GameLanguage.portuguese, "7"), (GameLanguage.brazilianPortuguese, "17"), (GameLanguage.russian, "8"), (GameLanguage.korean, "9"),
+            (GameLanguage.traditionalChinese, "10"), (GameLanguage.simplifiedChinese, "11"),
+        }),
         GameSystem.ngp => new("ngp_language", new[] { (GameLanguage.english, "english"), (GameLanguage.japanese, "japanese") }),
         GameSystem.wonderSwan => new("wswan_language", new[] { (GameLanguage.english, "english"), (GameLanguage.japanese, "japanese") }),
         _ => null,
