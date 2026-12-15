@@ -71,6 +71,15 @@ public static unsafe class UserMusic
         return song;
     }
 
+    /// A new name for a song (iOS MenuAudio.renameSong): trimmed, at most 60 characters; an empty name changes nothing.
+    public static void Rename(UserSong song, string name)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length > 60) trimmed = trimmed[..60];
+        if (trimmed.Length == 0) return;
+        Save(All().Select(other => other.Id == song.Id ? other with { Name = trimmed } : other).ToList());
+    }
+
     public static void Remove(UserSong song)
     {
         Save(All().Where(other => other.Id != song.Id).ToList());

@@ -1454,7 +1454,8 @@ public sealed partial class AppModel
             launch.Close();
             Window.Show();
             Window.Activate();
-            Window.ShowToast(error.Message);
+            // The problem card (GameProblemView), with Send report and Copy, instead of a toast.
+            ShowStartProblem(game, error);
             return;
         }
         game.LastPlayedAt = DateTime.UtcNow;

@@ -148,6 +148,18 @@ public static class CrashReports
         {
             foreach (var old in Directory.GetFiles(Folder, $"*-{report.Id.ToString()[..8]}.json")) File.Delete(old);
             AtomicFile.Write(FileOf(report), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(report, Json)));
+            // An old iPhone game's report carries touchHLE's own log, cleaned like the rest.
+            Directory.CreateDirectory(Path.GetDirectoryName(TouchHleLogFile)!);
+            File.WriteAllText(TouchHleLogFile, "touchHLE self-check line from " + Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + @"\Games" + Environment.NewLine);
+            var iphone = new Game { Id = Guid.NewGuid(), Title = "Self-check App", System = GameSystem.iphoneOS, Path = game.Path };
+            var hosted = HostedStopped(iphone, "touchHLE", "the app stopped", DateTime.Now.AddMinutes(-1));
+            Expect(hosted.Logs.Any(part => part.Name.StartsWith("touchHLE", StringComparison.Ordinal) && part.Text.Contains("self-check line")
+                && !part.Text.Contains(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), StringComparison.OrdinalIgnoreCase)),
+                "an old iPhone game's report has touchHLE's log, without personal paths");
+            Expect(Pending(iphone.Id).Count == 1, "a hosted game's report is kept and offered");
+            MarkOffered(hosted.Id);
+            File.Delete(TouchHleLogFile);
+
             // Only the newest Limit are kept.
             foreach (var extra in Directory.GetFiles(Folder, "*.json").OrderByDescending(name => name, StringComparer.Ordinal).Skip(Limit))
                 try { File.Delete(extra); } catch (IOException) { }
@@ -335,6 +347,39 @@ public static class CrashReports
         }
         if (LogSince(started, until) is { Length: > 0 } log)
             report.Logs.Add(new($"Kestrel Lab's log while the game ran (last {LogLines} lines at most)", Clean(log, game)));
+        // An old iPhone game: touchHLE's own log says what the game asked for that it couldn't do.
+        if (game.System == GameSystem.iphoneOS && TouchHleLog(started) is { Length: > 0 } touch)
+            report.Logs.Add(new($"touchHLE's log (last {LogLines} lines at most)", Clean(touch, game)));
+        return report;
+    }
+
+    /// touchHLE's Log.txt, in its working folder (ExternalEmulator: Emulators\touchHLE).
+    public static string TouchHleLogFile => Path.Combine(AppPaths.Root, "Emulators", ExternalEmulator.TouchHle.Name, "Log.txt");
+
+    /// The end of touchHLE's log when it was written since `since` (it starts again each run), else null.
+    private static string? TouchHleLog(DateTime? since)
+    {
+        try
+        {
+            var file = new FileInfo(TouchHleLogFile);
+            if (!file.Exists || since is { } start && file.LastWriteTime < start.AddSeconds(-2)) return null;
+            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length > 1 << 20) stream.Seek(-(1 << 20), SeekOrigin.End);
+            using var reader = new StreamReader(stream);
+            var lines = new List<string>();
+            string? line;
+            while ((line = reader.ReadLine()) != null) lines.Add(line);
+            return string.Join(Environment.NewLine, lines.TakeLast(LogLines));
+        }
+        catch (Exception error) { return "touchHLE's log couldn't be read: " + error.Message; }
+    }
+
+    /// A game in another emulator's window (touchHLE, Xenia, RPCS3 and the rest) ended with an error
+    /// (HostedPlayerWindow): kept as a report, with the emulator's own log where Kestrel Lab knows it.
+    public static CrashReport HostedStopped(Game game, string emulator, string why, DateTime started)
+    {
+        var report = Make(CrashReport.Kind.gameStopped, game, emulator, "", why, null, started, online: false, cheatsOn: 0);
+        Add(report);
         return report;
     }
 
@@ -350,7 +395,7 @@ public static class CrashReports
         try { return GameCheats.For(game).Count(cheat => cheat.Enabled); } catch (Exception) { return 0; }
     }
 
-    private static IEnumerable<CrashReport.Field> DeviceFields()
+    public static IEnumerable<CrashReport.Field> DeviceFields()
     {
         var fields = new List<CrashReport.Field> { new("Windows", RuntimeInformation.OSDescription + " " + RuntimeInformation.OSArchitecture) };
         if (OperatingSystem.IsWindows())
@@ -503,6 +548,20 @@ public static class CrashReports
         }
         try
         {
+            // How does it run? (FrameRateLog): the first seconds left out, too short makes no record, median and 5th percentile.
+            Expect(FrameRateLog.Summarize(Enumerable.Repeat(60.0, 25).ToList()) == null, "a 25-second session makes no frame-rate record");
+            var readings = Enumerable.Repeat(5.0, 10).Concat(Enumerable.Range(0, 100).Select(i => i < 10 ? 30.0 : 60.0)).ToList();
+            Expect(FrameRateLog.Summarize(readings) is { Typical: 60, Lowest: 30, Seconds: 100 }, "frame rate: usually 60, lowest 30, loading seconds left out");
+            // N64 texture packs go under the cartridge's header name, read in any byte order.
+            var rom = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath))!, "kestrel-selfcheck-" + Guid.NewGuid().ToString("N") + ".v64");
+            var header = new byte[0x40];
+            header[0] = 0x80; header[1] = 0x37; header[2] = 0x12; header[3] = 0x40;
+            Encoding.ASCII.GetBytes("SUPER MARIO 64      ").CopyTo(header, 0x20);
+            for (var i = 0; i < header.Length; i += 2) (header[i], header[i + 1]) = (header[i + 1], header[i]);
+            File.WriteAllBytes(rom, header);
+            Expect(TexturePacks.N64HeaderName(rom) == "SUPER MARIO 64", "an N64 pack name is read from a byte-swapped cartridge");
+            File.Delete(rom);
+
             // The watchdog: a loop that turns, then stops, then turns again.
             var stalls = new List<EmulationWatchdog.Stall>();
             var recovered = 0;

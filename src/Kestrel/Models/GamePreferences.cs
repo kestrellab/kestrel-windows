@@ -189,7 +189,7 @@ public sealed class GamePreferences : IJsonOnDeserializing, IJsonOnDeserialized
             if (WiiControllerFor(game) == Emulation.WiiController.real) options["dolphin_wiimote_continuous_scanning"] = "enabled";
         }
         // HD texture packs: the emulators look for them only when asked, and asking costs a folder scan at start.
-        if (HdTextures && TexturePacks.Option(system) is string option && TexturePacks.HasPack(game)) options[option] = "enabled";
+        if (HdTextures && TexturePacks.Option(system) is string option && TexturePacks.HasPack(game)) options[option] = TexturePacks.OptionOn(system);
         // The screen order for whichever DS core plays (melonDS, or DeSmuME where the player chose it).
         if (system == GameSystem.nds)
         {

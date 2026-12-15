@@ -176,7 +176,7 @@ public static class GameCheats
     }
 
     /// Catalog files for a title, best first: the same name, then the same words, then names that start with them.
-    public static List<string> Matches(List<string> catalog, string fileName, string title)
+    public static List<string> Matches(List<string> catalog, string fileName, string title, int take = 8)
     {
         var exact = Path.GetFileNameWithoutExtension(fileName);
         var key = CoverArt.Key(title);
@@ -187,8 +187,16 @@ public static class GameCheats
                 usa: item.name.Contains("(USA") ? 0 : 1))
             .Where(item => item.rank < 9)
             .OrderBy(item => item.rank).ThenBy(item => item.usa).ThenBy(item => item.path.Length)
-            .Select(item => item.path).Take(8).ToList();
+            .Select(item => item.path).Take(take).ToList();
     }
+
+    /// Every catalog file that could be this game's, best first (the cheats screen's matching files, iOS
+    /// CheatCatalog.matches): the player picks another when the first isn't right.
+    public static async Task<List<string>> MatchingFilesAsync(Game game, CancellationToken cancel = default) =>
+        CatalogFolder(game.System) == null ? new() : Matches(await CatalogAsync(game.System, cancel), Path.GetFileName(game.Path), game.Title, 400);
+
+    /// The community list's warning (iOS GameCheats: CheatFreezeWatch's note).
+    public const string FreezeWarning = "These codes come from a community list (libretro). Some, especially Game Genie codes that change the game's program, can freeze a game. If a game freezes, turn cheats off one at a time to find the one causing it.";
 
     public static async Task<List<GameCheat>> DownloadAsync(GameSystem system, string file, CancellationToken cancel = default)
     {

@@ -343,6 +343,7 @@ public sealed class ConsoleGridView : IPage
             else SetFocus(index);
         });
         if (item is Item.GameItem gameItem && !_app.Locked) ring.ContextMenu = GameContextMenu(gameItem.Game);
+        ring.Invoke = () => Activate(_items[index]);
         _tiles.Add(ring);
         return ring;
     }

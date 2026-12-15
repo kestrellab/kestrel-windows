@@ -15,6 +15,8 @@ public sealed class GameArtwork : Grid
     public GameArtwork(Game game, bool showsTitle = true, bool showsSystemTag = true, bool wide = false, bool exact = false, bool standsLeft = false)
     {
         ClipToBounds = true;
+        // Narrator: a tile showing only the cover is named by its game (Access.TextOf).
+        Avalonia.Automation.AutomationProperties.SetName(this, game.DisplayTitle);
         var picture = (wide ? CoverArt.LoadWide(game) : null) ?? CoverArt.Load(game) ?? (exact || CoverArt.Declined(game) ? null : CoverArt.LoadWide(game));
         // Behind a picture: dark, so any margin isn't tinted by the console's colour (Switch's red showed as bands).
         Children.Add(new Border { Background = picture != null ? new SolidColorBrush(KTheme.Graphite) : game.System.Gradient() });

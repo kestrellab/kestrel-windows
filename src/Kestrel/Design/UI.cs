@@ -26,6 +26,8 @@ public static class UI
     public static T Tap<T>(this T control, Action action) where T : Control
     {
         s_taps.AddOrUpdate(control, action);
+        // Narrator finds it as a button, named by its text (Access.Button).
+        Access.Button(control);
         control.Cursor = new Cursor(StandardCursorType.Hand);
         if (control is Border { Background: null } border) border.Background = Brushes.Transparent;
         if (control is Panel { Background: null } panel) panel.Background = Brushes.Transparent;
@@ -44,6 +46,13 @@ public static class UI
     public static void PopIn(Control view, double scale = 0.92, RelativePoint? from = null)
     {
         view.Transitions = null;
+        // Windows' Animation effects off: it's simply there.
+        if (Access.ReduceMotion)
+        {
+            view.RenderTransform = null;
+            view.Opacity = 1;
+            return;
+        }
         view.RenderTransformOrigin = from ?? RelativePoint.Center;
         view.RenderTransform = TransformOperations.Parse($"scale({scale.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
         view.Opacity = 0;
@@ -63,6 +72,13 @@ public static class UI
     /// Closes with a quick shrink and fade, then runs `done` (which removes it).
     public static void PopOut(Control view, Action done, double scale = 0.95)
     {
+        if (Access.ReduceMotion)
+        {
+            view.Transitions = null;
+            view.Opacity = 0;
+            Dispatcher.UIThread.Post(done);
+            return;
+        }
         view.Transitions = new Transitions
         {
             new TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = TimeSpan.FromSeconds(0.14), Easing = new CubicEaseIn() },
@@ -76,6 +92,12 @@ public static class UI
     /// Fades a backdrop in or out.
     public static void Fade(Control view, double to, double seconds = 0.22)
     {
+        if (Access.ReduceMotion)
+        {
+            view.Transitions = null;
+            view.Opacity = to;
+            return;
+        }
         view.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromSeconds(seconds), Easing = new CubicEaseOut() } };
         view.Opacity = to;
     }
@@ -93,12 +115,13 @@ public static class UI
     }
 
     /// A circular icon button, as the iOS top bar's glass buttons (36 x 36, radius 18).
-    public static Border GlassIconButton(string glyph, Action action, double size = 36, double iconSize = 15)
+    public static Border GlassIconButton(string glyph, Action action, double size = 36, double iconSize = 15, string? name = null)
     {
         var card = KTheme.GlassCard(KTheme.Icon(glyph, iconSize), size / 2);
         card.Width = size;
         card.Height = size;
-        return card.Tap(action);
+        // Narrator reads its tooltip when it has one, else what the icon means.
+        return card.Tap(action).Button(name);
     }
 
     /// Fills the width it's given and is as tall as the aspect ratio (width over height) says.
@@ -163,6 +186,7 @@ public static class UI
         target = new Vector(Math.Clamp(target.X, 0, Math.Max(0, extent.Width - viewport.Width)),
                             Math.Clamp(target.Y, 0, Math.Max(0, extent.Height - viewport.Height)));
         if (start == target) return;
+        if (Access.ReduceMotion) { scroll.Offset = target; return; }
         var began = DateTime.UtcNow;
         var timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(8) };
         timer.Tick += (_, _) =>

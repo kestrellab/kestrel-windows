@@ -45,13 +45,14 @@ public sealed class AuroraBackground : Control
     public bool Animating
     {
         get => _timer.IsEnabled;
-        set { if (value) _timer.Start(); else _timer.Stop(); }
+        set { if (value && !Access.ReduceMotion) _timer.Start(); else _timer.Stop(); }
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        _timer.Start();
+        // Windows' Animation effects off: the aurora is painted once and stays.
+        if (!Access.ReduceMotion) _timer.Start();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

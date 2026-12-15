@@ -86,10 +86,68 @@ public sealed unsafe class MenuAudio
     public bool GamePlaying
     {
         get => _gamePlaying;
-        set { _gamePlaying = value; MusicChanged(); }
+        set { _gamePlaying = value; if (value) StopPreview(); MusicChanged(); }
     }
 
-    private bool MusicOn => !_gamePlaying && _music() > 0;
+    private bool MusicOn => !_gamePlaying && (_music() > 0 || _preview != null);
+
+    // MARK: Preview (iOS MenuAudio.togglePreview)
+
+    /// The song being previewed (its first 20 seconds, 48 kHz stereo) and where it is; the menu music is quiet
+    /// meanwhile. It plays at the music level, or half when the music is off, so a song can be heard before it's chosen.
+    private short[]? _preview;
+    private int _previewAt, _previewGeneration;
+    private const int PreviewSeconds = 20;
+
+    /// The player's song being previewed, if any.
+    public Guid? Previewing { get; private set; }
+
+    /// A preview started or ended (on any thread).
+    public event Action? PreviewChanged;
+
+    /// Plays the first 20 seconds of one of the player's songs; again stops it.
+    public void TogglePreview(UserSong song)
+    {
+        if (Previewing == song.Id) { StopPreview(); return; }
+        StopPreview();
+        if (_gamePlaying) return;
+        int generation;
+        lock (_lock) { generation = ++_previewGeneration; Previewing = song.Id; }
+        PreviewChanged?.Invoke();
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                var (samples, _) = UserMusic.Load(song);
+                var length = Math.Min(samples.Length, UserMusic.Rate * 2 * PreviewSeconds);
+                lock (_lock)
+                {
+                    if (generation != _previewGeneration) return;
+                    _preview = samples[..length];
+                    _previewAt = 0;
+                }
+                EnsureRunning();
+            }
+            catch (Exception error)
+            {
+                Models.Log.Write($"menu music: preview {song.Name}: {error.Message}");
+                lock (_lock) { if (generation != _previewGeneration) return; }
+                StopPreview();
+            }
+        });
+    }
+
+    public void StopPreview()
+    {
+        lock (_lock)
+        {
+            if (Previewing == null && _preview == null) return;
+            _previewGeneration++;
+            _preview = null;
+            Previewing = null;
+        }
+        PreviewChanged?.Invoke();
+    }
 
     /// Starts the music after its level is raised from nothing (the thread stops by itself when silent).
     public void MusicChanged()
@@ -133,9 +191,9 @@ public sealed unsafe class MenuAudio
         var samples = new short[Chunk * 2];
         while (true)
         {
-            bool blip;
-            lock (_lock) blip = _blipRemaining > 0;
-            var music = MusicOn ? _music() : 0;
+            bool blip, previewing, previewEnded = false;
+            lock (_lock) { blip = _blipRemaining > 0; previewing = _preview != null; }
+            var music = MusicOn ? previewing ? Math.Max(_music(), 0.5) : _music() : 0;
             if (!blip && music <= 0)
             {
                 lock (_lock)
@@ -152,7 +210,17 @@ public sealed unsafe class MenuAudio
                 {
                     var sample = 0.0;
                     double left = 0, right = 0;
-                    if (music > 0 && _song is { Length: > 3 } song)
+                    if (music > 0 && _preview is { } preview)
+                    {
+                        if (_previewAt * 2 + 1 >= preview.Length) { _preview = null; Previewing = null; _previewGeneration++; previewEnded = true; }
+                        else
+                        {
+                            left = preview[_previewAt * 2] * music / 32768;
+                            right = preview[_previewAt * 2 + 1] * music / 32768;
+                            _previewAt++;
+                        }
+                    }
+                    else if (music > 0 && _song is { Length: > 3 } song)
                     {
                         if (_songAt * 2 + 1 >= song.Length) _songAt = _songFrom;
                         left = song[_songAt * 2] * music / 32768;
@@ -189,6 +257,7 @@ public sealed unsafe class MenuAudio
                 }
             }
             fixed (short* data = samples) Sdl.SDL_QueueAudio(_device, data, (uint)(samples.Length * 2));
+            if (previewEnded) PreviewChanged?.Invoke();
         }
     }
 

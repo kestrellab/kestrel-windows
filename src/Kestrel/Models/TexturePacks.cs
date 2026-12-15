@@ -12,13 +12,14 @@ namespace Kestrel.Models;
 /// | PSP | Saves\PSP\TEXTURES\&lt;ID&gt; (PPSSPP) | ULUS10041 |
 /// | 3DS | Saves\Azahar\load\textures\&lt;title ID&gt; (Azahar) | 0004000000030800 |
 /// | Switch | Emulators\Ryujinx\mods\contents\&lt;title ID&gt;\&lt;pack&gt; (Ryujinx, as a romfs mod) | 0100000000010000 |
+/// | Nintendo 64 | System\Mupen64plus\hires_texture\&lt;name&gt; (GLideN64), caches in System\Mupen64plus\cache | header name, SUPER MARIO 64 |
 ///
 /// PS2 isn't here: the PC's PS2 core (LRPS2) has no texture replacement. On the PC a pack folder is linked (an NTFS
 /// junction: no copy, no administrator rights), since packs run to gigabytes; a .zip is unpacked into place.
 public static partial class TexturePacks
 {
     public static bool Supports(GameSystem system) =>
-        system is GameSystem.gamecube or GameSystem.wii or GameSystem.psp or GameSystem.n3ds or GameSystem.nintendoSwitch;
+        system is GameSystem.gamecube or GameSystem.wii or GameSystem.psp or GameSystem.n3ds or GameSystem.nintendoSwitch or GameSystem.n64;
 
     /// The folder that holds every pack for this console.
     public static string? Root(GameSystem system) => system switch
@@ -27,8 +28,13 @@ public static partial class TexturePacks
         GameSystem.psp => Path.Combine(AppPaths.Saves, "PSP", "TEXTURES"),
         GameSystem.n3ds => Path.Combine(AppPaths.Saves, "Azahar", "load", "textures"),
         GameSystem.nintendoSwitch => Path.Combine(AppPaths.Root, "Emulators", "Ryujinx", "mods", "contents"),
+        // GLideN64 (mupen64plus_next) reads <system folder>\Mupen64plus\hires_texture\<header name>.
+        GameSystem.n64 => Path.Combine(AppPaths.SystemFiles, "Mupen64plus", "hires_texture"),
         _ => null,
     };
+
+    /// Where GLideN64 keeps ready-made caches, <name>_HIRESTEXTURES.htc (or .hts), and saves one it builds.
+    public static string N64CacheRoot => Path.Combine(AppPaths.SystemFiles, "Mupen64plus", "cache");
 
     /// The core option that turns texture loading on (Switch mods need none).
     public static string? Option(GameSystem system) => system switch
@@ -36,8 +42,27 @@ public static partial class TexturePacks
         GameSystem.gamecube or GameSystem.wii => "dolphin_load_custom_textures",
         GameSystem.psp => "ppsspp_texture_replacement",
         GameSystem.n3ds => "citra_custom_textures",
+        GameSystem.n64 => "mupen64plus-txHiresEnable",
         _ => null,
     };
+
+    /// The value that turns that option on: mupen64plus_next's options are True and False.
+    public static string OptionOn(GameSystem system) => system == GameSystem.n64 ? "True" : "enabled";
+
+    /// A pack named for another game than the one it is being added to (iOS: "Pack for another game").
+    public sealed class OtherGameException(string pack, string game) : Exception($"This pack is named for {pack}, but this game is {game}.")
+    {
+        public string Pack { get; } = pack;
+        public string GameName { get; } = game;
+    }
+
+    /// Whether a pack's name and the game's own name are the same game. Dolphin also reads a pack named by the first
+    /// three characters of the ID (all regions of a game); N64 names are compared as GLideN64 writes them.
+    private static bool SameGame(string pack, string game, GameSystem system) =>
+        string.Equals(N64Folder(pack), N64Folder(game), StringComparison.OrdinalIgnoreCase)
+        || (system is GameSystem.gamecube or GameSystem.wii && pack.Length == 3 && game.StartsWith(pack, StringComparison.OrdinalIgnoreCase));
+
+    private static string N64Folder(string name) => name.Trim().Replace(':', '-');
 
     [GeneratedRegex(@"^([A-Z0-9]{6}|[A-Z0-9]{3})$")] private static partial Regex DolphinId();
     [GeneratedRegex(@"^[A-Z]{4}\d{5}$")] private static partial Regex PspId();
@@ -58,6 +83,14 @@ public static partial class TexturePacks
         new[] { GameSystem.gamecube, GameSystem.psp, GameSystem.n3ds, GameSystem.nintendoSwitch }.Where(system => IsGameId(name, system));
 
     // MARK: Game IDs from the game files
+
+    /// The name the game's packs go under: its ID, or for N64 the name inside the cartridge header.
+    public static string? PackId(Game game)
+    {
+        if (game.System != GameSystem.n64) return GameId(game);
+        try { return N64HeaderName(game.Path); }
+        catch (Exception) { return null; }
+    }
 
     /// The game's ID as its console's packs name it, read from the file. Null when the file doesn't say.
     public static string? GameId(Game game)
@@ -123,6 +156,28 @@ public static partial class TexturePacks
         return null;
     }
 
+    /// The name in an N64 cartridge header (20 characters at 0x20, trailing spaces dropped), which GLideN64 names a
+    /// game's pack folder and caches by, with ':' made '-' as GLideN64 does. Reads all three byte orders.
+    public static string? N64HeaderName(string path)
+    {
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext is not (".z64" or ".n64" or ".v64" or ".bin" or ".rom")) return null;
+        using var file = File.OpenRead(path);
+        var header = new byte[0x40];
+        if (file.Read(header, 0, header.Length) < header.Length) return null;
+        switch (header[0])
+        {
+            case 0x80: break;
+            case 0x37: for (var i = 0; i + 1 < header.Length; i += 2) (header[i], header[i + 1]) = (header[i + 1], header[i]); break;
+            case 0x40: for (var i = 0; i + 3 < header.Length; i += 4) { Array.Reverse(header, i, 4); } break;
+            default: return null;
+        }
+        var bytes = header.AsSpan(0x20, 20);
+        foreach (var b in bytes) if (b != 0 && (b < 0x20 || b > 0x7E)) return null;
+        var name = global::System.Text.Encoding.ASCII.GetString(bytes).TrimEnd(' ', '\0').Replace(':', '-');
+        return name.Length == 0 ? null : name;
+    }
+
     /// A .3ds/.cci image's media ID or a .cxi's program ID: the title ID Azahar names texture folders by.
     private static ulong? N3dsTitleId(string path)
     {
@@ -143,13 +198,18 @@ public static partial class TexturePacks
     /// The game's installed packs (their folder names): its ID's folder, plus a three-character GameCube/Wii one.
     public static List<string> Installed(Game game)
     {
-        if (Root(game.System) is not string root || GameId(game) is not string id) return new();
+        if (Root(game.System) is not string root || PackId(game) is not string id) return new();
         var names = new List<string> { id };
         if (game.System is GameSystem.gamecube or GameSystem.wii) names.Add(id[..3]);
         return names.Where(name => HasFiles(Path.Combine(root, name))).ToList();
     }
 
-    public static bool HasPack(Game game) => Supports(game.System) && Installed(game).Count > 0;
+    /// An N64 game's ready-made caches that are in place.
+    private static List<string> N64Caches(Game game) => game.System == GameSystem.n64 && PackId(game) is string id
+        ? new[] { ".htc", ".hts" }.Select(ext => Path.Combine(N64CacheRoot, id + "_HIRESTEXTURES" + ext)).Where(File.Exists).ToList()
+        : new();
+
+    public static bool HasPack(Game game) => Supports(game.System) && (Installed(game).Count > 0 || N64Caches(game).Count > 0);
 
     /// Removes the game's packs: a linked pack is unlinked (the player's own folder stays); an unpacked one is deleted.
     public static void Remove(Game game)
@@ -161,6 +221,7 @@ public static partial class TexturePacks
             if (folder.Attributes.HasFlag(FileAttributes.ReparsePoint)) folder.Delete();
             else folder.Delete(recursive: true);
         }
+        foreach (var cache in N64Caches(game)) File.Delete(cache);
     }
 
     private static bool HasFiles(string folder)
@@ -236,7 +297,7 @@ public static partial class TexturePacks
     /// Adds a pack (a folder or a .zip). `game` is the game it's for when the player picked it from that game's page;
     /// otherwise the pack's folder name says, and the library is looked through for the game. Returns the game it
     /// went to (or its ID when that game isn't in the library), or throws with words for the player.
-    public static string Install(string source, Game? game, IReadOnlyList<Game> library)
+    public static string Install(string source, Game? game, IReadOnlyList<Game> library, bool addAnyway = false)
     {
         string? staging = null;
         try
@@ -249,6 +310,9 @@ public static partial class TexturePacks
                 folder = staging;
             }
 
+            // N64 packs are named by the name inside the game file: they go under this game's own name.
+            if (game?.System == GameSystem.n64) return InstallN64(source, folder, game, addAnyway, link: staging == null);
+
             // Which console and ID: the pack's ID folder, else the picked game's own ID.
             string id;
             string content;
@@ -258,6 +322,13 @@ public static partial class TexturePacks
                 id = Path.GetFileName(named.TrimEnd('\\', '/'));
                 content = named;
                 system = game?.System ?? Match(id, library)?.System ?? SystemsFor(id).First();
+                // Named for a different game than the one it's being added to: asked first, then put under this
+                // game's own ID so the game uses it (iOS TexturePacks: mismatch).
+                if (game != null && GameId(game) is string own && !SameGame(id, own, game.System))
+                {
+                    if (!addAnyway) throw new OtherGameException(id, own);
+                    id = own;
+                }
             }
             else if (game != null && Supports(game.System) && GameId(game) is string own)
             {
@@ -287,6 +358,36 @@ public static partial class TexturePacks
         {
             if (staging != null) try { Directory.Delete(staging, recursive: true); } catch (Exception) { }
         }
+    }
+
+    /// N64: a folder of PNGs (Rice format, under the game's header name) and/or ready-made .htc/.hts caches, which go
+    /// to the cache folder as <name>_HIRESTEXTURES.<ext>, the only name GLideN64 looks for.
+    private static string InstallN64(string source, string folder, Game game, bool addAnyway, bool link)
+    {
+        var id = PackId(game) ?? throw new InvalidDataException(
+            "Kestrel Lab couldn't read the name inside this game's file, which N64 texture packs are matched by. Unzip the game (.z64, .n64 or .v64) and add the pack again.");
+        var caches = Directory.EnumerateFiles(folder, "*.*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true })
+            .Where(file => Path.GetExtension(file).ToLowerInvariant() is ".htc" or ".hts").ToList();
+        var content = SingleWrapper(folder) ?? folder;
+        var pictures = HasPicture(content);
+        if (caches.Count == 0 && !pictures) throw new InvalidDataException($"There are no textures in {Path.GetFileName(source)}.");
+        // The name the pack gives: a cache's name, else its folder's.
+        var packName = caches.Count > 0
+            ? Regex.Replace(Path.GetFileNameWithoutExtension(caches[0]), "_HIRESTEXTURES$", "", RegexOptions.IgnoreCase)
+            : Path.GetFileName(content.TrimEnd('\\', '/'));
+        var looksNamed = packName.Length > 0 && packName.ToUpperInvariant() == packName && packName.Any(char.IsLetter);
+        if (looksNamed && !SameGame(packName, id, GameSystem.n64) && !addAnyway) throw new OtherGameException(packName, id);
+        foreach (var cache in caches)
+            File.Copy(cache, Path.Combine(AppPaths.Ensure(N64CacheRoot), id + "_HIRESTEXTURES" + Path.GetExtension(cache).ToLowerInvariant()), overwrite: true);
+        if (pictures) Place(content, Path.Combine(AppPaths.Ensure(Root(GameSystem.n64)!), id), link);
+        Log.Write($"texture pack {id} (n64) -> {Root(GameSystem.n64)}");
+        return game.DisplayTitle;
+    }
+
+    private static bool HasPicture(string folder)
+    {
+        try { return Directory.EnumerateFiles(folder, "*.png", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }).Any(); }
+        catch (Exception) { return false; }
     }
 
     /// The library game whose ID this is (a three-character GameCube/Wii ID matches all regions).

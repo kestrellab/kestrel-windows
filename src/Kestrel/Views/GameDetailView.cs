@@ -270,6 +270,8 @@ public sealed class GameDetailView : IPage
             if (GameVerification.Covers(game.System))
                 cells.Children.Add(Focusable(Cell(_verifying ? "Checking the file…" : verified == null ? "Verify game file" : "Check the file again", Icons.Check),
                     () => _ = VerifyAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            // How does it run? (iOS CompatibilityCard): the frame rate last measured and a report email.
+            cells.Children.Add(Focusable(Cell(CompatibilityReportView.CellTitle(game), Icons.Speed), () => _app.Window.ShowSheet(new CompatibilityReportView(_app, game)), 18, 1.03).Pad(5, 5, 5, 5));
             // Disc images their console's core also reads compressed.
             if (_app.Shrinking == game.Id)
             {
@@ -369,6 +371,7 @@ public sealed class GameDetailView : IPage
         var ring = new FocusRing(content, radius, scale, 3);
         var index = _focusables.Count;
         ring.Tap(() => { SetFocus(index); action(); });
+        ring.Invoke = action;
         _focusables.Add((ring, action));
         return ring;
     }
@@ -538,12 +541,23 @@ public sealed class GameDetailView : IPage
             path = folders.FirstOrDefault()?.TryGetLocalPath();
         }
         if (path == null) { Rebuild(); return; }
-        if (path == null) return;
         _app.Window.ShowToast("Adding the texture pack…");
         try
         {
             var library = _app.Library.Games.ToList();
-            await Task.Run(() => TexturePacks.Install(path, _game, library));
+            try { await Task.Run(() => TexturePacks.Install(path, _game, library)); }
+            catch (TexturePacks.OtherGameException other)
+            {
+                // Named for another game (iOS: Pack for another game): added under this game's name only if asked.
+                if (!await TextPrompt.ConfirmAsync(_app.Window, "Pack for another game",
+                        $"This pack is named for {other.Pack}, but {_game.DisplayTitle} is {other.GameName}. Add it to this game anyway?", "Add anyway", "Cancel"))
+                {
+                    Rebuild();
+                    return;
+                }
+                _app.Window.ShowToast("Adding the texture pack…");
+                await Task.Run(() => TexturePacks.Install(path, _game, library, addAnyway: true));
+            }
             var prefs = GamePreferences.For(_game.Id);
             if (!prefs.HdTextures) { prefs.HdTextures = true; prefs.Save(_game.Id); }
             _app.Window.ShowToast("HD textures added. They load the next time you start this game.");

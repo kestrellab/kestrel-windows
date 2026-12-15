@@ -15,6 +15,8 @@ public static class SyncTextures
     private static readonly (string Folder, GameSystem System)[] Consoles =
     {
         ("GameCube and Wii", GameSystem.gamecube), ("PSP", GameSystem.psp), ("3DS", GameSystem.n3ds),
+        // Folders of pictures under the cartridge's header name, as GLideN64 reads them on both devices.
+        ("Nintendo 64", GameSystem.n64),
     };
 
     /// This PC's texture files, by catalog path. A pack folder may be a link to the player's own folder (TexturePacks

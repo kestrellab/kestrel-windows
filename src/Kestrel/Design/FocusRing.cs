@@ -40,11 +40,20 @@ public sealed class FocusRing : Grid
         if (rim) Children.Add(new Border { CornerRadius = new CornerRadius(cornerRadius), BorderBrush = KTheme.Rim, BorderThickness = new Thickness(1.2), IsHitTestVisible = false });
         Children.Add(_ring);
         RenderTransform = TransformOperations.Parse("scale(1)");
-        Transitions = new Transitions
-        {
-            new TransformOperationsTransition { Property = RenderTransformProperty, Duration = KTheme.FocusSpringDuration, Easing = KTheme.FocusSpring },
-        };
+        // Windows' Animation effects off: the lift comes at once.
+        if (!Access.ReduceMotion)
+            Transitions = new Transitions
+            {
+                new TransformOperationsTransition { Property = RenderTransformProperty, Duration = KTheme.FocusSpringDuration, Easing = KTheme.FocusSpring },
+            };
+        // Narrator: a button named by its Tag (a settings row's title) or its text, which Invoke presses.
+        Access.NameFromContent(this);
     }
+
+    /// What Narrator's "press" does (the row's or tile's own action, where its builder gives one).
+    public Action? Invoke { get; set; }
+
+    protected override Avalonia.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new FocusRingAutomationPeer(this);
 
     public bool Focused
     {

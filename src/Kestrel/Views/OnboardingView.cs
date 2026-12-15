@@ -294,6 +294,8 @@ public sealed class OnboardingView : IPage
     /// Fades a view in and lifts it into place, once, after `delay` seconds (iOS RiseIn).
     private static void RiseIn(Control view, double delay)
     {
+        // Windows' Animation effects off: everything is in place at once.
+        if (Access.ReduceMotion) return;
         var lift = new TranslateTransform(0, 18);
         view.RenderTransform = lift;
         view.Opacity = 0;
@@ -342,7 +344,9 @@ public sealed class WelcomeLogo : Grid
     private void Animate(TimeSpan _)
     {
         if (!IsEffectivelyVisible || TopLevel.GetTopLevel(this) is not { } top) return;
-        var t = (DateTime.UtcNow - _start).TotalSeconds;
+        // Windows' Animation effects off: the mark stands in place, without the float.
+        var still = Access.ReduceMotion;
+        var t = still ? 1.2 : (DateTime.UtcNow - _start).TotalSeconds;
         // A damped spring into place over the first second (response 0.62, damping 0.62), then a slow float.
         var spring = 1 - Math.Exp(-6.3 * t) * Math.Cos(8.1 * t);
         var shown = Math.Clamp(spring, 0, 1.2);
@@ -353,6 +357,7 @@ public sealed class WelcomeLogo : Grid
         _mark.Opacity = Math.Clamp(t / 0.3, 0, 1);
         _glow.Opacity = 0.5 * Math.Clamp(t / 0.6, 0, 1);
         if (_glow.RenderTransform is ScaleTransform glow) glow.ScaleX = glow.ScaleY = 0.9 + 0.22 * floating;
+        if (still) { _mark.Opacity = 1; _glow.Opacity = 0.5; return; }
         top.RequestAnimationFrame(Animate);
     }
 }
@@ -411,9 +416,11 @@ public sealed class ConsoleMarquee : StackPanel
             // Half the row is one full set of chips (with its trailing gap).
             var width = (row.Bounds.Width + row.Spacing) / 2;
             if (width <= 0) continue;
-            var travel = t * speed % width;
+            var travel = Access.ReduceMotion ? 0 : t * speed % width;
             Canvas.SetLeft(row, reversed ? travel - width : -travel);
         }
+        // Still with Animation effects off, once the rows have their width.
+        if (Access.ReduceMotion && _rows.All(r => r.row.Bounds.Width > 0)) return;
         top.RequestAnimationFrame(Animate);
     }
 }
@@ -442,12 +449,14 @@ public sealed class Drift : Control
     {
         if (TopLevel.GetTopLevel(this) is not { } top || this.GetVisualRoot() == null) return;
         if (IsEffectivelyVisible) InvalidateVisual();
+        // Animation effects off: drawn once, standing still.
+        if (Access.ReduceMotion) return;
         top.RequestAnimationFrame(Tick);
     }
 
     public override void Render(DrawingContext context)
     {
-        var t = (DateTime.UtcNow - _start).TotalSeconds;
+        var t = Access.ReduceMotion ? 0 : (DateTime.UtcNow - _start).TotalSeconds;
         var size = Bounds.Size;
         foreach (var mote in Motes)
         {

@@ -238,6 +238,14 @@ public sealed class GameSettingsView : IPage
         else
         {
             if (!FindsWhilePlaying) rows.Add(Action(_searching ? "Looking for cheats…" : "Find cheats for this game", Icons.Search, () => _ = FindAsync()));
+            // The other files the list has for this game (iOS: the matching files, Show more matching files).
+            if (_cheatSource != null) rows.Add(KTheme.Body("Identified as " + _cheatSource, 12.5, opacity: 0.6).Pad(16, 6, 16, 6));
+            foreach (var file in _cheatFiles.Take(_cheatFilesShown))
+            {
+                var name = Path.GetFileNameWithoutExtension(file);
+                rows.Add(Action(name == _cheatSource ? name + " · added" : name, Icons.Document, () => _ = AddCatalogFileAsync(file)));
+            }
+            if (_cheatFiles.Count > _cheatFilesShown) rows.Add(Action("Show more matching files", Icons.Plus, () => { _cheatFilesShown += 40; Build(); }));
             rows.Add(Action("Add from a .cht file", Icons.Folder, () => _ = AddFileAsync()));
             rows.Add(Action("Type a code", Icons.Pencil, () =>
             {
@@ -249,7 +257,7 @@ public sealed class GameSettingsView : IPage
         }
         var footer = FindsWhilePlaying
             ? "To look up cheats for this game, start it and open Cheats in the pause menu. They stay off online and in RetroAchievements hardcore."
-            : "Find cheats looks in the libretro database on GitHub; only the game's name is sent. Cheats stay off online and in RetroAchievements hardcore.";
+            : "Find cheats looks in the libretro database on GitHub; only the game's name is sent. It adds the best match and lists the other matching files: choose one if the first isn't your game. Cheats stay off online and in RetroAchievements hardcore. " + GameCheats.FreezeWarning;
         _rows.Children.Add(Section("Cheats", footer, rows));
         if (_cheats.Count == 0) return;
         var listed = new List<Control>();
@@ -301,6 +309,11 @@ public sealed class GameSettingsView : IPage
         Build();
     }
 
+    /// The catalog's files that match this game, how many are listed, and the one whose cheats were added.
+    private List<string> _cheatFiles = new();
+    private int _cheatFilesShown = 40;
+    private string? _cheatSource;
+
     private async Task FindAsync()
     {
         if (_searching) return;
@@ -312,8 +325,27 @@ public sealed class GameSettingsView : IPage
             else
             {
                 var added = GameCheats.Merge(_cheats, result.cheats);
+                _cheatSource = result.source;
                 _app.Window.ShowToast(added == 0 ? "No new cheats" : $"Added {added} cheats from {result.source}");
             }
+            _cheatFiles = await GameCheats.MatchingFilesAsync(_game);
+            _cheatFilesShown = 40;
+        }
+        catch (Exception error) { _app.Window.ShowToast("Couldn't reach the cheat catalog"); Log.Write("cheats: " + error.Message); }
+        _searching = false;
+        SaveCheats();
+    }
+
+    /// One of the matching files: its cheats are added to the game's.
+    private async Task AddCatalogFileAsync(string file)
+    {
+        if (_searching) return;
+        _searching = true;
+        try
+        {
+            var added = GameCheats.Merge(_cheats, await GameCheats.DownloadAsync(_game.System, file));
+            _cheatSource = Path.GetFileNameWithoutExtension(file);
+            _app.Window.ShowToast(added == 0 ? "No new cheats in that file" : $"Added {added} cheats from {_cheatSource}");
         }
         catch (Exception error) { _app.Window.ShowToast("Couldn't reach the cheat catalog"); Log.Write("cheats: " + error.Message); }
         _searching = false;
