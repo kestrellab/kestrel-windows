@@ -26,6 +26,9 @@ public sealed class GamePreferences : IJsonOnDeserializing, IJsonOnDeserialized
         if (AspectVersion == null && Aspect == AspectMode.original) Aspect = AspectMode.automatic;
         AspectVersion = 1;
     }
+    /// The art that leads this game's page (the iPhone's Cover style): "automatic", "wide", "box" or "tall"; null follows
+    /// Settings › Display › Game page artwork.
+    public string? CoverStyle { get; set; }
     /// This game's screen effect; null follows Settings' default for its kind of console.
     public ScreenEffect? Effect { get; set; }
     /// This game's language; null follows Settings.

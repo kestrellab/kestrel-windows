@@ -212,6 +212,9 @@ public sealed class AppSettings
     public string RecenterKey { get; set; } = "Home";
     public static readonly string[] RecenterCombos = { "L3 + R3", "Select + R3", "Select + L3", "Off" };
     public static readonly string[] RecenterKeys = { "Home", "End", "F5", "F6", "F7", "F8", "Insert", "Off" };
+    /// Settings › RetroAchievements › Show challenge badges (the iPhone's retroAchievementsShowChallengeBadges): badges
+    /// of the achievements a game is tracking right now, at the top of the screen. Off hides the badges only.
+    public bool ShowChallengeBadges { get; set; } = true;
     /// Look up box art by name in the libretro-thumbnails database (iOS does this on import).
     public bool FetchCovers { get; set; } = true;
     /// Seconds between automatic saves while playing; 0 is off (iOS RewindTimelineView.intervals).

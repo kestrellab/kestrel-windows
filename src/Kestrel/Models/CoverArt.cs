@@ -78,6 +78,215 @@ public static class CoverArt
         return Outcome.NotFound;
     }
 
+    // MARK: Banners (the iPhone's hero kind) and the player's own picks
+
+    /// Panoramic (1920×620) art from SteamGridDB's heroes: a background where a game has no cover, and landscape art
+    /// for a landscape space when the game has no wide art. ".none" beside it after a miss (tried again after two weeks).
+    public static string BannerPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-banner.jpg");
+    private static string BannerMissPath(Game game) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-banner.none");
+
+    public static bool NeedsBanner(Game game, bool retryMisses = false) => !File.Exists(BannerPath(game)) && !Declined(game)
+        && !(!retryMisses && RecentMiss(BannerMissPath(game)));
+
+    public static async Task<Outcome> FetchBannerAsync(Game game, CancellationToken cancel = default)
+    {
+        var (jpeg, failed) = await FindGridAsync(game, ArtKind.hero, cancel);
+        if (jpeg != null)
+        {
+            await File.WriteAllBytesAsync(BannerPath(game), jpeg, cancel);
+            File.Delete(BannerMissPath(game));
+            return Outcome.Found;
+        }
+        if (failed) return Outcome.Failed;
+        await File.WriteAllTextAsync(BannerMissPath(game), "", cancel);
+        return Outcome.NotFound;
+    }
+
+    public static Bitmap? LoadBanner(Game game, int width = 1280) => File.Exists(BannerPath(game)) ? LoadFile(BannerPath(game), width) : null;
+
+    /// The file a kind of art is kept in (box: the player's chosen picture, which wins over a found one).
+    public static string PathOf(Game game, ArtKind kind) => kind switch
+    {
+        ArtKind.wide => WidePath(game),
+        ArtKind.portrait => PortraitPath(game),
+        ArtKind.hero => BannerPath(game),
+        _ => ChosenPath(game),
+    };
+
+    private static string MissPathOf(Game game, ArtKind kind) => kind switch
+    {
+        ArtKind.wide => WideMissPath(game),
+        ArtKind.portrait => PortraitMissPath(game),
+        ArtKind.hero => BannerMissPath(game),
+        _ => DeclinedPath(game),
+    };
+
+    /// Marks art the player picked for a kind, so "Fetch all artwork again" leaves it (box: its chosen picture).
+    private static string PickedPath(Game game, ArtKind kind) => Path.Combine(Folder, game.Id.ToString().ToUpperInvariant() + "-" + kind + ".picked");
+
+    public static bool Picked(Game game, ArtKind kind) => kind == ArtKind.box ? File.Exists(ChosenPath(game)) : File.Exists(PickedPath(game, kind));
+
+    /// The player picked any of the game's art (the iPhone's customArt): "Reset to automatic artwork" is offered.
+    public static bool HasPicks(Game game) => Enum.GetValues<ArtKind>().Any(kind => Picked(game, kind)) || Declined(game);
+
+    /// The picture a kind of art has now, if any (box: whatever box art is shown).
+    public static Bitmap? LoadKind(Game game, ArtKind kind, int width = 480) => kind switch
+    {
+        ArtKind.box => Load(game, width),
+        _ => File.Exists(PathOf(game, kind)) ? LoadFile(PathOf(game, kind), width) : null,
+    };
+
+    /// Upright art for an upright space (the game page's Tall art): the portrait picture, else the box art.
+    public static Bitmap? LoadTall(Game game, int width = 480) =>
+        File.Exists(PortraitPath(game)) ? LoadFile(PortraitPath(game), width) : Load(game, width);
+
+    private static async Task SavePickAsync(Game game, ArtKind kind, byte[] jpeg, CancellationToken cancel = default)
+    {
+        await File.WriteAllBytesAsync(PathOf(game, kind), jpeg, cancel);
+        if (kind == ArtKind.box) File.Delete(DeclinedPath(game));
+        else
+        {
+            File.Delete(MissPathOf(game, kind));
+            await File.WriteAllTextAsync(PickedPath(game, kind), "", cancel);
+        }
+    }
+
+    /// Saves a picture file as one kind of the game's art. False when it isn't a picture.
+    public static async Task<bool> ChooseFileAsync(Game game, ArtKind kind, string picture)
+    {
+        if (Normalized(await File.ReadAllBytesAsync(picture), kind == ArtKind.hero ? 1920 : 960) is not byte[] jpeg) return false;
+        await SavePickAsync(game, kind, jpeg);
+        return true;
+    }
+
+    /// Downloads a cover from the picker and makes it this kind of the game's art.
+    public static async Task<bool> ChooseAsync(Game game, CoverOption option, ArtKind kind, CancellationToken cancel = default)
+    {
+        if (await DownloadOptionAsync(option, cancel) is not byte[] data || Normalized(data, kind == ArtKind.hero ? 1920 : 960) is not byte[] jpeg) return false;
+        await SavePickAsync(game, kind, jpeg, cancel);
+        return true;
+    }
+
+    /// The covers the picker offers for one kind: box scans (and SteamGridDB's upright covers) for box art, SteamGridDB's
+    /// grids of that shape for wide and portrait, its heroes for banners.
+    public static async Task<(List<CoverOption> options, bool failed)> SearchKindAsync(Game game, string title, ArtKind kind, CancellationToken cancel = default)
+    {
+        if (kind == ArtKind.box) return await SearchAsync(game, title, cancel);
+        var (grids, ok) = kind switch
+        {
+            ArtKind.wide => await SteamGridDBAsync(title, exactOnly: false, limit: 16, cancel, "920x430,460x215"),
+            ArtKind.hero => await SteamGridDBAsync(title, exactOnly: false, limit: 16, cancel, heroes: true),
+            _ => await SteamGridDBAsync(title, exactOnly: false, limit: 16, cancel),
+        };
+        return (grids.Select(o => o with { Source = kind == ArtKind.wide ? "Wide" : kind == ArtKind.hero ? "Banner" : "Portrait" }).ToList(), !ok);
+    }
+
+    /// The first SteamGridDB picture of a kind for the game's exact name. `failed`: SteamGridDB didn't answer.
+    private static async Task<(byte[]? jpeg, bool failed)> FindGridAsync(Game game, ArtKind kind, CancellationToken cancel)
+    {
+        var failed = false;
+        foreach (var title in TitleTries(game.Title))
+        {
+            var (grids, ok) = kind switch
+            {
+                ArtKind.wide => await SteamGridDBAsync(title, exactOnly: true, limit: 1, cancel, "920x430,460x215"),
+                ArtKind.hero => await SteamGridDBAsync(title, exactOnly: true, limit: 1, cancel, heroes: true),
+                _ => await SteamGridDBAsync(title, exactOnly: true, limit: 1, cancel),
+            };
+            failed |= !ok;
+            if (grids.FirstOrDefault() is CoverOption first && await DownloadOptionAsync(first, cancel) is byte[] data
+                && Normalized(data, kind == ArtKind.hero ? 1920 : 960) is byte[] jpeg) return (jpeg, false);
+        }
+        return (null, failed);
+    }
+
+    /// The box scan for the game's name, from the database, else SteamGridDB's upright cover (FetchAsync's lookup).
+    private static async Task<(byte[]? jpeg, bool failed)> FindBoxAsync(Game game, CancellationToken cancel)
+    {
+        var data = Repository(game.System) is string repository ? await FromDatabaseAsync(game, repository, cancel) : null;
+        var failed = false;
+        if (data == null)
+        {
+            foreach (var title in TitleTries(game.Title))
+            {
+                var (grids, ok) = await SteamGridDBAsync(title, exactOnly: true, limit: 1, cancel);
+                failed |= !ok;
+                if (grids.FirstOrDefault() is CoverOption first) { data = await DownloadOptionAsync(first, cancel); break; }
+            }
+        }
+        return (data != null ? Normalized(data) : null, data == null && failed);
+    }
+
+    /// What "Fetch all artwork again" did for one game.
+    public enum Refetch { Found, NotFound, Unreachable }
+
+    /// Looks every kind of the game's art up again and replaces what was found, leaving the kinds the player picked
+    /// (the iPhone's startArtBatch(.all)). Art that isn't found again stays.
+    public static async Task<Refetch> RefetchAsync(Game game, CancellationToken cancel = default)
+    {
+        if (Declined(game)) return Refetch.NotFound;
+        var found = 0;
+        var failed = false;
+        var ownBox = OwnPictures(game).Any(File.Exists);
+        if (!ownBox)
+        {
+            var (box, boxFailed) = await FindBoxAsync(game, cancel);
+            failed |= boxFailed;
+            if (box != null) { await File.WriteAllBytesAsync(FetchedPath(game), box, cancel); found++; }
+        }
+        foreach (var kind in new[] { ArtKind.wide, ArtKind.portrait, ArtKind.hero })
+        {
+            if (Picked(game, kind)) continue;
+            // Upright art only for games whose box art is landscape (or that had some), as when it's fetched by itself.
+            if (kind == ArtKind.portrait && !File.Exists(PortraitPath(game)) && (ownBox || Aspect(Load(game)) <= 1.1)) continue;
+            var (jpeg, kindFailed) = await FindGridAsync(game, kind, cancel);
+            failed |= kindFailed;
+            if (jpeg == null) continue;
+            await File.WriteAllBytesAsync(PathOf(game, kind), jpeg, cancel);
+            File.Delete(MissPathOf(game, kind));
+            found++;
+        }
+        return found > 0 ? Refetch.Found : failed ? Refetch.Unreachable : Refetch.NotFound;
+    }
+
+    /// "Reset to automatic artwork": forgets the player's picks for every kind (and the plain cover) and fetches all the
+    /// game's art again. When nothing could be looked up (offline), nothing is changed. Returns the kinds found, or null
+    /// when the services didn't answer.
+    public static async Task<int?> ResetAsync(Game game, CancellationToken cancel = default)
+    {
+        var (box, boxFailed) = await FindBoxAsync(game, cancel);
+        var failed = boxFailed;
+        var art = new Dictionary<ArtKind, byte[]>();
+        if (box != null) art[ArtKind.box] = box;
+        foreach (var kind in new[] { ArtKind.wide, ArtKind.portrait, ArtKind.hero })
+        {
+            if (kind == ArtKind.portrait && box != null && SkiaAspect(box) <= 1.1) continue;
+            var (jpeg, kindFailed) = await FindGridAsync(game, kind, cancel);
+            failed |= kindFailed;
+            if (jpeg != null) art[kind] = jpeg;
+        }
+        if (art.Count == 0 && failed) return null;
+        File.Delete(ChosenPath(game));
+        File.Delete(DeclinedPath(game));
+        File.Delete(FetchedPath(game));
+        foreach (var kind in new[] { ArtKind.wide, ArtKind.portrait, ArtKind.hero })
+        {
+            File.Delete(PickedPath(game, kind));
+            File.Delete(PathOf(game, kind));
+            File.Delete(MissPathOf(game, kind));
+        }
+        File.Delete(PickedPath(game, ArtKind.box));
+        foreach (var (kind, jpeg) in art)
+            await File.WriteAllBytesAsync(kind == ArtKind.box ? FetchedPath(game) : PathOf(game, kind), jpeg, cancel);
+        return art.Count;
+    }
+
+    private static double SkiaAspect(byte[] jpeg)
+    {
+        using var codec = SKCodec.Create(new MemoryStream(jpeg));
+        return codec == null ? 0 : codec.Info.Width / (double)Math.Max(1, codec.Info.Height);
+    }
+
     private static double Aspect(Bitmap? picture) => picture == null ? 0 : picture.PixelSize.Width / (double)Math.Max(1, picture.PixelSize.Height);
 
     /// The picture for a space of this shape (width / height), the iPhone's rule: a landscape space (1.15 or more) gets
@@ -92,7 +301,10 @@ public static class CoverArt
         Func<Bitmap?, bool>? fits = aspect >= 1.15 ? p => Aspect(p) > 1.1 : aspect <= 0.87 ? p => p != null && Aspect(p) < 0.9 : null;
         if (fits == null || fits(asked)) return asked ?? Load(game) ?? LoadWide(game);
         Bitmap? Portrait() => File.Exists(PortraitPath(game)) ? LoadFile(PortraitPath(game), 480) : null;
-        var order = aspect >= 1.15 ? new Func<Bitmap?>[] { () => LoadWide(game), () => Load(game) } : new Func<Bitmap?>[] { Portrait, () => Load(game), () => LoadWide(game) };
+        // Banners can be scenery alone, so they stand in only where landscape art was asked for (as on the iPhone).
+        var order = aspect >= 1.15
+            ? (wide ? new Func<Bitmap?>[] { () => LoadWide(game), () => Load(game), () => LoadBanner(game, 960) } : new Func<Bitmap?>[] { () => LoadWide(game), () => Load(game) })
+            : new Func<Bitmap?>[] { Portrait, () => Load(game), () => LoadWide(game) };
         foreach (var next in order)
             if (next() is Bitmap picture && fits(picture)) return picture;
         return asked ?? Load(game) ?? LoadWide(game);
@@ -390,7 +602,7 @@ public static class CoverArt
 
     /// Portrait covers (600×900) from SteamGridDB for a title: the game it knows by that name; with `exactOnly` off,
     /// else one whose name starts the same way, else its nearest guess. `ok`: the service answered.
-    private static async Task<(List<CoverOption> grids, bool ok)> SteamGridDBAsync(string title, bool exactOnly, int limit, CancellationToken cancel, string dimensions = "600x900")
+    private static async Task<(List<CoverOption> grids, bool ok)> SteamGridDBAsync(string title, bool exactOnly, int limit, CancellationToken cancel, string dimensions = "600x900", bool heroes = false)
     {
         var none = new List<CoverOption>();
         if (AppVersion.SteamGridDBKey is not string key) return (none, true);
@@ -417,7 +629,9 @@ public static class CoverArt
                 match = games.FirstOrDefault(g => Key(g.Name) is var k && k.Length > 0 && (k.StartsWith(wanted, StringComparison.Ordinal) || wanted.StartsWith(k, StringComparison.Ordinal)));
             if ((match.Name == null || match.Name.Length == 0) && !exactOnly && games.Count > 0) match = games[0];
             if (match.Name == null || match.Name.Length == 0) return (none, true);
-            if (await Get($"grids/game/{match.Id}?dimensions={dimensions}&types=static&nsfw=false&humor=false") is not { ValueKind: JsonValueKind.Array } grids) return (none, true);
+            var path = heroes ? $"heroes/game/{match.Id}?types=static&nsfw=false&humor=false"
+                : $"grids/game/{match.Id}?dimensions={dimensions}&types=static&nsfw=false&humor=false";
+            if (await Get(path) is not { ValueKind: JsonValueKind.Array } grids) return (none, true);
             return (grids.EnumerateArray().Take(limit)
                 .Select(g => new CoverOption("SteamGridDB", match.Name, g.GetProperty("url").GetString() ?? "", g.TryGetProperty("thumb", out var t) ? t.GetString() : null))
                 .Where(o => o.Url.Length > 0).ToList(), true);
@@ -450,11 +664,11 @@ public static class CoverArt
     }
 
     /// Scales a picture to at most 960 pixels on its long side, as JPEG (iOS CoverFiles.normalized).
-    private static byte[]? Normalized(byte[] data)
+    private static byte[]? Normalized(byte[] data, int longest = 960)
     {
         using var source = SKBitmap.Decode(data);
         if (source == null) return null;
-        var scale = Math.Min(1, 960.0 / Math.Max(source.Width, source.Height));
+        var scale = Math.Min(1, (double)longest / Math.Max(source.Width, source.Height));
         using var scaled = scale < 1
             ? source.Resize(new SKImageInfo((int)(source.Width * scale), (int)(source.Height * scale)), SKFilterQuality.High)
             : source.Copy();

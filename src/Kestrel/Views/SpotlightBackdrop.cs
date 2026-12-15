@@ -120,6 +120,8 @@ public sealed class SpotlightBackdrop : Grid
         try
         {
             if (CoverArt.LoadWide(game, 1920) is Bitmap wide) hero = wide;
+            // No wide art: its banner (a panoramic background) before a cropped cover.
+            else if (CoverArt.LoadBanner(game, 1920) is Bitmap banner) hero = banner;
             else if (CoverArt.Load(game, 1280) is Bitmap cover)
             {
                 var size = cover.PixelSize;

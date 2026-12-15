@@ -130,6 +130,9 @@ public sealed class AchievementsView : IPage
         {
             case PadCommand.up: _scroll.Offset = _scroll.Offset.WithY(Math.Max(0, _scroll.Offset.Y - 90)); break;
             case PadCommand.down: _scroll.Offset = _scroll.Offset.WithY(_scroll.Offset.Y + 90); break;
+            // On a leaderboard: Top 50 or Around you.
+            case PadCommand.left or PadCommand.previousTab when _board is { } left && _aroundYou: _ = ShowBoardAsync(left, aroundYou: false); break;
+            case PadCommand.right or PadCommand.nextTab when _board is { } right && !_aroundYou && Achievements.SignedIn: _ = ShowBoardAsync(right, aroundYou: true); break;
             case PadCommand.back or PadCommand.menu: Back(); break;
         }
     }
@@ -207,21 +210,42 @@ public sealed class AchievementsView : IPage
         return KTheme.GlassCard(row.Pad(10, 8, 12, 8), 16).With(c => c.Opacity = a.Unlocked ? 1 : 0.82);
     }
 
-    private async Task ShowBoardAsync(Achievements.Leaderboard board)
+    private bool _aroundYou;
+
+    /// One leaderboard's rankings (the iPhone's LeaderboardView): the top 50, or the entries around you.
+    private async Task ShowBoardAsync(Achievements.Leaderboard board, bool aroundYou = false)
     {
         _board = board;
+        _aroundYou = aroundYou;
         _title.Text = board.Title;
         var list = new StackPanel { Spacing = 6 };
         list.Children.Add(KTheme.Body(board.Description, 13, opacity: 0.65).With(t => t.TextWrapping = TextWrapping.Wrap));
-        var state = KTheme.Body(Achievements.SignedIn ? "Loading the top scores…" : "Sign in to RetroAchievements to see its scores.", 13, opacity: 0.6);
+        if (Achievements.SignedIn)
+        {
+            Control Choice(string text, bool around)
+            {
+                var chosen = around == aroundYou;
+                return new Border
+                {
+                    Child = KTheme.Body(text, 13, FontWeight.SemiBold).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; }),
+                    MinWidth = 110, MinHeight = 32, Padding = new Thickness(12, 0), CornerRadius = new CornerRadius(9),
+                    Background = chosen ? KTheme.Brand : KTheme.Tint(0.08),
+                    BorderBrush = KTheme.Tint(chosen ? 0.3 : 0.12), BorderThickness = new Thickness(1),
+                }.Tap(() => { if (!chosen) _ = ShowBoardAsync(board, around); });
+            }
+            list.Children.Add(UI.HStack(8, Choice("Top 50", false), Choice("Around you", true)).Pad(0, 4, 0, 4));
+        }
+        var state = KTheme.Body(Achievements.SignedIn ? "Loading the scores…" : "Sign in to RetroAchievements to see its scores.", 13, opacity: 0.6);
         list.Children.Add(state);
         _scroll.Content = list;
         _scroll.Offset = default;
         if (!Achievements.SignedIn) return;
-        var top = await Achievements.FetchLeaderboardAsync(board.Id, aroundYou: false, 50);
-        if (_board != board) return;
+        var top = await Achievements.FetchLeaderboardAsync(board.Id, aroundYou, 50);
+        if (_board != board || _aroundYou != aroundYou) return;
         if (top.Problem != null) { state.Text = "Couldn't load the scores: " + top.Problem; return; }
-        state.Text = top.Total > 0 ? $"Top {top.Entries.Count} of {top.Total:N0}" : "No scores yet.";
+        state.Text = aroundYou
+            ? (top.Entries.Count > 0 ? $"Around you · {top.Total:N0} players" : "You have no score on this leaderboard.")
+            : top.Total > 0 ? $"Top {top.Entries.Count} of {top.Total:N0}" : "No scores yet.";
         foreach (var entry in top.Entries)
         {
             var line = new DockPanel { LastChildFill = true };

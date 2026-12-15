@@ -12,10 +12,11 @@ public sealed class GameArtwork : Grid
     /// in a landscape space, upright art in an upright one, when the game has it. `exact`: the kind asked for whatever
     /// the space (the game page, whose frame is made for the picture). `standsLeft`: a cover that doesn't fill the space
     /// stands at its left instead of the middle.
-    public GameArtwork(Game game, bool showsTitle = true, bool showsSystemTag = true, bool wide = false, bool exact = false, bool standsLeft = false)
+    /// `tall`: upright art (the game page's Tall art): its portrait picture, else its box art.
+    public GameArtwork(Game game, bool showsTitle = true, bool showsSystemTag = true, bool wide = false, bool exact = false, bool standsLeft = false, bool tall = false)
     {
         ClipToBounds = true;
-        var picture = (wide ? CoverArt.LoadWide(game) : null) ?? CoverArt.Load(game) ?? (exact || CoverArt.Declined(game) ? null : CoverArt.LoadWide(game));
+        var picture = (tall ? CoverArt.LoadTall(game) : null) ?? (wide ? CoverArt.LoadWide(game) : null) ?? CoverArt.Load(game) ?? (exact || CoverArt.Declined(game) ? null : CoverArt.LoadWide(game));
         // Behind a picture: dark, so any margin isn't tinted by the console's colour (Switch's red showed as bands).
         Children.Add(new Border { Background = picture != null ? new SolidColorBrush(KTheme.Graphite) : game.System.Gradient() });
         if (picture != null)

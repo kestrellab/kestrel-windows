@@ -16,7 +16,7 @@ namespace Kestrel.Views;
 /// to the library; nothing of the emulator's own is ever left on screen.
 public sealed class HostedPlayerWindow : Window
 {
-    private enum Item { resume, restart, exit, confirmRestart, cancelRestart, back, ok, settings, screenshot, adjustPicture, resetPicture, controls, clock }
+    private enum Item { resume, restart, exit, confirmRestart, cancelRestart, back, ok, settings, screenshot, adjustPicture, resetPicture, controls, clock, manual }
 
     // Game settings: this emulator's options for this game (EmulatorOptions). Row 0 resets them; the last row, once
     // something that needs it changed, restarts the game with them.
@@ -41,6 +41,8 @@ public sealed class HostedPlayerWindow : Window
     private bool _started, _paused, _closing, _stopped, _busy, _confirmRestart;
     /// The message on the card, if any (fatal: the only way on is back to the library).
     private (string text, bool fatal)? _message;
+    /// The game's manual while it's open from the card (it takes the card's place and the controller).
+    private ManualReaderView? _manualReader;
     private TaskCompletionSource<string?>? _textEntry;
     private TextBox? _textBox;
     /// A controller's way around the text card (its box, OK and Cancel).
@@ -296,6 +298,14 @@ public sealed class HostedPlayerWindow : Window
     {
         _items.Clear();
         _order = new List<Item>();
+        if (_manualReader != null)
+        {
+            _layer.Children.Clear();
+            _layer.Children.Add(new Border { Background = KTheme.Black(0.7) });
+            _layer.Children.Add(_manualReader.View);
+            _layer.IsVisible = true;
+            return;
+        }
         var game = Game;
         var header = new DockPanel();
         var status = new StatusCluster();
@@ -364,6 +374,7 @@ public sealed class HostedPlayerWindow : Window
             var tiles = new List<(Item item, string title, string glyph, bool destructive)>();
             if (hasSettings) tiles.Add((Item.settings, "Game settings", Icons.Sliders, false));
             tiles.Add((Item.screenshot, "Screenshot", Icons.Photo, false));
+            if (Manuals.Find(Game) != null) tiles.Add((Item.manual, "Manual", Icons.Document, false));
             tiles.Add((Item.restart, "Restart", Icons.Restart, false));
             tiles.Add((Item.exit, "Exit game", Icons.Close, true));
             var top = new UniformGrid { Columns = tiles.Count };
@@ -466,6 +477,7 @@ public sealed class HostedPlayerWindow : Window
     private void HandlePad(PadCommand command)
     {
         if (!_paused || _textEntry != null) { if (_textEntry != null && command is PadCommand.back) FinishText(false); else if (_textEntry != null) (_textWalk ??= new PadWalk(() => _layer)).Handle(command); return; }
+        if (_manualReader != null) { _manualReader.Handle(command); return; }
         if (_placedBefore != null) { HandleAdjust(command); return; }
         if (_settings && _message == null) { HandleSettingsPad(command); return; }
         if (_controlsShown && _message == null)
@@ -510,6 +522,12 @@ public sealed class HostedPlayerWindow : Window
             case Item.clock:
                 _app.Settings.ShowClock = !_app.Settings.ShowClock;
                 _app.Settings.Save();
+                BuildCard();
+                break;
+            case Item.manual:
+                if (Manuals.Find(Game) is not string manual) break;
+                if (!Manuals.ReadsInApp(manual)) { Manuals.Open(Game); break; }
+                _manualReader = new ManualReaderView(Game, manual, () => { _manualReader = null; _selected = Item.manual; BuildCard(); });
                 BuildCard();
                 break;
         }
@@ -908,7 +926,7 @@ public sealed class HostedPlayerWindow : Window
                 return;
             }
             if (_placedBefore != null && e.Key == Key.F) { Place(0, 0, 1); return; }
-            if (e.Key == Key.Escape && _message == null && !_confirmRestart && !_settings && !_controlsShown && _placedBefore == null) { Resume(); return; }
+            if (e.Key == Key.Escape && _message == null && !_confirmRestart && !_settings && !_controlsShown && _placedBefore == null && _manualReader == null) { Resume(); return; }
             PadCommand? command = e.Key switch
             {
                 Key.Up => PadCommand.up, Key.Down => PadCommand.down, Key.Left => PadCommand.left, Key.Right => PadCommand.right,
