@@ -589,7 +589,7 @@ public sealed partial class SettingsView : IPage
         rumble.IsCheckedChanged += (_, _) => { settings.Rumble = rumble.IsChecked == true; strength.IsEnabled = settings.Rumble; settings.Save(); _app.ApplyPlaySettings(); };
         strength.ValueChanged += (_, _) => { settings.RumbleStrength = Math.Round(strength.Value, 2); settings.Save(); _app.ApplyPlaySettings(); };
         if (Shows("Controls")) form.Children.Add(Section("Rumble",
-            "Games that rumble (Nintendo 64, PlayStation, GameCube, Wii, Dreamcast, Switch and others) shake your controller. Strength scales every motor. A game can turn it off in its Game settings › Controller.
+            "Games that rumble (Nintendo 64, PlayStation, GameCube, Wii, Dreamcast, Switch and others) shake your controller. Strength scales every motor. A game can turn it off in its Game settings › Controller.",
             Row("Controller rumble", rumble, () => rumble.IsChecked = !(rumble.IsChecked == true)),
             Row("Strength", strength, () => { })));
 
