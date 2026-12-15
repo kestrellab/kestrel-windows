@@ -15,12 +15,14 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Old iPhone games",
-            "A new iPhone OS console plays iPhone and iPod touch games from 2008 to 2011 through touchHLE: add your own unencrypted .ipa files or .app folders. Games made for the iPad too start as iPad games, the mouse taps the screen, and leaving a game brings you back to the library. Many games don't run yet."),
-        (Icons.Cloud, "iPhone OS saves in Cloud Sync",
-            "Saves from old iPhone games go between this PC and your phone with Cloud Sync, like your other saves."),
-        (Icons.Photo, "A new Cinema look",
-            "The Cinema home style shows the game you're on as a wide picture across the top of the library, fading behind its title and Play button."),
+        (Icons.Trash, "Removed system files stay removed",
+            "A system file you remove in Settings isn't put back by Cloud Sync from your other devices."),
+        (Icons.StarFill, "Achievements earned offline",
+            "RetroAchievements unlocked while you're offline are kept and sent when you're back online."),
+        (Icons.Controller, "GameCube triggers",
+            "GameCube games read how far you press L and R on your controller's triggers, alone and online."),
+        (Icons.Disc, "A newer Xbox 360 emulator",
+            "Xbox 360 games run on a newer Xenia; some games that stopped at the disc change now get further."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
