@@ -209,17 +209,34 @@ public static class ControlMappings
     };
 }
 
-/// The player's changes, by console raw value. Pad: source name to retro id (-1 for nothing). Keys: the whole key
-/// table once changed (key name to retro id).
+/// The player's changes. Controller buttons live in named profiles, several per console (iOS MappingProfile and
+/// MappingStore): the console uses the one in InUse (none: the standard layout) and a game can use its own instead
+/// (GamePreferences.ControlProfile). Keyboard keys stay one table per console (Systems). Only what the player changed
+/// is stored, in controls.json in the data folder.
 public sealed class ControlProfiles
 {
+    /// One console's keyboard table. Pad is the single controller layout of earlier versions, moved into a named
+    /// profile when the file is read.
     public sealed class Profile
     {
         public Dictionary<string, int> Pad { get; set; } = new();
         public Dictionary<string, int>? Keys { get; set; }
     }
 
+    /// A named set of controller button jobs for one console. Pad: source name to retro id (-1 for nothing); a button
+    /// not listed keeps its standard job.
+    public sealed class Named
+    {
+        public string Id { get; set; } = Guid.NewGuid().ToString("N");
+        public string Name { get; set; } = "";
+        public string System { get; set; } = "";
+        public Dictionary<string, int> Pad { get; set; } = new();
+    }
+
     public Dictionary<string, Profile> Systems { get; set; } = new();
+    public List<Named> Profiles { get; set; } = new();
+    /// Console raw value to the id of the profile it uses.
+    public Dictionary<string, string> InUse { get; set; } = new();
 
     private static string FilePath => Path.Combine(AppPaths.Root, "controls.json");
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
@@ -228,17 +245,38 @@ public sealed class ControlProfiles
     {
         try
         {
-            return AtomicFile.ReadJson<ControlProfiles>(FilePath, Options, "controls") ?? new();
+            var loaded = AtomicFile.ReadJson<ControlProfiles>(FilePath, Options, "controls") ?? new();
+            if (loaded.MoveOldLayouts()) loaded.Save();
+            return loaded;
         }
         catch (Exception error) { Log.Write("controls: " + error.Message); }
         return new();
     }
 
+    /// A console's layout from before profiles becomes its profile "My <console> layout", which it keeps using.
+    private bool MoveOldLayouts()
+    {
+        var moved = false;
+        foreach (var (raw, old) in Systems)
+        {
+            if (old.Pad.Count == 0) continue;
+            var name = GameSystems.FromRawValue(raw) is GameSystem system ? $"My {system.Name()} layout" : "My layout";
+            var profile = new Named { Name = name, System = raw, Pad = old.Pad };
+            Profiles.Add(profile);
+            if (Find(InUse.GetValueOrDefault(raw)) == null) InUse[raw] = profile.Id;
+            old.Pad = new();
+            moved = true;
+        }
+        return moved;
+    }
+
     public void Save()
     {
-        // Drop consoles back on their standard layout, so the file only holds changes.
+        // Drop consoles back on their standard keys, so the file only holds changes.
         foreach (var (name, profile) in Systems.ToList())
             if (profile.Pad.Count == 0 && profile.Keys == null) Systems.Remove(name);
+        foreach (var (raw, id) in InUse.ToList())
+            if (Find(id) == null) InUse.Remove(raw);
         try { AtomicFile.Write(FilePath, JsonSerializer.SerializeToUtf8Bytes(this, Options)); }
         catch (Exception error) { Log.Write("controls: " + error.Message); }
     }
@@ -249,30 +287,117 @@ public sealed class ControlProfiles
         return profile;
     }
 
-    public bool IsChanged(GameSystem system) => Systems.TryGetValue(system.RawValue(), out var p) && (p.Pad.Count > 0 || p.Keys != null);
+    // MARK: Profiles
+
+    /// The console's profiles, by name.
+    public List<Named> ProfilesFor(GameSystem system) => Profiles.Where(p => p.System == system.RawValue())
+        .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    public Named? Find(string? id) => id == null ? null : Profiles.FirstOrDefault(p => p.Id == id);
+
+    /// The profile the console uses; null is the standard layout.
+    public Named? ConsoleProfile(GameSystem system) => Find(InUse.GetValueOrDefault(system.RawValue()));
+
+    /// The profile chosen for this game alone, if any.
+    public Named? GameChoice(GameSystem system, Guid? game) =>
+        game is Guid id && Find(GamePreferences.For(id).ControlProfile) is { } chosen && chosen.System == system.RawValue() ? chosen : null;
+
+    /// The profile in force when the game starts: its own if it has one, otherwise the console's.
+    public Named? Active(GameSystem system, Guid? game = null) => GameChoice(system, game) ?? ConsoleProfile(system);
+
+    /// "Standard" or the profile's name.
+    public string ActiveName(GameSystem system, Guid? game = null) => Active(system, game)?.Name ?? "Standard";
+
+    public void Use(GameSystem system, Named? profile)
+    {
+        if (profile == null) InUse.Remove(system.RawValue()); else InUse[system.RawValue()] = profile.Id;
+    }
+
+    /// This game's own profile (null: it follows the console). Saves `preferences` (the game's, if not given).
+    public static void ChooseForGame(Guid game, Named? profile, GamePreferences? preferences = null)
+    {
+        preferences ??= GamePreferences.For(game);
+        preferences.ControlProfile = profile?.Id;
+        preferences.Save(game);
+    }
+
+    /// A new profile, starting from `copying`. The console's first profile becomes the one it uses.
+    public Named Add(GameSystem system, Named? copying = null)
+    {
+        var count = ProfilesFor(system).Count;
+        var profile = new Named
+        {
+            Name = count == 0 ? $"My {system.Name()} layout" : $"Layout {count + 1}", System = system.RawValue(),
+            Pad = copying != null ? new Dictionary<string, int>(copying.Pad) : new(),
+        };
+        Profiles.Add(profile);
+        if (ConsoleProfile(system) == null && count == 0) Use(system, profile);
+        return profile;
+    }
+
+    /// Deletes the profile: the console goes back to the standard layout, and a game that used it to its console's.
+    public void Delete(Named profile)
+    {
+        Profiles.Remove(profile);
+        foreach (var (raw, id) in InUse.ToList())
+            if (id == profile.Id) InUse.Remove(raw);
+    }
+
+    public static bool IsStandard(Named profile) => profile.Pad.Count == 0;
+
+    /// The profile a change goes into: the one in use, otherwise a new one that the console (or the game) then uses.
+    private Named Editable(GameSystem system, Guid? game)
+    {
+        if (Active(system, game) is { } active) return active;
+        var made = Add(system);
+        if (ConsoleProfile(system)?.Id != made.Id)
+        {
+            if (game is Guid id) ChooseForGame(id, made); else Use(system, made);
+        }
+        return made;
+    }
+
+    public bool IsChanged(GameSystem system, Guid? game = null) =>
+        Active(system, game) is { Pad.Count: > 0 } || (Systems.TryGetValue(system.RawValue(), out var p) && p.Keys != null);
 
     // MARK: Controller
 
-    public int? Target(GameSystem system, PadSource source)
+    public int? Target(GameSystem system, PadSource source, Guid? game = null)
     {
-        if (Systems.TryGetValue(system.RawValue(), out var profile) && profile.Pad.TryGetValue(source.ToString(), out var id))
+        if (Active(system, game) is { } profile && profile.Pad.TryGetValue(source.ToString(), out var id))
             return id < 0 ? null : id;
         return source.StandardTarget(system);
     }
 
-    public void SetTarget(GameSystem system, PadSource source, int? target)
+    public void SetTarget(GameSystem system, PadSource source, int? target, Guid? game = null)
     {
-        var profile = For(system);
+        if (target == Target(system, source, game)) return;
+        var profile = Editable(system, game);
         if (target == source.StandardTarget(system)) profile.Pad.Remove(source.ToString());
         else profile.Pad[source.ToString()] = target ?? -1;
     }
 
+    /// Makes `source` press `target` (press to assign). A button that pressed `target` before takes over `source`'s old
+    /// job, so a swap never leaves a console button without a controller button (iOS MappingProfile.capture).
+    public void Capture(GameSystem system, PadSource source, int target, Guid? game = null)
+    {
+        var previous = Target(system, source, game);
+        if (previous == target) return;
+        foreach (var other in ControlMappings.Sources)
+            if (other != source && Target(system, other, game) == target) SetTarget(system, other, previous, game);
+        SetTarget(system, source, target, game);
+    }
+
+    /// The controller buttons that press `target`.
+    public List<PadSource> SourcesFor(GameSystem system, int target, Guid? game = null) =>
+        ControlMappings.Sources.Where(source => Target(system, source, game) == target).ToList();
+
     /// For the game: source bit to the bits it presses, for every remappable button.
-    public int[] PadTable(GameSystem system)
+    public int[] PadTable(GameSystem system, Guid? game = null)
     {
         var table = new int[16];
         foreach (var source in ControlMappings.Sources)
-            if (Target(system, source) is int id) table[source.RawBit()] |= 1 << id;
+            if (Target(system, source, game) is int id) table[source.RawBit()] |= 1 << id;
         return table;
     }
 
@@ -304,5 +429,10 @@ public sealed class ControlProfiles
             : keys.ToDictionary(pair => pair.Key.ToString(), pair => pair.Value);
     }
 
-    public void Reset(GameSystem system) => Systems.Remove(system.RawValue());
+    /// Back to standard: the profile in use loses its changes (it stays, with its name) and the keys go back.
+    public void Reset(GameSystem system, Guid? game = null)
+    {
+        Active(system, game)?.Pad.Clear();
+        Systems.Remove(system.RawValue());
+    }
 }

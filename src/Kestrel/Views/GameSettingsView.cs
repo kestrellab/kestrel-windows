@@ -195,6 +195,7 @@ public sealed class GameSettingsView : IPage
                 if (vulkan) _prefs.OwnCoreOptions["kestrel_renderer"] = "vulkan"; else _prefs.OwnCoreOptions.Remove("kestrel_renderer");
             }));
         _rows.Children.Add(Section("Playing", null, playing));
+        AddControls();
 
         if (system == GameSystem.wii)
             _rows.Children.Add(Section("Wii controller", "More motion settings are in the pause menu.", new List<Control>
@@ -220,6 +221,24 @@ public sealed class GameSettingsView : IPage
     public static readonly (int ms, string name)[] SoundDelays = { (60, "Automatic"), (40, "Low (40 ms)"), (90, "High (90 ms)"), (130, "Very high (130 ms)") };
     public static string ProfileTitle(string? profile) => Profiles.FirstOrDefault(p => p.value == profile).name ?? "Balanced";
     public static string SoundDelayTitle(int ms) => SoundDelays.FirstOrDefault(d => d.ms == ms).name ?? $"{ms} ms";
+
+    /// The controller profile and rumble for this game (iOS GamePreferences profile and rumbleOff).
+    private void AddControls()
+    {
+        var system = _game.System;
+        var controls = _app.Controls;
+        var profiles = controls.ProfilesFor(system);
+        var console = controls.ConsoleProfile(system)?.Name ?? "Standard layout";
+        var rows = new List<Control>
+        {
+            Choice("Profile", profiles.Select(p => ((string?)p.Id, p.Name)).Prepend((null, $"Use the {system.Name()} profile ({console})")).ToList(),
+                controls.GameChoice(system, _game.Id)?.Id, value => _prefs.ControlProfile = value),
+            Toggle("Rumble", _prefs.RumbleOff != true, on => _prefs.RumbleOff = on ? null : true),
+        };
+        _rows.Children.Add(Section("Controller", (_app.Settings.Rumble
+            ? "Rumble shakes your controller when the game rumbles."
+            : "Controller rumble is off for every game in Settings.") + " Profiles are made in Settings › Controls.", rows));
+    }
 
     private static string Frames(int frames) => frames switch { 1 => "1 frame", 2 => "2 frames", _ => "Off" };
 

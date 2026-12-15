@@ -32,11 +32,13 @@ public sealed class ControllerManager
 
     /// Settings › Controller rumble: 0 is off, else the strength (0.1 to 1) every motor is scaled by.
     public static double RumbleScale = 1;
+    /// The game being played has rumble off in its Game settings (GamePreferences.RumbleOff); set when a game starts.
+    public static volatile bool GameRumbleOff;
 
     public void SetRumble(int port, bool strong, ushort strength)
     {
         if (port is < 0 or >= MaxPlayers) return;
-        strength = (ushort)Math.Clamp(strength * RumbleScale, 0, 65535);
+        strength = GameRumbleOff ? (ushort)0 : (ushort)Math.Clamp(strength * RumbleScale, 0, 65535);
         if (strong) Volatile.Write(ref _rumbleStrong[port], strength); else Volatile.Write(ref _rumbleWeak[port], strength);
     }
 
@@ -65,6 +67,11 @@ public sealed class ControllerManager
     /// Player 1's controller kind (the Controls page names buttons by it).
     public PadKind Kind { get; private set; } = PadKind.generic;
     public bool AudioAvailable => _sdlReady;
+
+    /// Press to assign (iOS onCaptureSource): while set, player 1's next remappable button press goes here (UI thread)
+    /// instead of becoming a menu command.
+    public volatile Action<PadSource>? CaptureSource;
+    private int _capturePrevious;
 
     /// Every command, before the screen in front gets it (menu sounds).
     public Action<PadCommand>? OnCommand;
@@ -344,6 +351,20 @@ public sealed class ControllerManager
                 var l = Bit(RetroL) || (gameCube && Bit(RetroL2)); var r = Bit(RetroR) || (gameCube && Bit(RetroR2));
                 var start = Bit(RetroStart);
                 var guide = Down(Sdl.Button.Guide);
+                var capture = CaptureSource;
+                if (capture != null)
+                {
+                    foreach (var source in ControlMappings.Sources)
+                    {
+                        var bit = 1 << source.RawBit();
+                        if ((bits & bit) == 0 || (_capturePrevious & bit) != 0) continue;
+                        var pressed = source;
+                        UsingPad = true;
+                        Post(() => CaptureSource?.Invoke(pressed));
+                        break;
+                    }
+                }
+                _capturePrevious = bits;
                 var buttons = new[] { now, bDown, x, y, l, r, start, guide };
                 var commands = new PadCommand?[] { PadCommand.confirm, PadCommand.back, PadCommand.secondary, PadCommand.favorite,
                     PadCommand.previousTab, PadCommand.nextTab, PadCommand.menu, null };
@@ -353,7 +374,7 @@ public sealed class ControllerManager
                     {
                         UsingPad = true;
                         if (i == 7) { if (GameHasInput) Post(() => OnGuide?.Invoke()); else Post(() => Send(PadCommand.menu)); }
-                        else if (!GameHasInput && commands[i] is PadCommand command) Post(() => Send(command));
+                        else if (!GameHasInput && capture == null && commands[i] is PadCommand command) Post(() => Send(command));
                     }
                     previous[i] = buttons[i];
                 }
@@ -365,7 +386,7 @@ public sealed class ControllerManager
                 else if (Bit(RetroLeft)) direction = PadCommand.left;
                 else if (Bit(RetroRight)) direction = PadCommand.right;
                 if (direction == null) settling = false;
-                if (GameHasInput || settling) direction = null;
+                if (GameHasInput || settling || capture != null) direction = null;
                 var t = clock.Elapsed.TotalSeconds;
                 if (direction != held)
                 {

@@ -602,7 +602,7 @@ public sealed partial class SettingsView : IPage
         if (Shows("Controls")) form.Children.Add(Section("Controller",
             _app.Pad.IsConnected ? $"{_app.Pad.Name}, read as a {padKind.Title()}." : "No controller connected; shown for an Xbox controller.",
             Labeled("Move", "D-pad or left stick"), Labeled("Open", padKind.Name(PadAction.confirm)), Labeled("Back", padKind.Name(PadAction.back)),
-            Labeled("Favorite", padKind.Name(PadAction.favorite)),
+            Labeled("Favorite", padKind.Name(PadAction.favorite)), Labeled("Game options", padKind.Name(PadAction.secondary)),
             Labeled("Switch tab", padKind.Has(PadAction.tabs) ? padKind.Name(PadAction.tabs) : "Not on this controller"),
             Labeled("Quick menu", padKind.Name(PadAction.menu)), Labeled("Pause a game", $"Hold {padKind.Name(PadAction.menu)}, or Home")));
         var rumble = new ToggleSwitch { IsChecked = settings.Rumble, OnContent = null, OffContent = null };
@@ -610,7 +610,7 @@ public sealed partial class SettingsView : IPage
         rumble.IsCheckedChanged += (_, _) => { settings.Rumble = rumble.IsChecked == true; strength.IsEnabled = settings.Rumble; settings.Save(); _app.ApplyPlaySettings(); };
         strength.ValueChanged += (_, _) => { settings.RumbleStrength = Math.Round(strength.Value, 2); settings.Save(); _app.ApplyPlaySettings(); };
         if (Shows("Controls")) form.Children.Add(Section("Rumble",
-            "Games that rumble (Nintendo 64, PlayStation, GameCube, Wii, Dreamcast, Switch and others) shake your controller. Strength scales every motor.",
+            "Games that rumble (Nintendo 64, PlayStation, GameCube, Wii, Dreamcast, Switch and others) shake your controller. Strength scales every motor. A game can turn it off in its Game settings › Controller.",
             Row("Controller rumble", rumble, () => rumble.IsChecked = !(rumble.IsChecked == true)),
             Row("Strength", strength, () => { })));
 
@@ -1379,7 +1379,7 @@ public sealed partial class SettingsView : IPage
         var rows = new List<(GameSystem system, Control row)>();
         Control ConsoleRow(GameSystem system)
         {
-            var row = Row(system.Name(), Chevron(_app.Controls.IsChanged(system) ? "Changed" : "Standard"),
+            var row = Row(system.Name(), Chevron(_app.Controls.ActiveName(system)),
                 () => { _detail = ConsolePrefix + system.RawValue(); _focus = 0; Build(); }, Icons.Controller);
             rows.Add((system, row));
             return row;
@@ -1388,7 +1388,7 @@ public sealed partial class SettingsView : IPage
         var current = _app.Library.Games.FirstOrDefault(g => g.Id == _app.Playing)?.System;
         if (current is GameSystem now && systems.Contains(now))
             form.Children.Add(Section("Playing now", null,
-                Row(now.Name(), Chevron(_app.Controls.IsChanged(now) ? "Changed" : "Standard"),
+                Row(now.Name(), Chevron(_app.Controls.ActiveName(now)),
                     () => { _detail = ConsolePrefix + now.RawValue(); _focus = 0; Build(); }, Icons.Controller)));
         var search = new TextBox { Watermark = "Search consoles (N64, GameCube, SNES…)", Text = _controlsSearch, Margin = new Thickness(4, 0, 4, 8) };
         _consoleSearch = search;
@@ -1418,9 +1418,59 @@ public sealed partial class SettingsView : IPage
     {
         var controls = _app.Controls;
         var keys = controls.Keys(system);
+        var inUse = controls.ConsoleProfile(system);
         // The console's own controller, drawn, with what presses each button on the controller in hand.
         var diagramKind = _app.Pad.IsConnected ? _app.Pad.Kind : PadKind.xbox;
         form.Children.Add(Section($"{system.Name()} controller", null, PadDiagram.Build(system, controls, diagramKind).Pad(0, 10, 0, 10)));
+
+        // The console's profiles and the one it uses (iOS MappingListView).
+        Control? Tick(bool on) => on ? KTheme.Icon(Icons.Check, 16, new SolidColorBrush(KTheme.V)) : null;
+        Control Titled(string title, string detail)
+        {
+            var text = UI.VStack(2, KTheme.Body(title, 15).With(t => t.TextTrimming = TextTrimming.CharacterEllipsis), KTheme.Body(detail, 12.5, opacity: 0.6));
+            text.Margin = new Thickness(0, 8);
+            return text;
+        }
+        void UseProfile(ControlProfiles.Named? profile)
+        {
+            controls.Use(system, profile);
+            controls.Save();
+            Build();
+        }
+        var profileRows = new List<Control>
+        {
+            Row("Standard layout", Tick(inUse == null), () => UseProfile(null), content: Titled("Standard layout", "Buttons by position")),
+        };
+        foreach (var profile in controls.ProfilesFor(system))
+            profileRows.Add(Row(profile.Name, Tick(inUse?.Id == profile.Id), () => UseProfile(profile),
+                content: Titled(profile.Name, ControlProfiles.IsStandard(profile) ? "No changes yet" : "Custom")));
+        profileRows.Add(Row("New profile", null, () =>
+        {
+            var made = controls.Add(system);
+            controls.Use(system, made);
+            controls.Save();
+            _app.Window.ShowToast($"{system.Name()} games now use {made.Name}");
+            Build();
+        }, Icons.Plus));
+        form.Children.Add(Section("Profiles",
+            "A profile changes what each controller button does on one console. The console uses the profile with the checkmark; a game can also use its own (its page's Controls, or its pause menu's Controller layout).",
+            profileRows.ToArray()));
+        if (inUse != null)
+        {
+            var nameBox = new TextBox { Text = inUse.Name, MinWidth = 200, MaxWidth = 280 };
+            nameBox.TextChanged += (_, _) =>
+            {
+                if (string.IsNullOrWhiteSpace(nameBox.Text) || nameBox.Text.Trim() == inUse.Name) return;
+                inUse.Name = nameBox.Text.Trim();
+                controls.Save();
+            };
+            // Return shows the new name in the list (not on losing focus: rebuilding then would lose the click).
+            nameBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Build(); } };
+            form.Children.Add(Section(inUse.Name, null,
+                Row("Name", nameBox, () => nameBox.Focus(), Icons.Pencil),
+                Row("Delete this profile", null, () => _ = DeleteProfileAsync(system, inUse), Icons.Trash)));
+        }
+
         var keyRows = new List<Control>();
         foreach (var (id, name) in ControlMappings.Directions.Concat(system.PadButtons()))
         {
@@ -1428,9 +1478,6 @@ public sealed partial class SettingsView : IPage
             var text = _capturing == id ? "Press a key…" : assigned.Count == 0 ? "None" : string.Join(", ", assigned);
             keyRows.Add(Row(name, Chevron(text), () => StartCapture(system, id), null));
         }
-        form.Children.Add(Section("Keyboard",
-            "Pick a button, then press its key. Escape cancels; Delete clears the key. A key does one job, so giving it to a button takes it from another.",
-            keyRows.ToArray()));
 
         var options = new List<(int? id, string name)> { (null, "Nothing") };
         options.AddRange(system.PadButtons().Select(button => ((int?)button.id, button.name)));
@@ -1457,10 +1504,27 @@ public sealed partial class SettingsView : IPage
         }
         form.Children.Add(Section("Controller",
             (_app.Pad.IsConnected ? $"{_app.Pad.Name}, read as a {kind.Title()}. " : "No controller connected; shown for an Xbox controller. ")
-            + $"Controller button → {system.Name()} button. Buttons go by what's printed on them: A is A on a Nintendo or GameCube controller; on Xbox and PlayStation pads the bottom button is the {system.ButtonName(PadSource.south.StandardTarget(system))} button as standard. Wii Remotes paired over Bluetooth work too: upright for Wii games, sideways for the rest.",
+            + $"Controller button → {system.Name()} button. Buttons go by what's printed on them: A is A on a Nintendo or GameCube controller; on Xbox and PlayStation pads the bottom button is the {system.ButtonName(PadSource.south.StandardTarget(system))} button as standard. Wii Remotes paired over Bluetooth work too: upright for Wii games, sideways for the rest. "
+            + (inUse != null ? $"Changes go into {inUse.Name}." : "A change makes a profile for this console."),
             padRows.ToArray()));
 
-        form.Children.Add(Section(null, null, Row("Back to standard", null, () =>
+        // Press to assign (iOS ControllerButtonsSheet): a console button, then the controller button that presses it.
+        var assignRows = system.PadButtons().Select(button =>
+        {
+            var pressedBy = controls.SourcesFor(system, button.id).Select(source => source.Label(kind)).ToList();
+            var text = _capturingPad == button.id ? "Press a button…" : pressedBy.Count == 0 ? "—" : string.Join(", ", pressedBy);
+            return Row(button.name, Chevron(text), () => StartPadCapture(system, button.id), null);
+        }).ToArray();
+        form.Children.Add(Section($"{system.Name()} button · pressed by",
+            _capturingPad is int waiting ? $"Press the controller button for {system.ButtonName(waiting)}. Escape cancels."
+                : "Choose a button, then press the controller button that should press it. The button that pressed it before takes the old job. The d-pad and sticks keep their jobs.",
+            assignRows));
+
+        form.Children.Add(Section("Keyboard",
+            "Pick a button, then press its key. Escape cancels; Delete clears the key. A key does one job, so giving it to a button takes it from another. Keys are the same with every profile.",
+            keyRows.ToArray()));
+
+        form.Children.Add(Section(null, null, Row(inUse is { Pad.Count: > 0 } ? $"Reset {inUse.Name} and the keys to standard" : "Back to standard", null, () =>
         {
             controls.Reset(system);
             controls.Save();
@@ -1469,8 +1533,48 @@ public sealed partial class SettingsView : IPage
         }, Icons.Restart)));
     }
 
+    private async Task DeleteProfileAsync(GameSystem system, ControlProfiles.Named profile)
+    {
+        if (!await TextPrompt.ConfirmAsync(_app.Window, $"Delete {profile.Name}?",
+                $"{system.Name()} games go back to the standard layout; a game that chose this profile goes back to the console's.", "Delete", "Cancel")) return;
+        _app.Controls.Delete(profile);
+        _app.Controls.Save();
+        _focus = 0;
+        Build();
+    }
+
+    /// The console button waiting for a controller button press, and when the wait ends.
+    private int? _capturingPad;
+    private DispatcherTimer? _padCaptureTimer;
+
+    private void StartPadCapture(GameSystem system, int button)
+    {
+        StopCapture();
+        _capturingPad = button;
+        _app.Pad.CaptureSource = source =>
+        {
+            if (_capturingPad != button) return;
+            StopCapture();
+            _app.Controls.Capture(system, source, button);
+            _app.Controls.Save();
+            Build();
+        };
+        _app.Window.KeyCapture = key =>
+        {
+            if (key != Key.Escape) return false;
+            StopCapture();
+            Build();
+            return true;
+        };
+        _padCaptureTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        _padCaptureTimer.Tick += (_, _) => { StopCapture(); Build(); };
+        _padCaptureTimer.Start();
+        Build();
+    }
+
     private void StartCapture(GameSystem system, int button)
     {
+        StopCapture();
         _capturing = button;
         _app.Window.KeyCapture = key =>
         {
@@ -1488,6 +1592,10 @@ public sealed partial class SettingsView : IPage
     private void StopCapture()
     {
         _capturing = null;
+        _capturingPad = null;
+        _padCaptureTimer?.Stop();
+        _padCaptureTimer = null;
+        _app.Pad.CaptureSource = null;
         _app.Window.KeyCapture = null;
     }
 
@@ -1881,7 +1989,7 @@ public sealed partial class SettingsView : IPage
     /// A controller plugged in or out: the Controls page names buttons for the one in hand.
     private void OnPadChanged()
     {
-        if (_capturing == null) Build();
+        if (_capturing == null && _capturingPad == null) Build();
     }
 
     public void Deactivate()

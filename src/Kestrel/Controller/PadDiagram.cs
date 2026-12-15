@@ -137,7 +137,7 @@ public static class PadDiagram
         _ => "Start",
     };
 
-    public static Control Build(GameSystem system, ControlProfiles controls, PadKind kind, double width = 420)
+    public static Control Build(GameSystem system, ControlProfiles controls, PadKind kind, double width = 420, Guid? game = null)
     {
         var height = width * 0.52;
         var layout = For(system) ?? Generic(system);
@@ -163,7 +163,7 @@ public static class PadDiagram
 
         string From(int id)
         {
-            var names = ControlMappings.Sources.Where(source => controls.Target(system, source) == id).Select(source => Short(source, kind)).ToList();
+            var names = ControlMappings.Sources.Where(source => controls.Target(system, source, game) == id).Select(source => Short(source, kind)).ToList();
             if (id == st) names.Insert(0, StartLabel(kind));
             // The C buttons are also on the right stick.
             if (names.Count == 0 && system == GameSystem.n64 && id is x or a or l or r) names.Add("R-stick");

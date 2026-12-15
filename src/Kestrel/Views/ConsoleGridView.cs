@@ -359,23 +359,65 @@ public sealed class ConsoleGridView : IPage
         return new Border { Background = KTheme.Tint(0.07), Child = stack };
     }
 
+    /// A game's options (the iPhone's GridGameOptions): Open, Favorite, Collections, Game settings, Core, and Remove after
+    /// asking.
     private ContextMenu GameContextMenu(Game game)
     {
         var favorite = new MenuItem { Header = game.IsFavorite ? "Remove favorite" : "Favorite" };
         favorite.Click += (_, _) => _app.Library.ToggleFavorite(game);
         var open = new MenuItem { Header = "Open" };
         open.Click += (_, _) => _app.OpenGame(game);
-        var remove = new MenuItem { Header = "Remove from library" };
-        remove.Click += (_, _) => _app.Library.Remove(game);
-        var menu = new ContextMenu { Items = { open, favorite } };
+        var menu = new ContextMenu { Items = { open, favorite, HomeView.CollectionsItem(_app, game) } };
+        if (GameSettingsView.Supports(game))
+        {
+            var settings = new MenuItem { Header = "Game settings" };
+            settings.Click += (_, _) => _app.Window.ShowSheet(new GameSettingsView(_app, game));
+            menu.Items.Add(settings);
+            if (Emulation.CoreChoice.Supports(game.System)) menu.Items.Add(CoreItem(game));
+        }
         if (Sync.SyncEngine.CanSend(game))
         {
             var send = new MenuItem { Header = _app.Settings.SyncSendGames.Contains(game.Id) ? "Stop sending to your phone" : "Send to your phone" };
             send.Click += (_, _) => _app.ToggleSend(game);
             menu.Items.Add(send);
         }
+        var remove = new MenuItem { Header = "Remove from library" };
+        remove.Click += async (_, _) =>
+        {
+            if (await TextPrompt.ConfirmAsync(_app.Window, $"Remove {game.DisplayTitle}?",
+                    "It leaves your library. Its file and saves aren't deleted.", "Remove", "Keep"))
+                _app.Library.Remove(game);
+        };
         menu.Items.Add(remove);
         return menu;
+    }
+
+    /// The game's core (Game settings › Core): Settings' default or one of the console's cores.
+    private MenuItem CoreItem(Game game)
+    {
+        var system = game.System;
+        var own = GamePreferences.For(game.Id).Core;
+        var options = Emulation.CoreChoice.Options(system);
+        if (own != null && !options.Any(o => o.Core == own)) own = null;
+        var item = new MenuItem { Header = "Core" };
+        void Add(string? core, string title)
+        {
+            var entry = new MenuItem { Header = title, ToggleType = MenuItemToggleType.CheckBox, IsChecked = own == core };
+            entry.Click += (_, _) =>
+            {
+                var preferences = GamePreferences.For(game.Id);
+                preferences.Core = core;
+                preferences.Save(game.Id);
+                var actual = Emulation.CoreChoice.For(game, preferences);
+                _app.Window.ShowToast(core != null && actual != null && actual != core
+                    ? $"{Emulation.CoreChoice.Name(core, system)} can't open this game, so it will start on {Emulation.CoreChoice.Name(actual, system)}"
+                    : "Save states from the other core won't load.");
+            };
+            item.Items.Add(entry);
+        }
+        Add(null, $"Use default ({Emulation.CoreChoice.DefaultTitle(system)})");
+        foreach (var option in options) Add(option.Core, option.Name);
+        return item;
     }
 
     private void SetFocus(int index, bool scroll = true)

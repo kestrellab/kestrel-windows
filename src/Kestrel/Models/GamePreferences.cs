@@ -245,4 +245,10 @@ public sealed class GamePreferences : IJsonOnDeserializing, IJsonOnDeserialized
             catch (IOException error) { Log.Write("game preferences: " + error.Message); }
         }
     }
+
+    // MARK: Controls (the iPhone's profile and rumbleOff)
+    /// The controller profile this game uses (ControlProfiles.Named id); null follows the console's.
+    public string? ControlProfile { get; set; }
+    /// True: no rumble in this game, even with Settings' controller rumble on.
+    public bool? RumbleOff { get; set; }
 }

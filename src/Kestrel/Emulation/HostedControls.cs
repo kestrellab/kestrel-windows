@@ -29,15 +29,15 @@ public static class HostedControls
     /// KESTREL_PADMAP for Lichii (patch lichii-0001): "target=source,..." in NativeButton indices, where source is the
     /// button the auto-map put the player's physical button on (-1: nothing presses the target). Null when the player
     /// kept the standard layout.
-    public static string? LichiiPadMap(ControlProfiles profiles, GameSystem system)
+    public static string? LichiiPadMap(ControlProfiles profiles, GameSystem system, Guid? game = null)
     {
-        if (!profiles.IsChanged(system)) return null;
+        if (!profiles.IsChanged(system, game)) return null;
         var targets = new Dictionary<int, int>(); // Lichii target to Lichii source
         var touched = new HashSet<int>();
         foreach (var source in ControlMappings.Sources)
         {
             var standard = source.StandardTarget(system);
-            var chosen = profiles.Target(system, source);
+            var chosen = profiles.Target(system, source, game);
             if (standard == chosen) continue;
             if (standard is int was && LichiiButton(was) is int freed) touched.Add(freed);
             if (chosen is int now && LichiiButton(now) is int target && LichiiButton(source.RawBit()) is int from)
