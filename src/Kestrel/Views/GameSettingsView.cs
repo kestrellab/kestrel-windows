@@ -146,25 +146,39 @@ public sealed class GameSettingsView : IPage
         };
         if (GamePreferences.Resolutions(_game, _prefs) is { } resolution)
         {
-            var usual = GamePreferences.ProfileResolution(resolution, settings.PerformanceProfile) ?? resolution.standard;
+            var usual = GamePreferences.ProfileResolution(resolution, _prefs.ProfileFor()) ?? resolution.standard;
             picture.Add(Choice("Internal resolution", resolution.values.Select(v => (v, GamePreferences.ResolutionTitle(system, v)))
                 .Prepend(("", $"Default ({GamePreferences.ResolutionTitle(system, usual)})")).ToList(), _prefs.Resolution, value => _prefs.Resolution = value));
         }
         var pcsx2 = GamePreferences.OnPcsx2(_game, _prefs);
         if (system is GameSystem.gamecube or GameSystem.wii || pcsx2) picture.Add(Toggle("Widescreen", _prefs.Widescreen, on => _prefs.Widescreen = on));
         if (pcsx2) picture.Add(Toggle("Sharper picture (no interlacing)", _prefs.NoInterlacing, on => _prefs.NoInterlacing = on));
-        if (system == GameSystem.nds) picture.Add(Toggle("Swap screens", _prefs.DsSwapScreens, on => _prefs.DsSwapScreens = on));
+        if (DualScreens.Supports(system))
+        {
+            picture.Add(Choice("Screen layout", DualScreens.Choices(system).Select(c => ((string?)c.Value, c.Title))
+                .Prepend((null, $"Default ({DualScreens.Title(system, DualScreens.Default(system, settings))})")).ToList(), _prefs.ScreenLayout, value => _prefs.ScreenLayout = value));
+            picture.Add(Toggle("Swap screens", _prefs.DsSwapScreens, on => _prefs.DsSwapScreens = on));
+        }
+        if (system == GameSystem.lynx && LynxRotation.Here(_game, _prefs))
+            picture.Add(Choice("Rotate screen", LynxRotation.Values.Select(v => (v, LynxRotation.Title(v))).ToList(), LynxRotation.Of(_prefs), value => LynxRotation.Set(_prefs, value)));
         if (TexturePacks.HasPack(_game)) picture.Add(Toggle("HD textures", _prefs.HdTextures, on => _prefs.HdTextures = on));
         picture.Add(Toggle("Smooth pixels", _prefs.SmoothPixels, on => _prefs.SmoothPixels = on));
         if (ScreenEffects.Supports(system))
             picture.Add(Choice("Screen effect", ScreenEffects.ChoicesFor(system).Select(e => ((ScreenEffect?)e, e.Title()))
                 .Prepend((null, $"Default ({ScreenEffects.Default(system, settings).Title()})")).ToList(), _prefs.Effect, value => _prefs.Effect = value));
-        _rows.Children.Add(Section("Picture", pcsx2 ? "Widescreen and the sharper picture come from PCSX2's own patches. Not every game has them." : null, picture));
+        _rows.Children.Add(Section("Picture", pcsx2 ? "Widescreen and the sharper picture come from PCSX2's own patches. Not every game has them."
+            : DualScreens.Supports(system) ? "Screen layout: Large top screen and side by side suit a wide window; the mouse is the stylus wherever the touch screen is. Swap screens puts the touch screen first. Both change at once from the pause menu too."
+            : null, picture));
 
         var playing = new List<Control>();
         if (GameLanguages.For(system) is { } console)
             playing.Add(Choice("Language", console.Languages.Select(l => ((GameLanguage?)l, l.Title()))
                 .Prepend((null, $"Default ({GameLanguages.Resolve(null, system, settings.GameLanguage)?.Title()})")).ToList(), _prefs.Language, value => _prefs.Language = value));
+        if (GamePreferences.Resolutions(_game, _prefs) != null)
+            playing.Add(Choice("Performance profile", Profiles.Select(p => ((string?)p.value, p.name))
+                .Prepend((null, $"Default ({ProfileTitle(settings.PerformanceProfile)})")).ToList(), _prefs.PerformanceProfile, value => _prefs.PerformanceProfile = value, rebuild: true));
+        playing.Add(Choice("Sound delay", SoundDelays.Select(d => ((int?)d.ms, d.name))
+            .Prepend((null, $"Default ({SoundDelayTitle(settings.SoundLatencyMs)})")).ToList(), _prefs.SoundLatencyMs, value => _prefs.SoundLatencyMs = value));
         playing.Add(Choice("Fast-forward speed", EmulatorSession.FastForwardChoices.Select(s => ((int?)s, $"{s}×"))
             .Prepend((null, $"Default ({settings.FastForwardSpeed}×)")).ToList(), _prefs.FastForwardSpeed, value => _prefs.FastForwardSpeed = value));
         if (EmulatorSession.CanRunAhead(system, CoreChoice.For(_game, _prefs) ?? CoreCatalog.CoreName(system)))
@@ -200,6 +214,12 @@ public sealed class GameSettingsView : IPage
 
         if (GameCheats.Supports(system)) AddCheats();
     }
+
+    /// Settings › Playing's choices (SettingsView), for a game's own.
+    public static readonly (string value, string name)[] Profiles = { ("balanced", "Balanced"), ("quality", "Quality"), ("performance", "Performance") };
+    public static readonly (int ms, string name)[] SoundDelays = { (60, "Automatic"), (40, "Low (40 ms)"), (90, "High (90 ms)"), (130, "Very high (130 ms)") };
+    public static string ProfileTitle(string? profile) => Profiles.FirstOrDefault(p => p.value == profile).name ?? "Balanced";
+    public static string SoundDelayTitle(int ms) => SoundDelays.FirstOrDefault(d => d.ms == ms).name ?? $"{ms} ms";
 
     private static string Frames(int frames) => frames switch { 1 => "1 frame", 2 => "2 frames", _ => "Off" };
 

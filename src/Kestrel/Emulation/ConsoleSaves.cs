@@ -29,6 +29,8 @@ public static class ConsoleSaves
         var units = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         void Add(string path) { if (File.Exists(path) || Directory.Exists(path)) units.Add(Relative(path)); }
         Add(Path.Combine(AppPaths.Saves, game.Id.ToString().ToUpperInvariant() + ".sav"));
+        // A PS2 game's own memory card (Ps2Cards).
+        if (game.System == GameSystem.ps2) Add(Ps2Cards.Folder(game));
         try
         {
             foreach (var path in ByGameId(game)) Add(path);

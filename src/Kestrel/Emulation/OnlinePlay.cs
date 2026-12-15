@@ -410,13 +410,14 @@ public static class OnlinePlay
     /// game's screen order), the built-in BIOS and firmware keep the Wi-Fi login in wfcsettings.bin, and the Wi-Fi
     /// address comes from this PC's own id (DsUsername), so players don't share the built-in firmware's. Off, the
     /// emulated Wi-Fi has no internet at all.
-    public static Dictionary<string, string> DsOptions(bool on, bool swapScreens)
+    public static Dictionary<string, string> DsOptions(bool on, bool swapScreens, string layout = DualScreens.Stacked)
     {
         var options = new Dictionary<string, string>
         {
             ["melonds_console_mode"] = "ds", ["melonds_boot_mode"] = "direct", ["melonds_sysfile_mode"] = "builtin",
             ["melonds_render_mode"] = "software", ["melonds_touch_mode"] = "touch", ["melonds_show_cursor"] = "touching",
-            ["melonds_number_of_screen_layouts"] = "1", ["melonds_screen_layout1"] = swapScreens ? "bottom-top" : "top-bottom",
+            ["melonds_number_of_screen_layouts"] = "1", ["melonds_screen_layout1"] = DualScreens.MelonDsDsLayout(layout, swapScreens),
+            ["melonds_hybrid_small_screen"] = "one",
             ["melonds_screen_gap"] = "0", ["melonds_firmware_username"] = "melonDS DS",
             ["melonds_mac_address_mode"] = "from-username",
             ["melonds_network_mode"] = "disabled", ["melonds_firmware_wfc_dns"] = "0.0.0.0",
@@ -491,7 +492,8 @@ public static class OnlinePlay
         switch (coreName)
         {
             case DsCore:
-                foreach (var (key, value) in DsOptions(on, GamePreferences.For(game).DsSwapScreens)) options[key] = value;
+                var prefs = GamePreferences.For(game);
+                foreach (var (key, value) in DsOptions(on, prefs.DsSwapScreens, DualScreens.For(prefs, GameSystem.nds))) options[key] = value;
                 username = DsUsername();
                 on = on && options["melonds_network_mode"] == "indirect";
                 break;
@@ -631,6 +633,8 @@ public static class OnlinePlay
             Expect(ds.IsOn && ds.Options["melonds_network_mode"] == "indirect" && ds.Options["melonds_firmware_wfc_dns"] == wiiLink.Dns
                 && ds.Username is { Length: 24 } && ds.Username == For(GameSystem.nds, game, DsCore).Username, "DS on: WiiLink WFC's DNS server, the same Wi-Fi id every time");
             Expect(UsesDsCore(game) == DsCoreInstalled && DsCoreInstalled, "DS games online start on melonDS DS");
+            Expect(DsOptions(false, false)["melonds_screen_layout1"] == "top-bottom" && DsOptions(false, true, DualScreens.LargeRight)["melonds_screen_layout1"] == "hybrid-bottom"
+                && DsOptions(false, false, DualScreens.SideBySide)["melonds_screen_layout1"] == "left-right", "melonDS DS takes the DS screen layout");
             Expect(DsLegacySave(@"C:\Games\Mario Kart DS.nds").EndsWith(@"Saves\Mario Kart DS.sav"), "the usual DS core's save file");
 
             Expect(SwitchStart(game)["ldnServer"] == "", "Switch local wireless stays off by default");

@@ -304,6 +304,27 @@ public sealed partial class SettingsView : IPage
             Row("Picture shape for all games", aspectPicker, () => aspectPicker.SelectedIndex = (aspectPicker.SelectedIndex + 1) % aspects.Length),
             Row("Open the Bezels folder", KTheme.Icon(Icons.Folder, 14), () => { Directory.CreateDirectory(BezelPanel.Folder); OpenFolder(BezelPanel.Folder); })));
 
+        // The DS's and 3DS's two screens (the iPhone's DS and 3DS landscape pickers).
+        ComboBox LayoutPicker(GameSystem system, Func<string> get, Action<string> set)
+        {
+            var choices = DualScreens.Choices(system);
+            var picker = new ComboBox { ItemsSource = choices.Select(c => c.Title).ToArray(), MinWidth = 160,
+                SelectedIndex = Math.Max(0, Array.FindIndex(choices, c => c.Value == get())) };
+            picker.SelectionChanged += (_, _) =>
+            {
+                if (picker.SelectedIndex < 0) return;
+                set(choices[picker.SelectedIndex].Value);
+                settings.Save();
+            };
+            return picker;
+        }
+        var dsLayout = LayoutPicker(GameSystem.nds, () => settings.DsScreenLayout, value => settings.DsScreenLayout = value);
+        var n3dsLayout = LayoutPicker(GameSystem.n3ds, () => settings.N3dsScreenLayout, value => settings.N3dsScreenLayout = value);
+        if (Shows("Display")) form.Children.Add(Section("DS and 3DS screens",
+            "How the two screens are arranged: stacked one above the other, the top screen large with the touch screen beside it, both side by side at the same size, or (3DS) the touch screen at the top right of the large top screen. The wide ones suit a wide monitor. The mouse is the stylus wherever the touch screen is. A game can choose its own layout, and swap its screens, in Game settings or the pause menu.",
+            Row("DS", dsLayout, () => dsLayout.SelectedIndex = (dsLayout.SelectedIndex + 1) % dsLayout.ItemCount),
+            Row("3DS", n3dsLayout, () => n3dsLayout.SelectedIndex = (n3dsLayout.SelectedIndex + 1) % n3dsLayout.ItemCount)));
+
         var covers = new ToggleSwitch { IsChecked = settings.FetchCovers, OnContent = null, OffContent = null };
         covers.IsCheckedChanged += (_, _) =>
         {
@@ -370,7 +391,7 @@ public sealed partial class SettingsView : IPage
         var windowed = new ToggleSwitch { IsChecked = settings.WindowedGames, OnContent = null, OffContent = null };
         windowed.IsCheckedChanged += (_, _) => { settings.WindowedGames = windowed.IsChecked == true; settings.Save(); };
         if (Shows("Playing")) form.Children.Add(Section("Playing",
-            "Play in a window opens games in a window instead of full screen; F11 switches while playing. Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings. Performance profile: for 3D consoles with a resolution choice (N64, Dreamcast, GameCube, Wii, PS2, PSP, 3DS), Quality renders one step sharper and Performance at the console's own resolution; a game's own Resolution in Game settings wins. Run-ahead shows the game a frame or two ahead, so a button press shows sooner (2D consoles, PlayStation and DS; it steps down by itself if a game is too heavy for it). Sound delay: raise it if sound crackles; lower it for sound that follows the buttons sooner (from the next game started). Smooth frame pacing shows frames at even intervals, for smoother scrolling on 120 Hz, 144 Hz and variable refresh rate monitors (from the next game started).",
+            "Play in a window opens games in a window instead of full screen; F11 switches while playing. Game language is the console language games are told to use (DS, GameCube, Wii, 3DS, PSP, Dreamcast, Saturn, Neo Geo Pocket, WonderSwan); games that include it switch to it, others keep their own. Automatic follows Windows' display language. A game can choose its own in Game settings. Performance profile: for 3D consoles with a resolution choice (N64, Dreamcast, GameCube, Wii, PS2, PSP, 3DS), Quality renders one step sharper and Performance at the console's own resolution; a game's own Resolution in Game settings wins, and a game can have its own profile and sound delay there. Run-ahead shows the game a frame or two ahead, so a button press shows sooner (2D consoles, PlayStation and DS; it steps down by itself if a game is too heavy for it). Sound delay: raise it if sound crackles; lower it for sound that follows the buttons sooner (from the next game started). Smooth frame pacing shows frames at even intervals, for smoother scrolling on 120 Hz, 144 Hz and variable refresh rate monitors (from the next game started).",
             Row("Game language", language, () => language.SelectedIndex = (language.SelectedIndex + 1) % (languages.Length + 1)),
             Row("Performance profile", profile, () => profile.SelectedIndex = (profile.SelectedIndex + 1) % profiles.Length),
             Row("Run-ahead", runAhead, () => runAhead.SelectedIndex = (runAhead.SelectedIndex + 1) % aheads.Length),

@@ -49,8 +49,16 @@ public sealed class GamePreferences : IJsonOnDeserializing, IJsonOnDeserialized
     /// PS2 on PCSX2: the core's own patches that take the interlacing out of a game's picture, where its list has one
     /// (the iPhone's "Sharper picture"). On by default, as the core has it; read when the game starts.
     public bool NoInterlacing { get; set; } = true;
-    /// DS: the touch screen on top.
+    /// DS and 3DS: the touch screen first (on top, on the left, or the large one).
     public bool DsSwapScreens { get; set; }
+    /// DS and 3DS: this game's screen layout (DualScreens); null follows Settings › Display.
+    public string? ScreenLayout { get; set; }
+    /// This game's performance profile ("quality", "balanced", "performance") and sound delay in ms; null follows
+    /// Settings › Playing (the iPhone's per-game performanceProfile and soundLatency).
+    public string? PerformanceProfile { get; set; }
+    public int? SoundLatencyMs { get; set; }
+    /// The profile this game plays with: its own, else Settings'.
+    public string ProfileFor() => PerformanceProfile ?? AppSettings.Shared?.PerformanceProfile ?? "balanced";
     /// HD texture packs load when the game has one (TexturePacks); this turns them off without removing the pack.
     public bool HdTextures { get; set; } = true;
 
@@ -151,15 +159,17 @@ public sealed class GamePreferences : IJsonOnDeserializing, IJsonOnDeserialized
     public static string ResolutionTitle(GameSystem system, string value) =>
         System.Text.RegularExpressions.Regex.IsMatch(value, @"^\d+x( |$)") ? value.Replace("x", "×") : value.Contains('x') ? value.Replace("x", " × ") : value + "×";
 
-    public bool HasOwnSettings(GameSystem system) => Resolutions(system) != null || system is GameSystem.gamecube or GameSystem.wii or GameSystem.nds;
+    public bool HasOwnSettings(GameSystem system) => Resolutions(system) != null || system is GameSystem.gamecube or GameSystem.wii or GameSystem.nds or GameSystem.n3ds;
 
     /// The core options this game starts with, over Kestrel Lab's defaults.
     /// Core options that Game settings' own rows set (resolution, widescreen, HD textures, screen order): the core
     /// options list leaves them to those rows.
     public static HashSet<string> ManagedKeys(GameSystem system)
     {
-        var keys = new HashSet<string> { "dolphin_widescreen_hack", "melonds_screen_layout", "desmume_screens_layout",
-            Emulation.WiiControls.SwingOption, "dolphin_wiimote_continuous_scanning", "pcsx2_widescreen_hint", "pcsx2_nointerlacing_hint" };
+        var keys = new HashSet<string> { "dolphin_widescreen_hack",
+            Emulation.WiiControls.SwingOption, "dolphin_wiimote_continuous_scanning", "pcsx2_widescreen_hint", "pcsx2_nointerlacing_hint",
+            Emulation.Ps2Cards.Option };
+        keys.UnionWith(DualScreens.Keys);
         if (GameLanguages.For(system) is { } language) keys.Add(language.Key);
         if (Resolutions(system) is { } resolution) keys.Add(resolution.key);
         if (TexturePacks.Option(system) is string texture) keys.Add(texture);
@@ -174,13 +184,15 @@ public sealed class GamePreferences : IJsonOnDeserializing, IJsonOnDeserialized
         var system = game.System;
         var options = new Dictionary<string, string>();
         if (Resolutions(system) is { } resolution && resolution.values.Contains(Resolution)) options[resolution.key] = Resolution;
-        else if (Resolutions(system) is { } profiled && ProfileResolution(profiled, AppSettings.Shared?.PerformanceProfile) is string picked)
+        else if (Resolutions(system) is { } profiled && ProfileResolution(profiled, ProfileFor()) is string picked)
             options[profiled.key] = picked;
         if (system is GameSystem.gamecube or GameSystem.wii && Widescreen) options["dolphin_widescreen_hack"] = "enabled";
         if (OnPcsx2(game, this))
         {
             options["pcsx2_widescreen_hint"] = Widescreen ? "enabled (16:9)" : "disabled";
             options["pcsx2_nointerlacing_hint"] = NoInterlacing ? "enabled" : "disabled";
+            // Each game its own memory card, as on the iPhone (Ps2Cards).
+            options[Emulation.Ps2Cards.Option] = "disabled";
         }
         if (system == GameSystem.wii)
         {
@@ -190,16 +202,14 @@ public sealed class GamePreferences : IJsonOnDeserializing, IJsonOnDeserialized
         }
         // HD texture packs: the emulators look for them only when asked, and asking costs a folder scan at start.
         if (HdTextures && TexturePacks.Option(system) is string option && TexturePacks.HasPack(game)) options[option] = "enabled";
-        // The screen order for whichever DS core plays (melonDS, or DeSmuME where the player chose it).
-        if (system == GameSystem.nds)
-        {
-            options["melonds_screen_layout"] = DsSwapScreens ? "Bottom/Top" : "Top/Bottom";
-            options["desmume_screens_layout"] = DsSwapScreens ? "bottom/top" : "top/bottom";
-        }
+        // The screen layout and order for whichever DS core plays (melonDS, or DeSmuME where the player chose it), and the 3DS.
+        if (DualScreens.Supports(system)) DualScreens.AddOptions(options, system, DualScreens.For(this, system), DsSwapScreens);
         if (GameLanguages.For(system) is { } console
             && GameLanguages.Resolve(Language, system, AppSettings.Shared?.GameLanguage) is { } spoken && console.ValueFor(spoken) is string word)
             options[console.Key] = word;
-        foreach (var (key, value) in OwnCoreOptions) options[key] = value;
+        // The layout keys are the Screen layout row's now; one chosen earlier in Core options would hide it.
+        foreach (var (key, value) in OwnCoreOptions)
+            if (!DualScreens.Supports(system) || !DualScreens.Keys.Contains(key)) options[key] = value;
         return options;
     }
 

@@ -134,6 +134,9 @@ public sealed class AppSettings
     [JsonConverter(typeof(JsonStringEnumConverter<GamePreferences.AspectMode>))]
     public GamePreferences.AspectMode DefaultAspect { get; set; } = GamePreferences.AspectMode.original;
     public ScreenEffect TvEffect { get; set; }
+    /// Settings › Display › DS and 3DS screen layouts (DualScreens); a game can choose its own in Game settings.
+    public string DsScreenLayout { get; set; } = DualScreens.Stacked;
+    public string N3dsScreenLayout { get; set; } = DualScreens.Stacked;
     /// The language games are told to use; null is Automatic (Windows' display language).
     public GameLanguage? GameLanguage { get; set; }
     /// A frame counter in the corner while playing.

@@ -151,6 +151,8 @@ public static class CoreCatalog
         // The extras batch's (LibretroCore.Kind.extrasSaveFolder): PD777's and Game Music Emu's files, Numero's calculator
         // state. The free games and DICE are engines (Engines.Cores).
         "pd777_libretro", "numero_libretro", "gme_libretro",
+        // PCSX2: each game's own memory card (Ps2Cards).
+        Ps2Cards.Core,
     };
 
     /// A core that keeps each game's files in a save folder of its own: the cores above, the alternative cores
@@ -202,7 +204,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     /// How much sound waits in the queue before the next frame runs: the latency, and what keeps the pace.
     /// Settings › Playing › Sound delay (the iPhone's sound.latency): 40, 60 (the default), 90 or 130 ms. More stops
     /// crackling on a busy PC; less makes sound follow the buttons sooner. Read when the game starts.
-    private readonly double QueueSeconds = (AppSettings.Shared?.SoundLatencyMs is int ms and >= 20 and <= 250 ? ms : 60) / 1000.0;
+    /// A game can choose its own in Game settings (GamePreferences.SoundLatencyMs).
+    private readonly double QueueSeconds;
     private const double MenuHoldSeconds = 0.45;
 
     private readonly ControllerManager _pad;
@@ -554,6 +557,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         Game = game;
         Core = core;
         _pad = pad;
+        QueueSeconds = ((GamePreferences.For(game.Id).SoundLatencyMs ?? AppSettings.Shared?.SoundLatencyMs) is int ms and >= 20 and <= 250 ? ms : 60) / 1000.0;
     }
 
     /// Consoles whose every game needs a BIOS from the player's own console: said before the core starts, instead of the
@@ -656,6 +660,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 if (playlist != null && !core.Opens("m3u")) { Log.Write($"discs: {coreName} takes no playlist, so only the first disc is in"); playlist = null; }
                 // The DS's save goes with the game between melonDS and melonDS DS: the newer copy is put where this core reads it.
                 if (game.System == GameSystem.nds && optionsOverride == null) session._dsLegacySave = BridgeDsSave(game, coreName, content);
+                if (coreName == Ps2Cards.Core && optionsOverride == null) Ps2Cards.Prepare(game, playlist ?? content);
                 try { core.Start(playlist ?? content); }
                 catch (InvalidOperationException error) when (game.System.IsRomSet() || game.System is GameSystem.neoGeo or GameSystem.neoGeoCD)
                 {

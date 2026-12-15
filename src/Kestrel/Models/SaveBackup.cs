@@ -71,6 +71,8 @@ public static class SaveBackup
         {
             var id = game.Id.ToString().ToUpperInvariant();
             Add("Saves/" + id + ".sav");
+            // A PS2 game's own memory card (Emulation.Ps2Cards).
+            if (game.System == GameSystem.ps2) Add("Saves/" + Emulation.Ps2Cards.Core + "/" + id);
             if (includeStates) Add("States/" + id);
         }
         if (entries.Count == 0) throw new Problem("There are no saves on this PC yet.");
@@ -145,6 +147,15 @@ public static class SaveBackup
                     plan.Add((entry, string.Join('/', parts)));
                     continue;
                 }
+            }
+            // A PS2 game's own memory card from a PC backup: Saves/pcsx2_libretro/<ID>/<card>.
+            if (fromPc && parts.Length == 4 && parts[0] == "Saves" && parts[1] == Emulation.Ps2Cards.Core && Guid.TryParse(parts[2], out _))
+            {
+                if (!map.TryGetValue(parts[2].ToUpperInvariant(), out var local)) continue;
+                parts[2] = local;
+                restoredGames.Add(local);
+                plan.Add((entry, string.Join('/', parts)));
+                continue;
             }
             // Console-wide places: only from a PC backup (the iPhone keeps them elsewhere), and only the known ones.
             if (!fromPc) continue;

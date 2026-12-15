@@ -24,7 +24,7 @@ public sealed class PlayerWindow : Window
     private TextBox? _cheatName, _cheatCode;
     /// A controller's way around the typed cheat's form.
     private PadWalk? _formWalk;
-    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, noInterlacing, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, wholePixels, picture, fullScreen, graphics, core, coreOptions, controls, motion, motionPlayer, aimMotion, sensitivity, invert, recenter }
+    private enum SettingRow { aspect, smooth, effect, language, resolution, widescreen, noInterlacing, dsSwap, hdTextures, runAhead, fastSpeed, wiiController, wiiMotionPlus, wiiSwing, wholePixels, picture, fullScreen, graphics, core, coreOptions, controls, profile, soundDelay, screenLayout, lynxRotate, motion, motionPlayer, aimMotion, sensitivity, invert, recenter }
     /// Game settings › Core options: the running core's own options, grouped by its categories, saved for this game.
     private List<LibretroCore.CoreOption>? _coreOptions;
     /// Game settings › Controller layout: what each button does on this console, changeable while playing.
@@ -40,6 +40,8 @@ public sealed class PlayerWindow : Window
     private int _coreIndex;
     private Vector _coreScroll;
     private readonly GamePreferences _prefs;
+    /// The sound delay the game started with (it can change only at the next start).
+    private readonly int _soundDelayAtStart;
     /// The game's own settings, open in the card (iOS GamePreferencesView).
     private List<SettingRow>? _settingRows;
     private int _settingIndex;
@@ -117,6 +119,7 @@ public sealed class PlayerWindow : Window
         _session.Volume = () => _app.Settings.GameLevel;
         _latestSlot = SaveStateStore.Timeline(session.Game.Id).FirstOrDefault();
         _prefs = GamePreferences.For(session.Game.Id);
+        _soundDelayAtStart = _prefs.SoundLatencyMs ?? app.Settings.SoundLatencyMs;
         _session.RunAheadChoice = _prefs.RunAhead ?? _app.Settings.RunAheadFrames;
         ApplyPictureSettings();
 
@@ -1547,10 +1550,13 @@ public sealed class PlayerWindow : Window
         if (system is GameSystem.gamecube or GameSystem.wii) _settingRows.Add(SettingRow.widescreen);
         if (GamePreferences.OnPcsx2(_session.Game, _prefs)) _settingRows.AddRange(new[] { SettingRow.widescreen, SettingRow.noInterlacing });
         if (system == GameSystem.wii) _settingRows.AddRange(new[] { SettingRow.wiiController, SettingRow.wiiMotionPlus, SettingRow.wiiSwing });
-        if (system == GameSystem.nds) _settingRows.Add(SettingRow.dsSwap);
+        if (DualScreens.Supports(system)) _settingRows.AddRange(new[] { SettingRow.screenLayout, SettingRow.dsSwap });
+        if (LynxRotation.Here(_session.Game, _prefs)) _settingRows.Add(SettingRow.lynxRotate);
         if (TexturePacks.Option(system) != null) _settingRows.Add(SettingRow.hdTextures);
         if (_session.SupportsRunAhead) _settingRows.Add(SettingRow.runAhead);
         _settingRows.Add(SettingRow.fastSpeed);
+        if (GamePreferences.Resolutions(_session.Game, _prefs) != null) _settingRows.Add(SettingRow.profile);
+        _settingRows.Add(SettingRow.soundDelay);
         if (system is GameSystem.gamecube or GameSystem.wii or GameSystem.psp or GameSystem.n3ds) _settingRows.Add(SettingRow.graphics);
         if (Emulation.CoreChoice.Supports(system)) _settingRows.Add(SettingRow.core);
         if (_session.Core.OptionList().Options.Count > 0) _settingRows.Add(SettingRow.coreOptions);
@@ -1601,6 +1607,10 @@ public sealed class PlayerWindow : Window
         SettingRow.runAhead => "Run-ahead",
         SettingRow.fastSpeed => "Fast-forward speed",
         SettingRow.graphics => "Graphics",
+        SettingRow.profile => "Performance profile",
+        SettingRow.soundDelay => "Sound delay",
+        SettingRow.screenLayout => "Screen layout",
+        SettingRow.lynxRotate => "Rotate screen",
         _ => "Swap screens",
     };
 
@@ -1642,6 +1652,11 @@ public sealed class PlayerWindow : Window
                 ? Emulation.CoreChoice.Name(own, system) : $"Use default ({Emulation.CoreChoice.DefaultTitle(system)})",
             SettingRow.controls => (_app.Controls.IsChanged(_session.Game.System) ? "Changed · " : "") + (_app.Pad.IsConnected ? _app.Pad.Kind.Title() : "Keyboard"),
             SettingRow.coreOptions => _prefs.OwnCoreOptions.Count == 0 ? "Defaults" : $"{_prefs.OwnCoreOptions.Count} changed",
+            SettingRow.profile => GameSettingsView.ProfileTitle(_prefs.ProfileFor()) + (_prefs.PerformanceProfile == null ? " (default)" : ""),
+            SettingRow.soundDelay => GameSettingsView.SoundDelayTitle(_prefs.SoundLatencyMs ?? _app.Settings.SoundLatencyMs)
+                + (_prefs.SoundLatencyMs == null ? " (default)" : "") + ((_prefs.SoundLatencyMs ?? _app.Settings.SoundLatencyMs) != _soundDelayAtStart ? " · next start" : ""),
+            SettingRow.screenLayout => DualScreens.Title(system, DualScreens.For(_prefs, system)) + (_prefs.ScreenLayout == null ? " (default)" : ""),
+            SettingRow.lynxRotate => LynxRotation.Title(LynxRotation.Of(_prefs)),
             _ => OnOff(_prefs.DsSwapScreens),
         };
     }
@@ -1720,6 +1735,40 @@ public sealed class PlayerWindow : Window
                 await _session.RefreshWiiControllerAsync();
                 break;
             case SettingRow.dsSwap: _prefs.DsSwapScreens = !_prefs.DsSwapScreens; break;
+            case SettingRow.screenLayout:
+            {
+                // Each layout, then back to following Settings.
+                var layouts = DualScreens.Choices(system).Select(c => (string?)c.Value).Append(null).ToArray();
+                var layoutAt = Array.IndexOf(layouts, _prefs.ScreenLayout);
+                _prefs.ScreenLayout = layouts[(layoutAt + step + layouts.Length) % layouts.Length];
+                break;
+            }
+            case SettingRow.lynxRotate:
+            {
+                var turns = LynxRotation.Values;
+                var turn = turns[(Array.IndexOf(turns, LynxRotation.Of(_prefs)) + step + turns.Length) % turns.Length];
+                LynxRotation.Set(_prefs, turn);
+                _prefs.Save(_session.Game.Id);
+                BuildPauseCard();
+                // Said outright, so Automatic reaches the core too (it isn't one of the game's own options then).
+                await _session.ApplyOptionsAsync(new Dictionary<string, string> { [LynxRotation.Key] = turn });
+                return;
+            }
+            case SettingRow.profile:
+            {
+                // Each profile, then back to following Settings. The resolution follows it unless the game chose one.
+                var profiles = GameSettingsView.Profiles.Select(p => (string?)p.value).Append(null).ToArray();
+                var profileAt = Array.IndexOf(profiles, _prefs.PerformanceProfile);
+                _prefs.PerformanceProfile = profiles[(profileAt + step + profiles.Length) % profiles.Length];
+                break;
+            }
+            case SettingRow.soundDelay:
+            {
+                var delays = GameSettingsView.SoundDelays.Select(d => (int?)d.ms).Append(null).ToArray();
+                var delayAt = Array.IndexOf(delays, _prefs.SoundLatencyMs);
+                _prefs.SoundLatencyMs = delays[(delayAt + step + delays.Length) % delays.Length];
+                break;
+            }
             case SettingRow.runAhead:
             {
                 // Off, 1 frame, 2 frames, then back to following Settings.
