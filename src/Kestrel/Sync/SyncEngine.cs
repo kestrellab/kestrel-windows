@@ -21,8 +21,8 @@ public sealed record SyncChoice(SyncConflict Conflict, Guid VersionId);
 /// What this PC takes part in (docs/sync-format.md): battery saves and save states (manual-<n>, auto-<n>, with their
 /// pictures) of games the cloud library already has, matched by the game file's contents. This PC doesn't upload its
 /// own games (a PC library can be hundreds of gigabytes); a cloud game is downloaded from Settings › Cloud Sync. Console
-/// storage (PSP, Wii, Wii U, Vita, GameCube and PS2 saves: ConsoleStorage) syncs as on iPhone; Mii data, 3DS extra data
-/// and other devices' entries of other kinds are left alone.
+/// storage (PSP, Wii, Wii U, Vita, GameCube, PS2, Switch and 3DS saves, Wii Miis and 3DS extra data, and a game's VMUs,
+/// disks and engine saves: ConsoleStorage) syncs as on iPhone; other devices' entries of other kinds are left alone.
 public sealed partial class SyncEngine
 {
     private readonly string _root;
@@ -39,6 +39,17 @@ public sealed partial class SyncEngine
     private readonly Dictionary<string, HashSet<string>> _byHash = new();
     private readonly Dictionary<Guid, SyncCatalog> _catalogs = new();
     private readonly List<string> _ownCatalogFiles = new();
+    /// Each device's Wii Mii and 3DS extra data catalogs (miis.json, 3ds-extdata.json), and this PC's own files of them.
+    private readonly Dictionary<Guid, SyncCatalog> _miiCatalogs = new();
+    private readonly Dictionary<Guid, SyncCatalog> _extdataCatalogs = new();
+    private readonly List<(string Kind, string Path)> _ownSideCatalogs = new();
+
+    /// Devices the player chose to forget: their lists leave the folder at the start of the next pass. Those done are
+    /// in Forgot afterwards.
+    public ISet<Guid> Forget { get; init; } = new HashSet<Guid>();
+    public readonly List<Guid> Forgot = new();
+    /// Things that didn't come over this time, for the player (a Switch game that hasn't saved here yet).
+    public readonly List<string> Warnings = new();
     /// This PC's catalog as it is in the folder, to rewrite one an older build wrote differently.
     private byte[]? _ownStored;
     private SyncCatalog _own;
@@ -83,10 +94,15 @@ public sealed partial class SyncEngine
         return parts.Length == 2 && parts[0] is "manual" or "auto" && int.TryParse(parts[1], out var index) && index >= 0 && index.ToString() == parts[1];
     }
 
-    private static bool PcSlot(string name) => name == "battery" || IsState(name);
+    /// A slot of this game that this PC keeps: a game slot only where the game's core keeps one here.
+    private bool Here(string name, Guid game) =>
+        PcSlot(name) && (!ConsoleStorage.KnownGameSlot(name) || (_games.TryGetValue(game, out var known) && ConsoleStorage.Applies(name, known)));
+
+    private static bool PcSlot(string name) => name == "battery" || IsState(name) || ConsoleStorage.KnownGameSlot(name);
 
     private static bool Valid(string name, Dictionary<string, SyncBlob> files)
     {
+        if (ConsoleStorage.KnownGameSlot(name)) return ConsoleStorage.Valid(name, files);
         if (name == "battery") return files.Count == 0 || (files.Count == 1 && files.ContainsKey("sav"));
         if (!IsState(name)) return false;
         return files.Count == 0 || (files.TryGetValue("state", out var state) && state.Size > 0 && files.Keys.All(k => k is "state" or "png"));
@@ -145,9 +161,20 @@ public sealed partial class SyncEngine
         return new SyncBlob(Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(), size);
     }
 
+    /// This pass's library games by ID, for the files their cores keep in their own save folders.
+    private readonly Dictionary<Guid, Game> _games = new();
+
     private Dictionary<string, LocalFiles> Slots(Guid game)
     {
         var slots = new Dictionary<string, LocalFiles>();
+        // The game's VMUs, disks, an engine's saves (ConsoleStorage game slots).
+        if (_games.TryGetValue(game, out var known))
+            foreach (var (slot, files) in ConsoleStorage.GameSlots(known))
+            {
+                var entry = new LocalFiles();
+                foreach (var (name, path) in files) Include(path, name, entry);
+                slots[slot] = entry;
+            }
         var battery = BatteryPath(game);
         if (File.Exists(battery))
         {
@@ -246,22 +273,69 @@ public sealed partial class SyncEngine
                 _catalogFolders[id] = relative.Contains('/') ? relative[..relative.LastIndexOf('/')] : "";
             }
         }
-        // A list that is gone because the player forgot that device (on a phone) isn't waited for. Pass keeps the saves
-        // that only that list named.
+        foreach (var (file, id, kind) in SyncLibrary.SideCatalogFiles(_root))
+        {
+            var relative = Path.GetRelativePath(_root, file).Replace('\\', '/');
+            var bytes = File.ReadAllBytes(file);
+            using var document = JsonDocument.Parse(bytes);
+            Release(file);
+            var catalog = SyncLibrary.ParseCatalog(document.RootElement);
+            if (catalog.Format is < 1 or > SyncLibrary.CurrentFormat) throw new SyncException("This cloud library needs a newer Kestrel Lab.");
+            if (catalog.Writer != id) throw new SyncException("The cloud catalog has the wrong device name.");
+            if (id == _writer) _ownSideCatalogs.Add((kind, relative));
+            var store = kind == "miis" ? _miiCatalogs : _extdataCatalogs;
+            if (!store.TryGetValue(id, out var seen) || catalog.Generation > seen.Generation) store[id] = catalog;
+        }
+        // A list that is gone because the player forgot that device (here or on a phone) isn't waited for. Pass keeps the
+        // saves that only that list named.
         var forgotten = new Dictionary<Guid, ulong>();
-        foreach (var (text, last) in _catalogs.Values.SelectMany(c => c.Forgotten))
+        foreach (var (text, last) in _catalogs.Values.SelectMany(c => c.Forgotten).Concat(_journal.Forgotten))
             if (Guid.TryParse(text, out var device)) forgotten[device] = Math.Max(last, forgotten.TryGetValue(device, out var other) ? other : 0);
         foreach (var (device, last) in forgotten)
         {
             if (!_journal.Generations.TryGetValue(device, out var known) || known > last
                 || (_catalogs.TryGetValue(device, out var still) ? still.Generation : 0) >= known) continue;
             _journal.Generations.Remove(device);
+            _journal.MiiGenerations.Remove(device);
+            _journal.ExtdataGenerations.Remove(device);
             Log.Write("sync: a forgotten device's list is gone: " + Upper(device));
+            SyncLog.Write("a forgotten device's list is gone: " + Upper(device));
         }
+        foreach (var (id, folder) in _catalogFolders)
+            if (folder.Length > 0) _journal.Names[id] = SyncLibrary.DeviceFolderName(folder);
         foreach (var (id, generation) in _journal.Generations)
             if ((_catalogs.TryGetValue(id, out var catalog) ? catalog.Generation : 0) < generation)
-                throw new SyncException("The cloud folder is still catching up with a previous sync. Try again shortly.");
+            {
+                const string text = "The cloud folder is still catching up with a previous sync. Try again shortly.";
+                // A device whose list is gone altogether: the player can carry on without it (Settings › Cloud Sync).
+                if (id != _writer && !_catalogs.ContainsKey(id)) throw new SyncMissingException(id, _journal.Names.GetValueOrDefault(id), text);
+                throw new SyncException(text);
+            }
         foreach (var (id, catalog) in _catalogs) _journal.Generations[id] = catalog.Generation;
+        foreach (var (id, generation) in _journal.MiiGenerations)
+            if (_catalogs.ContainsKey(id) && (_miiCatalogs.TryGetValue(id, out var miis) ? miis.Generation : 0) < generation)
+                throw new SyncException("The cloud folder is still catching up with Wii Mii changes. Try again shortly.");
+        foreach (var (id, generation) in _journal.ExtdataGenerations)
+            if (_catalogs.ContainsKey(id) && (_extdataCatalogs.TryGetValue(id, out var extdata) ? extdata.Generation : 0) < generation)
+                throw new SyncException("The cloud folder is still catching up with Nintendo 3DS extra data. Try again shortly.");
+        // Mii data and 3DS extra data join each device's console saves. Early versions kept the Miis in the main list:
+        // the newer of the two wins, a deletion included.
+        foreach (var (id, side) in _miiCatalogs)
+        {
+            if (!_catalogs.TryGetValue(id, out var main) || !side.Saves.TryGetValue(SyncCatalog.ConsoleKey, out var slots)
+                || !slots.TryGetValue(ConsoleStorage.Miis, out var miis)) continue;
+            if (!main.Saves.TryGetValue(SyncCatalog.ConsoleKey, out var console)) main.Saves[SyncCatalog.ConsoleKey] = console = new();
+            var inline = console.TryGetValue(ConsoleStorage.Miis, out var r) && r.Clock.TryGetValue(id, out var tick) ? tick : 0;
+            if (!console.ContainsKey(ConsoleStorage.Miis) || side.Generation > inline) console[ConsoleStorage.Miis] = miis;
+            _journal.MiiGenerations[id] = side.Generation;
+        }
+        foreach (var (id, side) in _extdataCatalogs)
+        {
+            if (!_catalogs.TryGetValue(id, out var main) || !side.Saves.TryGetValue(SyncCatalog.ConsoleKey, out var slots)) continue;
+            if (!main.Saves.TryGetValue(SyncCatalog.ConsoleKey, out var console)) main.Saves[SyncCatalog.ConsoleKey] = console = new();
+            foreach (var (slot, revision) in slots.Where(p => ConsoleStorage.IsExtdata(p.Key))) console[slot] = revision;
+            _journal.ExtdataGenerations[id] = side.Generation;
+        }
         if (_catalogs.TryGetValue(_writer, out var previous)) _own = previous;
     }
 
@@ -291,6 +365,7 @@ public sealed partial class SyncEngine
         var temp = Path.Combine(Path.GetDirectoryName(target)!, ".upload-" + Guid.NewGuid().ToString("N"));
         File.WriteAllBytes(temp, bytes);
         File.Move(temp, target, overwrite: true);
+        SyncLog.Write($"put {relative} ({bytes.Length} bytes)");
         Release(target);
         Register(relative);
     }
@@ -337,6 +412,7 @@ public sealed partial class SyncEngine
                         Copy(input, output, Math.Min(PartSize, blob.Size - i * PartSize));
                     }
                     File.Move(temp, target, overwrite: true);
+                    SyncLog.Write($"put {part} ({Math.Min(PartSize, blob.Size - i * PartSize)} bytes)");
                     // Marked to be freed: the provider lets it go once it has uploaded it.
                     Release(target);
                     Register(part);
@@ -418,6 +494,7 @@ public sealed partial class SyncEngine
             throw new SyncException("A downloaded file failed its checksum. The local copy was kept.");
         }
         File.Move(temp, destination, overwrite: true);
+        SyncLog.Write($"get {basePath} ({blob.Size} bytes)");
     }
 
     /// `hold`: every other device can ask, so only what was chosen here, asked for there, or uploaded before goes up. The
@@ -641,6 +718,9 @@ public sealed partial class SyncEngine
     private Result Pass(IReadOnlyList<Game> games, ISet<Guid> busy, SyncChoice? choice, Action<string> status, ISet<Guid> send)
     {
         status("Checking cloud library");
+        foreach (var game in games) _games[game.Id] = game;
+        SyncLog.Write("sync started");
+        ForgetDevices();
         ReadCatalogs();
         ReadSides(_catalogFolders);
         var ready = new SyncReady();
@@ -650,6 +730,12 @@ public sealed partial class SyncEngine
         var savesBefore = Copy(_onlySaves);
         var originalWire = SyncWire.Catalog(_own);
         var original = SyncLibrary.ParseCatalog(JsonDocument.Parse(originalWire).RootElement);
+        // The devices forgotten here, so every other device knows their lists left on purpose.
+        foreach (var (device, last) in _journal.Forgotten)
+            _own.Forgotten[device] = Math.Max(last, _own.Forgotten.TryGetValue(device, out var had) ? had : 0);
+        var ownSides = _own.Saves.TryGetValue(SyncCatalog.ConsoleKey, out var ownConsole)
+            ? ownConsole.Where(p => p.Key == ConsoleStorage.Miis || ConsoleStorage.IsExtdata(p.Key)).SelectMany(p => p.Value.Files.Values).Select(b => b.Hash).ToHashSet()
+            : new HashSet<string>();
         // A game served from this PC's own file that has gone or changed isn't in the folder any more: off the list, its
         // saves beside it, unless another device lists it too.
         if (_hosting)
@@ -746,8 +832,8 @@ public sealed partial class SyncEngine
             local[key] = slots;
             var names = new SortedSet<string>(slots.Keys, StringComparer.Ordinal);
             foreach (var catalog in _catalogs.Values)
-                if (catalog.Saves.TryGetValue(key, out var remote)) names.UnionWith(remote.Keys.Where(PcSlot));
-            if (_journal.Seen.TryGetValue(key, out var seenSlots)) names.UnionWith(seenSlots.Keys);
+                if (catalog.Saves.TryGetValue(key, out var remote)) names.UnionWith(remote.Keys.Where(n => Here(n, id)));
+            if (_journal.Seen.TryGetValue(key, out var seenSlots)) names.UnionWith(seenSlots.Keys.Where(n => Here(n, id)));
             allSlots[key] = names;
             foreach (var name in names)
             {
@@ -795,6 +881,7 @@ public sealed partial class SyncEngine
         FindReady(ready, library, (key, game) => ids.ContainsKey(key) || Downloaded(game));
         var tidy = WriteSides(offered.ToDictionary(p => p.Key, p => p.Value.Entry), sendGames, sendFiles, ready, savesBefore, moved);
 
+        PublishConsoleCatalogs();
         if (SyncWire.Catalog(_own).AsSpan().SequenceEqual(originalWire) is false
             // Written by an older build in a form this one doesn't write (one the iPhone app couldn't read).
             || (_ownStored != null && !_ownStored.AsSpan().SequenceEqual(originalWire))
@@ -864,6 +951,7 @@ public sealed partial class SyncEngine
         static IEnumerable<string> OnlyHashes(Dictionary<string, Dictionary<string, SaveRevision>> saves) =>
             saves.Values.SelectMany(s => s.Values).SelectMany(r => r.Files.Values).Select(b => b.Hash);
         var retired = Hashes(original).ToHashSet();
+        retired.UnionWith(ownSides);
         retired.UnionWith(OnlyHashes(savesBefore));
         retired.ExceptWith(Hashes(_own));
         retired.ExceptWith(OnlyHashes(_onlySaves));
@@ -873,20 +961,121 @@ public sealed partial class SyncEngine
             retired.ExceptWith(catalog.Games.Values.SelectMany(g => g.Files.Values).Select(b => b.Hash));
             retired.ExceptWith(catalog.Extras.Values.SelectMany(e => e.Values).Select(b => b.Hash));
         }
-        // Mii data and 3DS extra data live in their own catalogs, which this PC doesn't read: never retire legacy files.
+        foreach (var catalog in _miiCatalogs.Values.Concat(_extdataCatalogs.Values).Where(c => c.Writer != _writer)) retired.ExceptWith(Hashes(catalog));
         foreach (var relative in _objects.ToList())
         {
             var basePath = Base(relative).Base;
             if (!basePath.StartsWith("Saves/", StringComparison.Ordinal)) continue;
             var hash = SyncLibrary.HashInName(basePath[(basePath.LastIndexOf('/') + 1)..]);
             if (hash == null || !retired.Contains(hash)) continue;
-            try { File.Delete(Full(relative)); _objects.Remove(relative); } catch (IOException) { }
+            try { File.Delete(Full(relative)); _objects.Remove(relative); SyncLog.Write("delete " + relative); } catch (IOException) { }
         }
         // Whatever the cloud app itself downloaded to C: goes back too: the sync folder there keeps only names.
         if (_onSystemDrive && CloudFiles.HasPlaceholders(_root)) CloudFiles.FreeFolder(_root);
         if (!_objects.Contains(SyncLayout.ReadMe))
             try { File.WriteAllText(Full(SyncLayout.ReadMe), SyncLayout.ReadMeText); } catch (IOException) { }
+        SyncLog.Write($"sync finished: {uploaded} uploaded, {restored} restored, {conflicts.Count} conflicts");
         return new Result(conflicts.OrderBy(c => c.Title).ThenBy(c => c.Slot, StringComparer.Ordinal).ToList(), uploaded, restored, ready, _again);
+    }
+
+    // MARK: Wii Miis and 3DS extra data
+
+    private string DeviceFolder => $"Devices/{SyncLayout.Clean(_deviceName, "Device")} [{Upper(_writer)}]/";
+
+    /// This PC's Wii Mii data and 3DS extra data, each in a catalog of its own beside the main one, as the iPhone writes
+    /// them (its main catalog holds neither). Written only when they changed, or to move them to this PC's folder.
+    private void PublishConsoleCatalogs()
+    {
+        var console = _own.Saves.TryGetValue(SyncCatalog.ConsoleKey, out var slots) ? slots : new();
+        void Retire(string kind, string name)
+        {
+            foreach (var old in _ownSideCatalogs.Where(f => f.Kind == kind && f.Path != name).ToList())
+            {
+                try { File.Delete(Full(old.Path)); _objects.Remove(old.Path); } catch (IOException) { }
+                _ownSideCatalogs.Remove(old);
+            }
+            if (!_ownSideCatalogs.Contains((kind, name))) _ownSideCatalogs.Add((kind, name));
+        }
+        if (console.TryGetValue(ConsoleStorage.Miis, out var miis))
+        {
+            var name = DeviceFolder + "miis.json";
+            var had = _miiCatalogs.TryGetValue(_writer, out var side) && side.Saves.TryGetValue(SyncCatalog.ConsoleKey, out var s) && s.TryGetValue(ConsoleStorage.Miis, out var r) ? r : null;
+            if (had?.Id != miis.Id || _ownSideCatalogs.Any(f => f.Kind == "miis" && f.Path != name))
+            {
+                if (miis.Files.Values.Any(Missing)) throw new SyncException("Some cloud files have not arrived yet. Sync again when the provider has finished transferring them.");
+                var generation = miis.Clock.TryGetValue(_writer, out var tick) ? tick : 1;
+                var catalog = new SyncCatalog(SyncLibrary.CurrentFormat, generation, _writer, new(),
+                    new() { [SyncCatalog.ConsoleKey] = new() { [ConsoleStorage.Miis] = miis } });
+                WriteAtomically(name, SyncWire.Catalog(catalog, side: true));
+                _miiCatalogs[_writer] = catalog;
+                Retire("miis", name);
+                _journal.MiiGenerations[_writer] = generation;
+                _journal.Save(_journalPath);
+            }
+        }
+        var extdata = console.Where(p => ConsoleStorage.IsExtdata(p.Key)).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        if (extdata.Count > 0)
+        {
+            var name = DeviceFolder + "3ds-extdata.json";
+            var had = _extdataCatalogs.TryGetValue(_writer, out var side) && side.Saves.TryGetValue(SyncCatalog.ConsoleKey, out var s)
+                ? s.Where(p => ConsoleStorage.IsExtdata(p.Key)).ToDictionary(p => p.Key, p => p.Value.Id) : new Dictionary<string, Guid>();
+            if (had.Count != extdata.Count || extdata.Any(p => !had.TryGetValue(p.Key, out var id) || id != p.Value.Id)
+                || _ownSideCatalogs.Any(f => f.Kind == "extdata" && f.Path != name))
+            {
+                var generation = (side?.Generation ?? 0) + 1;
+                var catalog = new SyncCatalog(SyncLibrary.CurrentFormat, generation, _writer, new(), new() { [SyncCatalog.ConsoleKey] = extdata });
+                WriteAtomically(name, SyncWire.Catalog(catalog, side: true));
+                _extdataCatalogs[_writer] = catalog;
+                Retire("extdata", name);
+                _journal.ExtdataGenerations[_writer] = generation;
+                _journal.Save(_journalPath);
+            }
+        }
+    }
+
+    // MARK: Forgetting a device
+
+    /// Takes the forgotten devices' lists out of the folder (the iPhone's CloudSync.removeLists), noting first how far
+    /// each had got, so a device that finds a list gone knows why. Game files stay. If a device syncs again, it comes back.
+    private void ForgetDevices()
+    {
+        if (Forget.Count == 0 || !Directory.Exists(_root)) return;
+        foreach (var id in Forget.Where(d => d != _writer))
+        {
+            _cancel.ThrowIfCancellationRequested();
+            var last = _journal.Generations.TryGetValue(id, out var known) ? known : 0;
+            var lists = SyncLibrary.CatalogFiles(_root).Where(c => c.id == id).Select(c => c.path).ToList();
+            foreach (var list in lists)
+                try
+                {
+                    using var document = JsonDocument.Parse(File.ReadAllBytes(list));
+                    var catalog = SyncLibrary.ParseCatalog(document.RootElement);
+                    if (catalog.Writer != id) continue;
+                    last = Math.Max(last, catalog.Generation);
+                    // The devices it had forgotten itself: a third device that hasn't synced since would wait for them again.
+                    foreach (var (other, generation) in catalog.Forgotten.Where(f => f.Key != Upper(_writer)))
+                        _journal.Forgotten[other] = Math.Max(generation, _journal.Forgotten.TryGetValue(other, out var g) ? g : 0);
+                }
+                catch (Exception error) when (error is IOException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException) { }
+            _journal.Forgotten[Upper(id)] = Math.Max(last, _journal.Forgotten.TryGetValue(Upper(id), out var noted) ? noted : 0);
+            _journal.Save(_journalPath);
+            lists.AddRange(SyncLibrary.SideCatalogFiles(_root).Where(c => c.id == id).Select(c => c.path));
+            foreach (var list in lists) File.Delete(list);
+            // The small files beside them last: a list still there would be waiting for them.
+            foreach (var folder in lists.Select(l => Path.GetDirectoryName(l)).OfType<string>().Distinct()
+                         .Where(f => Path.GetFileName(Path.GetDirectoryName(f)) == "Devices"))
+            {
+                foreach (var side in SyncSides.Names.Select(n => Path.Combine(folder, n)).Where(File.Exists)) File.Delete(side);
+                if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
+            }
+            _journal.Generations.Remove(id);
+            _journal.MiiGenerations.Remove(id);
+            _journal.ExtdataGenerations.Remove(id);
+            _journal.Save(_journalPath);
+            Forgot.Add(id);
+            Log.Write($"sync: forgot device {Upper(id)}: {lists.Count} lists removed");
+            SyncLog.Write($"forgot device {Upper(id)}: {lists.Count} lists removed");
+        }
     }
 
     // MARK: Console storage
@@ -975,6 +1164,13 @@ public sealed partial class SyncEngine
                     })) continue;
                     ConsoleStorage.Install(name, winner, staged);
                 }
+                catch (SyncException error)
+                {
+                    // A Switch save of a game that hasn't saved here yet: it comes over once it has.
+                    Log.Write("sync: " + ConsoleStorage.Title(name) + ": " + error.Message);
+                    Warnings.Add(error.Message);
+                    continue;
+                }
                 finally { try { if (Directory.Exists(staged)) Directory.Delete(staged, recursive: true); } catch (IOException) { } }
                 restored++;
             }
@@ -985,8 +1181,13 @@ public sealed partial class SyncEngine
     }
 
     /// Puts a downloaded battery save or state in place, keeping the previous files if a step fails (SyncDisk.installSlot).
-    private static void Install(string slot, Guid game, SaveRevision revision, string staged)
+    private void Install(string slot, Guid game, SaveRevision revision, string staged)
     {
+        if (ConsoleStorage.KnownGameSlot(slot))
+        {
+            ConsoleStorage.InstallGame(slot, _games.TryGetValue(game, out var known) ? known : throw new SyncException("The game for this save is unavailable."), revision, staged);
+            return;
+        }
         var destinations = slot == "battery"
             ? new[] { ("sav", BatteryPath(game)) }
             : new[] { ("state", Path.Combine(StateFolder(game), slot + ".state")), ("png", Path.Combine(StateFolder(game), slot + ".png")) };
@@ -1027,7 +1228,7 @@ public sealed partial class SyncEngine
         name == "battery" ? "Battery save"
         : name.StartsWith("manual-", StringComparison.Ordinal) ? "Save slot " + name["manual-".Length..]
         : name.StartsWith("auto-", StringComparison.Ordinal) ? "Auto save " + name["auto-".Length..]
-        : ConsoleStorage.Known(name) ? ConsoleStorage.Title(name)
+        : ConsoleStorage.Known(name) || ConsoleStorage.KnownGameSlot(name) ? ConsoleStorage.Title(name)
         : name;
 
     // MARK: Cloud games
@@ -1168,7 +1369,7 @@ public sealed class SyncProgress
     }
 }
 
-public sealed class SyncException : Exception
+public class SyncException : Exception
 {
     public SyncException(string message) : base(message) { }
 }
@@ -1185,6 +1386,12 @@ public sealed class SyncJournal
     public Dictionary<string, Print> Fingerprints { get; set; } = new();
     /// This PC's last published saves.json, to write it again if it is lost.
     public Dictionary<string, Dictionary<string, SaveRevision>> OnlySaves { get; set; } = new();
+    /// Each device's last Wii Mii and 3DS extra data catalog seen, devices this PC forgot (upper-case ID → the last
+    /// generation of their list), and each device's name, to say which one a missing list was.
+    public Dictionary<Guid, ulong> MiiGenerations { get; set; } = new();
+    public Dictionary<Guid, ulong> ExtdataGenerations { get; set; } = new();
+    public Dictionary<string, ulong> Forgotten { get; set; } = new();
+    public Dictionary<Guid, string> Names { get; set; } = new();
 
     public static SyncJournal Load(string path)
     {
@@ -1205,6 +1412,14 @@ public sealed class SyncJournal
             foreach (var p in root.GetProperty("fingerprints").EnumerateObject())
                 journal.Fingerprints[p.Name] = new Print(p.Value.GetProperty("hash").GetString()!, p.Value.GetProperty("size").GetInt64(), p.Value.GetProperty("ticks").GetInt64());
             if (root.TryGetProperty("onlySaves", out var only)) journal.OnlySaves = SyncLibrary.ParseSaves(only);
+            if (root.TryGetProperty("miiGenerations", out var miis))
+                foreach (var p in miis.EnumerateObject()) journal.MiiGenerations[Guid.Parse(p.Name)] = p.Value.GetUInt64();
+            if (root.TryGetProperty("extdataGenerations", out var extdata))
+                foreach (var p in extdata.EnumerateObject()) journal.ExtdataGenerations[Guid.Parse(p.Name)] = p.Value.GetUInt64();
+            if (root.TryGetProperty("forgotten", out var forgotten))
+                foreach (var p in forgotten.EnumerateObject()) journal.Forgotten[p.Name] = p.Value.GetUInt64();
+            if (root.TryGetProperty("names", out var names))
+                foreach (var p in names.EnumerateObject()) journal.Names[Guid.Parse(p.Name)] = p.Value.GetString() ?? "";
             return journal;
         }
         catch (Exception error)
@@ -1248,6 +1463,18 @@ public sealed class SyncJournal
             w.WriteStartObject("onlySaves");
             SyncWire.Saves(w, OnlySaves);
             w.WriteEndObject();
+            foreach (var (name, numbers) in new[] { ("miiGenerations", MiiGenerations), ("extdataGenerations", ExtdataGenerations) })
+            {
+                w.WriteStartObject(name);
+                foreach (var (id, generation) in numbers) w.WriteNumber(id.ToString().ToUpperInvariant(), generation);
+                w.WriteEndObject();
+            }
+            w.WriteStartObject("forgotten");
+            foreach (var (id, generation) in Forgotten) w.WriteNumber(id, generation);
+            w.WriteEndObject();
+            w.WriteStartObject("names");
+            foreach (var (id, name) in Names) w.WriteString(id.ToString().ToUpperInvariant(), name);
+            w.WriteEndObject();
             w.WriteEndObject();
         }
         AtomicFile.Write(path, stream.ToArray());
@@ -1258,7 +1485,9 @@ public sealed class SyncJournal
 /// dictionary keyed by UUID as an array of alternating keys and values, dates as seconds since 1 January 2001.
 public static class SyncWire
 {
-    public static byte[] Catalog(SyncCatalog catalog)
+    /// `side`: a Wii Mii or 3DS extra data catalog, which keeps them. A main catalog leaves both out: they have catalogs
+    /// of their own (the iPhone's main list may hold no 3DS extra data).
+    public static byte[] Catalog(SyncCatalog catalog, bool side = false)
     {
         using var stream = new MemoryStream();
         using (var w = new Utf8JsonWriter(stream))
@@ -1271,9 +1500,10 @@ public static class SyncWire
             // Mii data goes back in its old place, as SyncCatalog.encode writes it.
             var saves = catalog.Saves.ToDictionary(p => p.Key, p => new Dictionary<string, SaveRevision>(p.Value));
             SaveRevision? miis = null;
-            if (saves.TryGetValue(SyncCatalog.ConsoleKey, out var console) && console.Remove("wii-miis/RFL_DB.dat", out var m))
+            if (saves.TryGetValue(SyncCatalog.ConsoleKey, out var console))
             {
-                miis = m;
+                if (console.Remove(ConsoleStorage.Miis, out var m) && side) miis = m;
+                if (!side) foreach (var slot in console.Keys.Where(ConsoleStorage.IsExtdata).ToList()) console.Remove(slot);
                 if (console.Count == 0) saves.Remove(SyncCatalog.ConsoleKey);
             }
             Saves(w, saves);
@@ -1465,4 +1695,12 @@ public static class SyncLayout
         so you can rename folders or titles, but keep the [code]. Files ending in .part-0, .part-1 … are pieces of a big
         file. Please don't edit the files in Devices; delete this folder only if you want to start syncing from scratch.
         """;
+}
+
+/// A device whose list has gone from the sync folder while this PC still waits for it: the player can carry on without it.
+public sealed class SyncMissingException : SyncException
+{
+    public Guid Device { get; }
+    public string? DeviceName { get; }
+    public SyncMissingException(Guid device, string? name, string message) : base(message) { Device = device; DeviceName = name; }
 }

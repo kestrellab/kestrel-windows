@@ -160,6 +160,7 @@ public sealed partial class SettingsView : IPage
         else if (_detail == ControlsPage) BuildControls(form);
         else if (_detail == SystemFilesPage) BuildSystemFiles(form);
         else if (_detail == ManualsPage) BuildManuals(form);
+        else if (_detail == ImportSavesPage) BuildImportSaves(form);
         else if (_detail == AchievementsPage) BuildAchievements(form);
         else if (_detail == HelpPage) BuildHelp(form);
         else if (_detail == ReportProblemPage) BuildReportProblem(form);
@@ -635,6 +636,9 @@ public sealed partial class SettingsView : IPage
             Row(_backingUp ? "Backing up…" : "Back up all saves", null, () => _ = BackUpAsync(), Icons.Tray),
             Row("Restore from a backup…", null, () => _ = RestoreBackupAsync(), Icons.Folder),
             Row("Show backups", Chevron(SaveBackup.Existing().Count is var n && n > 0 ? $"{n}" : ""), () => OpenFolder(SaveBackup.Folder), Icons.Folder)));
+        if (Shows("Data")) form.Children.Add(Section(null,
+            "Saves made by other emulators (RetroArch, Dolphin, PPSSPP, DuckStation, melonDS, Citra, Ryujinx and others), from files, a folder or a .zip.",
+            Row(ImportSavesPage, Chevron(""), () => { _detail = ImportSavesPage; _focus = 0; Build(); }, Icons.Tray)));
 
         var padKind = _app.Pad.IsConnected ? _app.Pad.Kind : PadKind.xbox;
         if (Shows("Controls")) form.Children.Add(Section("Controller",
@@ -1842,14 +1846,39 @@ public sealed partial class SettingsView : IPage
             form.Children.Add(Section(null, null, Labeled("Couldn't read the sync folder", error.Message)));
             return;
         }
-        var devices = library.Catalogs.Select(c => Labeled(c.DeviceName ?? "A device", $"{c.Catalog.Games.Count} games · {c.Catalog.Saves.Sum(s => s.Value.Count)} saves")).ToArray();
-        form.Children.Add(Section("Devices", library.Problems.Count == 0 ? null : string.Join(" ", library.Problems),
+        var devices = library.Catalogs.Select(c => DeviceRow(c)).ToArray();
+        form.Children.Add(Section("Devices",
+            "Every device syncing with this folder. An older copy of a device can show up here if it was set up again; forget it so its games aren't listed twice."
+                + (library.Problems.Count == 0 ? "" : " " + string.Join(" ", library.Problems)),
             devices.Length == 0 ? new[] { Labeled("No devices have synced to this folder yet", "") } : devices));
 
         form.Children.Add(Section("Choose what to sync",
             "Pick system files and games console by console. Games are matched by the file's contents, as on iPhone, and downloads go into your data folder.",
             Row(CloudFromPage, Chevron(Counted(library.Games.Count, "game", "games")), () => GoTo(CloudFromPage), Icons.Cloud),
             Row(CloudToPage, Chevron(settings.SyncSendGames.Count is var n && n > 0 ? n + " marked" : ""), () => GoTo(CloudToPage), Icons.Controller)));
+    }
+
+    /// A device in the sync folder, with Forget for the others (its list leaves the folder at the next sync).
+    private Control DeviceRow(DeviceCatalog device)
+    {
+        var id = device.Catalog.Writer;
+        var name = device.FileName.StartsWith("Devices/", StringComparison.Ordinal)
+            ? SyncLibrary.DeviceFolderName(device.FileName[..device.FileName.LastIndexOf('/')]) : device.DeviceName ?? "Older device";
+        var detail = $"{device.Catalog.Games.Count} games · {device.Catalog.Saves.Sum(s => s.Value.Count)} saves";
+        if (id == _app.Settings.SyncDeviceId) return Labeled(name + " (this PC)", detail);
+        if (_app.Settings.SyncForget.Contains(id)) return Labeled(name, "Goes at the next sync");
+        if (!_app.Settings.SyncBothWays) return Labeled(name, detail);
+        return Row(name, Chevron(detail + " · Forget"), async () =>
+        {
+            if (_app.Syncing) { _app.Window.ShowToast("Wait for the sync to finish"); return; }
+            if (await TextPrompt.ConfirmAsync(_app.Window, $"Forget {name}?",
+                    $"Its list of {device.Catalog.Games.Count} games leaves the sync folder, so they stop showing under From your other devices. Game files stay, and nothing on this PC changes. If that device syncs again, it comes back.",
+                    "Forget", "Cancel"))
+            {
+                _app.ForgetDevice(id);
+                Build();
+            }
+        }, Icons.Trash);
     }
 
     private bool _backingUp;
@@ -1910,7 +1939,21 @@ public sealed partial class SettingsView : IPage
             _syncLine = KTheme.Body(SyncLineText(), 14, opacity: 0.55).With(t => { t.TextWrapping = TextWrapping.NoWrap; t.VerticalAlignment = VerticalAlignment.Center; });
             rows.Add(Row("Sync now", _syncLine, () => _app.SyncNow(), Icons.Cloud));
             rows.Add(ProgressRow());
+            if (_app.Syncing) rows.Add(Row("Stop sync", Chevron(""), () => _app.StopSync(), Icons.Close));
             if (_app.SyncProblem != null) rows.Add(Labeled("Couldn't sync", _app.SyncProblem));
+            // A device whose list has gone from the folder (one no longer used, or an earlier pairing): go on without it.
+            if (_app.SyncMissingDevice is { } missing && !_app.Syncing)
+                rows.Add(Row("Carry on without that device", Chevron(missing.Name ?? ""), async () =>
+                {
+                    if (await TextPrompt.ConfirmAsync(_app.Window, "Carry on without that device?",
+                            "Choose this for a device you no longer use, or an earlier pairing of one. Saves only that device had may not arrive here. Your games and saves on this PC stay. If it syncs again, it comes back.",
+                            "Carry on", "Cancel"))
+                        _app.ForgetDevice(missing.Id);
+                }, Icons.Sync));
+            // The record of each sync, to attach to a message when one stops: shown in File Explorer.
+            if (Sync.SyncLog.Exists)
+                rows.Add(Row("Send sync log", Chevron(""), () =>
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{Sync.SyncLog.File}\"") { UseShellExecute = true }), Icons.Document));
         }
         form.Children.Add(Section("Sync both ways",
             "Battery saves and save states of games that are in the cloud library go up from this PC, and the ones your other devices made come down, matched by the game file's contents. It syncs when Kestrel Lab opens and after you play. If two devices changed the same save, you choose which to keep below.",

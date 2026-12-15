@@ -290,6 +290,8 @@ public sealed class AppSettings
     public Dictionary<string, string> SyncWantFiles { get; set; } = new();
     /// What came because another device sent it: added once, so removing it here doesn't bring it back.
     public List<string> SyncAdded { get; set; } = new();
+    /// Devices the player chose to forget in Settings › Cloud Sync: their lists leave the sync folder at the next sync.
+    public List<Guid> SyncForget { get; set; } = new();
     /// Games to add to Steam's library (true) or take out of it (false) once Steam is closed (SteamShortcuts).
     public Dictionary<Guid, bool> SteamPending { get; set; } = new();
     /// Kid mode (KidMode): on, its PIN (salted and hashed), the games shown ("" all, "favorites", or a collection's ID),

@@ -609,7 +609,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 CoreAssets.Install(dll, AppPaths.SystemFiles);
                 WiiMotion.Configure(game, GamePreferences.For(game.Id));
                 var coreName = Path.GetFileNameWithoutExtension(dll);
-                var saves = CoreCatalog.OwnSaveFolder(coreName)
+                var saves = CoreCatalog.OwnSaveFolder(coreName) || CoreSaveFolders.Uses(coreName, game.System)
                     ? AppPaths.Ensure(Path.Combine(AppPaths.Saves, coreName, game.Id.ToString().ToUpperInvariant()))
                     : AppPaths.Saves;
                 // Joining a friend's game: the host's game is played, and nothing of it is kept here. A core that writes
@@ -624,6 +624,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 var systemFolder = Computers.SystemFolder(coreName) ?? Engines.SystemFolder(coreName, saves);
                 var content = game.System == GameSystem.n3ds && N3dsDecryption.Ready(game) is string decrypted ? decrypted
                     : game.System.IsRomSet() ? ArcadeSets.LaunchFile(game) : Archives.Playable(game);
+                // Flycast's VMUs and the like: the game's earlier files, into its own save folder (CoreSaveFolders).
+                if (optionsOverride == null) CoreSaveFolders.Adopt(coreName, game.System, content, saves);
                 // Options that follow the game file (a computer's model, PUAE's Kickstart) under the game's own.
                 var options = Computers.FileOptions(game.System, coreName, content);
                 // Arcade light-gun games (iOS LibretroCore.Kind.optionDefaults for MAME): MAME reads the libretro light gun,

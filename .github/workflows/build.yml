@@ -1174,6 +1174,15 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--storage-check', "$PWD/storage-check.txt" -Wait -PassThru
           if (Test-Path storage-check.txt) { Get-Content storage-check.txt } else { "no report" }
           if ($p.ExitCode -ne 0) { "::warning::Console saves check failed"; exit 1 }
+      # Save import: made-up saves from other emulators scanned from files and a zip, matched, converted and imported.
+      - name: Save import check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/save-import-check-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--save-import-check', "$PWD/save-import-check.txt" -Wait -PassThru
+          if (Test-Path save-import-check.txt) { Get-Content save-import-check.txt } else { "no report" }
+          if ($p.ExitCode -ne 0) { "::warning::Save import check failed"; exit 1 }
       # Crash reports and the watchdog (P2): a frozen loop is caught, a game left running becomes a report, no personal paths.
       - name: Crash reports check (report only)
         continue-on-error: true

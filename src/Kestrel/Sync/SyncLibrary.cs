@@ -167,6 +167,32 @@ public sealed class SyncLibrary
         }
     }
 
+    /// The catalogs beside a device's main one (the iPhone's SyncLayout.CatalogKind): its Wii Mii data ("miis") and its
+    /// Nintendo 3DS extra data ("extdata"), in format 2's device folder (miis.json, 3ds-extdata.json) or under format 1's
+    /// flat names (wii-miis-<UUID>.json, 3ds-extdata-<UUID>.json).
+    public static IEnumerable<(string path, Guid id, string kind)> SideCatalogFiles(string root)
+    {
+        foreach (var (prefix, kind) in new[] { ("wii-miis-", "miis"), ("3ds-extdata-", "extdata") })
+            foreach (var file in Directory.EnumerateFiles(root, prefix + "*.json"))
+            {
+                var name = Path.GetFileName(file);
+                if (Guid.TryParse(name[prefix.Length..^".json".Length], out var id) && name == prefix + id.ToString().ToUpperInvariant() + ".json")
+                    yield return (file, id, kind);
+            }
+        var devices = Path.Combine(root, "Devices");
+        if (!Directory.Exists(devices)) yield break;
+        foreach (var folder in Directory.EnumerateDirectories(devices))
+        {
+            var name = Path.GetFileName(folder);
+            var open = name.LastIndexOf(" [", StringComparison.Ordinal);
+            if (open < 0 || !name.EndsWith(']')) continue;
+            var text = name[(open + 2)..^1];
+            if (!Guid.TryParse(text, out var id) || text != id.ToString().ToUpperInvariant()) continue;
+            foreach (var (file, kind) in new[] { ("miis.json", "miis"), ("3ds-extdata.json", "extdata") })
+                if (File.Exists(Path.Combine(folder, file))) yield return (Path.Combine(folder, file), id, kind);
+        }
+    }
+
     /// "Sam's iPhone" from "Devices/Sam's iPhone [<UUID>]".
     public static string DeviceFolderName(string folder)
     {

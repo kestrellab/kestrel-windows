@@ -199,9 +199,13 @@ public sealed partial class GameDetailView : IPage
                 cells.Children.Add(Focusable(Cell(_confirmImport ? "Replace the save? Choose the file" : card ? "Import memory card" : "Import save", Icons.LoadState),
                     () => _ = ImportSaveAsync(hasSave), 18, 1.03).Pad(5, 5, 5, 5));
             }
-            // Every save state, from this PC and the others, to start the game from (Texel 1.0.6's Saves screen).
-            if (game.System.SupportsSaveStates() && SaveStateStore.Timeline(game.Id).Count is var states && states > 0)
-                cells.Children.Add(Focusable(Cell($"Saves · {states}", Icons.SaveState), () => _app.Window.ShowSheet(new GameSavesView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
+            // Memory cards and console save files: PS2 cards, Dreamcast VMUs, GameCube card saves, a 3DS save (GameSaveFilesView).
+            if (GameSaveFilesView.Supports(game.System))
+                cells.Children.Add(Focusable(Cell(GameSaveFilesView.CellTitle(game.System), Icons.Drive), () => _app.Window.ShowSheet(new GameSaveFilesView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
+            // Every save state, from this PC and the others, to start the game from (Texel 1.0.6's Saves screen); a state
+            // file can be imported there too.
+            if (game.System.SupportsSaveStates() && SaveStateStore.Timeline(game.Id).Count is var states)
+                cells.Children.Add(Focusable(Cell(states > 0 ? $"Saves · {states}" : "Saves", Icons.SaveState), () => _app.Window.ShowSheet(new GameSavesView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
             var versions = SaveVault.Versions(game.Id).Count;
             cells.Children.Add(Focusable(Cell(versions == 0 ? "Save history" : $"Save history · {versions}", Icons.History), () => _app.Window.ShowSheet(new SaveHistoryView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
             // RetroAchievements (the iPhone's game page row): what the game had the last time it was played signed in.
@@ -759,7 +763,7 @@ public sealed partial class GameDetailView : IPage
 
     /// Consoles whose saves are in their own storage, found by the game's ID (ConsoleSaves).
     private static bool StoresSaves(GameSystem system) => system is GameSystem.gamecube or GameSystem.wii or GameSystem.psp
-        or GameSystem.vita or GameSystem.wiiu or GameSystem.ps3 or GameSystem.nintendoSwitch;
+        or GameSystem.vita or GameSystem.wiiu or GameSystem.ps3 or GameSystem.nintendoSwitch or GameSystem.n3ds;
 
     private async Task ExportStorageAsync()
     {
@@ -787,8 +791,8 @@ public sealed partial class GameDetailView : IPage
         if (_app.Playing == _game.Id) { _app.Window.ShowToast("Close the game first: it would write over the imported save"); return; }
         try
         {
-            if (_game.System == GameSystem.gamecube && SaveImport.IsGci(path))
-                await Task.Run(() => { SaveVault.KeepBefore(_game, "Before importing"); SaveImport.Replace(_game, path); });
+            // A .gci: the GameCube page asks which card region and slot it goes to.
+            if (_game.System == GameSystem.gamecube && SaveImport.IsGci(path)) { _app.Window.ShowSheet(new GameSaveFilesView(_app, _game, path)); return; }
             else if (!Emulation.ConsoleSaves.IsExport(path)) { _app.Window.ShowToast("That isn't a ZIP made with Export saves"); return; }
             else await Task.Run(() => Emulation.ConsoleSaves.Import(_game, path));
             _app.Window.ShowToast("Imported. Any save that was here is in Save history.");
