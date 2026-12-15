@@ -491,6 +491,7 @@ public sealed partial class AppModel
         {
             Patterns = RomIdentifier.KnownExtensions.Concat(Manuals.Extensions)
                 .Concat(new[] { "png", "bin", "rom", "bios", "txt", "dat", "pup", "keys", "srm", "sav", "eep", "sra", "fla", "mcr", "mcd", "dsv", "state", "state1", "state2", "state3", "auto" })
+                .Concat(new[] { "zip", "7z", "rar", "tar", "gz", "tgz", "xz", "txz", "bz2", "tbz", "tbz2" })
                 .Distinct().Select(ext => "*." + ext).ToList(),
         };
         var files = await Pick.FilesAsync(Window, new FilePickerOpenOptions
@@ -547,6 +548,9 @@ public sealed partial class AppModel
     public async Task ImportAsync(IReadOnlyList<string> paths)
     {
         if (Locked) { Window.ShowToast("Kid mode is on, so files can't be added"); return; }
+        // The games this add brings in, for the list to check them in (AddGamesReview).
+        var before = Library.Games.Select(game => game.Id).ToHashSet();
+        var knownBefore = new HashSet<string>(Library.KnownPaths, StringComparer.OrdinalIgnoreCase);
         var folders = paths.Where(Directory.Exists).ToList();
         var files = paths.Where(File.Exists).ToList();
         var added = 0;
@@ -572,14 +576,20 @@ public sealed partial class AppModel
             packNotes.AddRange(result.Problems);
             folders = folders.Where(folder => !Emulation.WiiUContent.IsAddOn(folder)).ToList();
         }
+        // RAR, tar, gzip, xz and bzip2 archives, and zips with a password or a disc game inside, are unpacked into the data
+        // folder (Archives) and added like a folder of games.
+        var (unpackedFolders, unpackedArchives, archiveNotes) = await UnpackArchivesAsync(files);
+        files = files.Except(unpackedArchives).ToList();
+        folders.AddRange(unpackedFolders);
+        packNotes.AddRange(archiveNotes);
         foreach (var folder in folders)
         {
-            if (!Settings.LibraryFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
+            if (!IsUnpacked(folder) && !Settings.LibraryFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
             {
                 Settings.LibraryFolders.Add(folder);
                 Settings.Save();
             }
-            var known = Library.KnownPaths.ToList();
+            var known = KnownForScans();
             added += Library.Add(await Task.Run(() => Library.FindNew(folder, known)));
             // Xbox 360 title updates and DLC in the folder go to Xenia with the files.
             files.AddRange(await Task.Run(() => Emulation.XboxContent.FindIn(folder)));
@@ -608,6 +618,8 @@ public sealed partial class AppModel
         var (placed, skipped) = await AskConsolesAsync(unknown);
         added += placed;
         unknown = unknown.Except(skipped).Where(file => !Library.KnownPaths.Contains(file, StringComparer.OrdinalIgnoreCase)).ToList();
+        // The new games, to check before they join the library (the iPhone's list before adding).
+        added = Math.Max(0, added - await ReviewNewGamesAsync(before, gameFiles.Count(knownBefore.Contains)));
         Library.NotifyChanged();
         var extras = await Task.Run(() =>
         {
@@ -616,6 +628,7 @@ public sealed partial class AppModel
             var fromFolders = ImportExtras(inFolders, quietUnmatched: true, replaceSaves: false);
             return fromFiles.Summary + fromFolders.Summary;
         });
+        extras += await PlaceManualsAsync();
         var parts = new List<string>();
         if (gameFiles.Count > 0 || folders.Count > 0)
             parts.Add(added == 0 ? (folders.Count > 0 ? "no new games" : skipped.Count + unknown.Count > 0 ? "no games added" : "already in your library") : added == 1 ? "added 1 game" : $"added {added} games");
@@ -676,15 +689,14 @@ public sealed partial class AppModel
         return (added, skipped);
     }
 
-    /// Puts a game under another console that opens its file, when it was filed under the wrong one. The file stays.
+    /// Puts a game under another system, when it was filed under the wrong one (the iPhone's system picker: every system,
+    /// the ones that open its file suggested first). The file stays.
     public async Task<bool> ChangeConsoleAsync(Game game)
     {
         if (Playing == game.Id) { Window.ShowToast("Close the game first"); return false; }
         var consoles = await Task.Run(() => ConsolesFor(game.Path));
-        if (!consoles.Any(c => c != game.System)) { Window.ShowToast($"Only {game.System.Name()} opens this file here"); return false; }
-        var picked = await PadList.ChooseAsync(Window, "Which console is this for?", consoles.Select(c => c.Name()).ToList(), consoles.IndexOf(game.System), Path.GetFileName(game.Path));
-        if (picked < 0 || consoles[picked] == game.System || Playing == game.Id) return false;
-        game.System = consoles[picked];
+        if (await SystemPicker.ChooseAsync(Window, game.System, consoles, Path.GetFileName(game.Path)) is not GameSystem picked || picked == game.System || Playing == game.Id) return false;
+        game.System = picked;
         game.FactsChecked = false;
         Library.NotifyChanged();
         FetchCovers();
@@ -766,7 +778,12 @@ public sealed partial class AppModel
                         Manuals.Add(game, path);
                         manuals.Add(game.DisplayTitle);
                     }
-                    else unmatched.Add(Path.GetFileName(path));
+                    else
+                    {
+                        unmatched.Add(Path.GetFileName(path));
+                        // Handed over by the player: they pick its game next (PlaceManualsAsync).
+                        if (!quietUnmatched) lock (_manualsToPlace) _manualsToPlace.Add(path);
+                    }
                     taken.Add(path);
                 }
             }
@@ -779,8 +796,6 @@ public sealed partial class AppModel
         parts.AddRange(unplaced.Take(2));
         if (unplaced.Count > 2) parts.Add($"{unplaced.Count - 2} more files not added");
         if (manuals.Count > 0) parts.Add(manuals.Count == 1 ? $"added the manual for {manuals[0]}" : $"added {manuals.Count} manuals");
-        if (unmatched.Count > 0 && !quietUnmatched)
-            parts.Add(unmatched.Count == 1 ? $"couldn't tell which game {unmatched[0]} is for; add it from the game's page" : $"couldn't match {unmatched.Count} manuals to games; add them from each game's page");
         return new Extras(taken, string.Concat(parts.Select(part => "; " + part)));
     }
 
@@ -823,7 +838,7 @@ public sealed partial class AppModel
         }
         catch (Exception) { }
         Window.ShowToast($"Looking for games on {root.TrimEnd('\\')}");
-        var known = Library.KnownPaths.ToList();
+        var known = KnownForScans();
         var lastReport = DateTime.UtcNow;
         var found = await Task.Run(() => LibraryStore.ScanDrive(root, known, (_, count, bytes) =>
         {
@@ -988,7 +1003,7 @@ public sealed partial class AppModel
             if (folders.Count == 0) { Window.ShowToast("No game folders yet. Add one in Settings › Add files."); return; }
             Window.ShowToast(folders.Count == 1 ? "Looking in your game folder…" : $"Looking in your {folders.Count} game folders…");
         }
-        var known = Library.KnownPaths.ToList();
+        var known = KnownForScans();
         var added = Library.Add(await Task.Run(() => folders.SelectMany(folder => Library.FindNew(folder, known)).ToList()));
         if (added > 0) Library.NotifyChanged();
         if (report) Window.ShowToast(added == 0 ? "No new games in your folders" : added == 1 ? "Added 1 new game" : $"Added {added} new games");

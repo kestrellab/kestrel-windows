@@ -15,6 +15,13 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
     public static readonly SystemFile DreamcastBios = new("dcBIOS", GameSystem.dreamcast, "BIOS (dc_boot.bin, dc_flash.bin)",
         "Not needed: Kestrel Lab includes a replacement. The originals (dc_boot.bin 2 MB, dc_flash.bin 128 KB) show the boot screen and help a few games.");
 
+    public static readonly SystemFile MasterSystemBios = new("masterSystemBIOS", GameSystem.masterSystem, "BIOS (bios.sms)",
+        "Not needed: games start without it. The boot ROM from your own Master System shows the Sega logo first (turn on the BIOS in the game's core options), and a few consoles had a game built in.");
+    public static readonly SystemFile GameGearBios = new("gameGearBIOS", GameSystem.gameGear, "BIOS (bios.gg)",
+        "Not needed: games start without it. The boot ROM from your own Game Gear shows the Sega logo first (turn on the BIOS in the game's core options).");
+    public static readonly SystemFile FdsBios = new("fdsBIOS", GameSystem.nes, "Disk System BIOS (disksys.rom)",
+        "Needed for Famicom Disk System games (FDS): the 8 KB BIOS from your own Disk System. Cartridge games don't need it.");
+
     public static readonly SystemFile LynxBios = new("lynxBIOS", GameSystem.lynx, "Boot ROM (lynxboot.img)",
         "Not needed: Kestrel Lab includes a replacement. The original (512 bytes) is closer to the real console.");
 
@@ -148,7 +155,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         FmTownsRoms, BbcMicroRoms, X16Rom, P2000tRoms, BkRoms, EnterpriseRoms, Ti83Rom,
     };
 
-    public static readonly SystemFile[] All = new[] { Ps2Bios, Ps3Firmware, XboxBios, XboxMcpx, XboxHdd, VitaFirmware, WiiUKeys, SwitchKeys, SwitchTitleKeys, SwitchFirmware, N3dsKeys, N3dsSeeds, DsBios, Ps1Bios, GbaBios, DreamcastBios, LynxBios, PceSystemCard, SaturnBios }
+    public static readonly SystemFile[] All = new[] { Ps2Bios, Ps3Firmware, XboxBios, XboxMcpx, XboxHdd, VitaFirmware, WiiUKeys, SwitchKeys, SwitchTitleKeys, SwitchFirmware, N3dsKeys, N3dsSeeds, DsBios, Ps1Bios, GbaBios, DreamcastBios, MasterSystemBios, GameGearBios, LynxBios, PceSystemCard, SaturnBios, FdsBios }
         .Concat(Later).ToArray();
 
     /// Recommended rather than needed: games run without it, but better with it (SystemFile.need .recommended).
@@ -168,7 +175,7 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
         (GameSystem.xbox360, "No files needed for Xbox 360 games."),
         (GameSystem.psp, "No files needed: the PSP's system files come with Kestrel Lab."),
         (GameSystem.segaCD, "No BIOS needed: the Mega CD core starts games without one."),
-        (GameSystem.masterSystem, "No files needed for Master System, Game Gear or SG-1000 games."),
+        (GameSystem.sg1000, "No files needed for SG-1000 games."),
         (GameSystem.atari2600, "No files needed for Atari 2600 games."),
         (GameSystem.virtualBoy, "No files needed for Virtual Boy games."),
         (GameSystem.ngp, "No files needed for Neo Geo Pocket games."),
@@ -238,6 +245,9 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
                 "gbaBIOS" => In(Root, n => n.Equals("gba_bios.bin", StringComparison.OrdinalIgnoreCase)),
                 "dcBIOS" => In(DreamcastFolder, n => n is "dc_boot.bin" or "dc_flash.bin"),
                 "lynxBIOS" => In(Root, n => n.Equals("lynxboot.img", StringComparison.OrdinalIgnoreCase)),
+                "masterSystemBIOS" => In(Root, n => n.Equals("bios.sms", StringComparison.OrdinalIgnoreCase)),
+                "gameGearBIOS" => In(Root, n => n.Equals("bios.gg", StringComparison.OrdinalIgnoreCase)),
+                "fdsBIOS" => In(Root, n => n.Equals("disksys.rom", StringComparison.OrdinalIgnoreCase)),
                 "pceCD" => In(Root, n => PceCards.Contains(n.ToLowerInvariant())),
                 "saturnBIOS" => In(Root, n => SaturnNames.Contains(n.ToLowerInvariant())),
                 // The arcade's neogeo.zip serves the Neo Geo too.
@@ -331,6 +341,17 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             case "lynxBIOS":
                 if (size != 512) throw new InvalidDataException($"{name} isn't a Lynx boot ROM. That dump is exactly 512 bytes.");
                 return Copy(path, Root, "lynxboot.img");
+            case "masterSystemBIOS":
+                // Master System boot ROMs are 8 KB to 256 KB (the larger ones carry a built-in game).
+                if (size is < 8 * 1024 or > 256 * 1024 || size % (8 * 1024) != 0)
+                    throw new InvalidDataException($"{name} isn't a Master System BIOS. Those dumps are 8 KB to 256 KB.");
+                return Copy(path, Root, "bios.sms");
+            case "gameGearBIOS":
+                if (size != 1024) throw new InvalidDataException($"{name} isn't a Game Gear BIOS. That dump is exactly 1 KB.");
+                return Copy(path, Root, "bios.gg");
+            case "fdsBIOS":
+                if (size != 8 * 1024) throw new InvalidDataException($"{name} isn't the Disk System BIOS. That dump is exactly 8 KB.");
+                return Copy(path, Root, "disksys.rom");
             case "pceCD":
                 if (size is not (256 * 1024 or 256 * 1024 + 512))
                     throw new InvalidDataException($"{name} isn't a PC Engine System Card. That dump is 256 KB.");
@@ -798,6 +819,10 @@ public sealed record SystemFile(string Id, GameSystem System, string Title, stri
             if (Models.NeoGeoBios.NameOf(path, cd: false, byContents: false) != null) return NeoGeoBios;
             if (ArcadeSets.IsDisc(path)) return ArcadeSets.IsDiscInPlace(path) ? null : ArcadeBios;
             if (ext == ".img" && lower == "lynxboot") return size == 512 ? LynxBios : null;
+            // The iPhone's BIOSDrop names: bios.sms, bios.gg and disksys.rom.
+            if (lower == "bios" && ext == ".sms") return size is >= 8 * 1024 and <= 256 * 1024 && size % (8 * 1024) == 0 ? MasterSystemBios : null;
+            if (lower == "bios" && ext == ".gg") return size == 1024 ? GameGearBios : null;
+            if (lower == "disksys" && ext == ".rom") return size == 8 * 1024 ? FdsBios : null;
             if (ext == ".txt" && lower == "aes_keys" && size < 1 << 20) return N3dsKeys;
             // PS Vita updates (PSVUPDAT, and the font package PSP2UPDAT) by name: they are as large as the PS3's.
             if (ext == ".pup" && (lower.StartsWith("psvupdat", StringComparison.Ordinal) || lower.StartsWith("psp2updat", StringComparison.Ordinal))) return VitaFirmware;

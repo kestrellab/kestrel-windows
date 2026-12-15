@@ -19,6 +19,10 @@ public sealed class HomeView : IPage
     private bool _favorites;
     private Guid? _collection;
     private string? _genre, _year, _developer;
+    /// The players filter: a number of players, 4 meaning four or more.
+    private int? _players;
+    private bool InPlayers(Game game) => _players == null || game.Players is int count && (_players >= 4 ? count >= 4 : count == _players);
+    private static string PlayersLabel(int count) => count == 1 ? "1 player" : count >= 4 ? "4 or more players" : $"{count} players";
 
     private bool InYear(Game game) => _year == null || game.ReleaseYear is int year && (_year == year.ToString() || _year == year / 10 * 10 + "s");
     private string _query = "";
@@ -103,6 +107,7 @@ public sealed class HomeView : IPage
             .Where(game => !_favorites || game.IsFavorite)
             .Where(game => _genre == null || string.Equals(game.Genre, _genre, StringComparison.CurrentCultureIgnoreCase))
             .Where(InYear)
+            .Where(InPlayers)
             .Where(game => _developer == null || string.Equals(game.Developer, _developer, StringComparison.CurrentCultureIgnoreCase))
             .Where(game => _query.Length == 0 || game.DisplayTitle.Contains(_query, StringComparison.CurrentCultureIgnoreCase)).ToList();
         if (_app.Settings.GroupVersions) games = DiscSets.OnePerGame(games);
@@ -233,6 +238,16 @@ public sealed class HomeView : IPage
         Filter("Any genre", library.GenresInLibrary, _genre, value => _genre = value);
         Filter("Any year", library.YearsInLibrary, _year, value => _year = value);
         Filter("Any developer", library.DevelopersInLibrary, _developer, value => _developer = value);
+        // Players (the iPhone's filter by number of players).
+        var playerCounts = library.Shown.Select(g => g.Players).OfType<int>().Where(p => p > 0).Select(p => Math.Min(p, 4)).Distinct().OrderBy(p => p).ToList();
+        Filter("Any number of players", playerCounts.Select(PlayersLabel).ToList(), _players is int wanted ? PlayersLabel(wanted) : null,
+            value => _players = value == null ? null : playerCounts.First(p => PlayersLabel(p) == value));
+        if (_genre != null || _year != null || _developer != null || _players != null)
+        {
+            var clear = new Button { Content = "Clear filters", VerticalAlignment = VerticalAlignment.Center };
+            clear.Click += (_, _) => { _genre = _year = _developer = null; _players = null; Refresh(); };
+            tools.Children.Add(clear);
+        }
         sort.Margin = new Thickness(0);
         if (!_newly) tools.Children.Add(sort);
         heading.Children.Add(tools);
@@ -252,6 +267,8 @@ public sealed class HomeView : IPage
             if (!_app.Locked) chip.ContextMenu = CollectionMenu(list).With(m => m.Tag = chosen.Name);
             chips.Children.Add(chip);
         }
+        // A new collection from the library (the iPhone's "New collection" chip).
+        if (!_app.Locked) chips.Children.Add(Chip("+ New collection", false, () => _ = NewCollectionAsync()));
         var counts = shown.GroupBy(g => g.System).ToDictionary(g => g.Key, g => g.Count());
         foreach (var system in library.SystemsInLibrary)
         {
@@ -341,7 +358,23 @@ public sealed class HomeView : IPage
         favorite.Click += (_, _) => _app.Library.ToggleFavorite(game);
         var remove = new MenuItem { Header = "Remove from library" };
         remove.Click += (_, _) => _app.Library.Remove(game);
-        return new ContextMenu { Items = { favorite, CollectionsItem(_app, game), remove } };
+        // Rename and Change system, as the iPhone's library menu has them.
+        var rename = new MenuItem { Header = "Rename…" };
+        rename.Click += (_, _) => _ = _app.RenameAsync(game);
+        var change = new MenuItem { Header = "Change system…" };
+        change.Click += (_, _) => _ = _app.ChangeConsoleAsync(game);
+        return new ContextMenu { Items = { favorite, CollectionsItem(_app, game), rename, change, remove } };
+    }
+
+    private async System.Threading.Tasks.Task NewCollectionAsync()
+    {
+        if (await TextPrompt.AskAsync(_app.Window, "New collection", "A name for the new list") is string name && name.Trim().Length > 0
+            && _app.Library.CreateCollection(name.Trim()) is { } list)
+        {
+            Clear();
+            _collection = list.Id;
+            Refresh();
+        }
     }
 
     /// "Collections" in a game's menu: a tick for each list the game is in, and a new list (the iPhone's CollectionMenu).
@@ -473,7 +506,7 @@ public sealed class HomeView : IPage
         if (command == PadCommand.back)
         {
             if (_query.Length > 0) { _search.Text = ""; return; }
-            if (_system != null || _newly || _favorites || _collection != null || _genre != null || _year != null || _developer != null) { Clear(); _genre = _year = _developer = null; Refresh(); }
+            if (_system != null || _newly || _favorites || _collection != null || _genre != null || _year != null || _developer != null || _players != null) { Clear(); _genre = _year = _developer = null; _players = null; Refresh(); }
             return;
         }
         if (_zone == Zone.deck && (_deck.Games.Count == 0 || _query.Length > 0)) _zone = _chips.Count > 0 ? Zone.chips : Zone.bar;

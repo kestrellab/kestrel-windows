@@ -7,8 +7,10 @@ using Kestrel.Emulation;
 namespace Kestrel.Models;
 
 /// One MAME ROM set the arcade core can run, from arcade_games.json (the iPhone app's Tools/arcade/make_game_list.py,
-/// made from MAME's own game list for the drivers built into the core).
-public sealed record ArcadeSet(string Title, string? Parent, string? Bios, bool IsGame, string[] Devices, uint[] Crcs, string[] Discs, string[] Undumped);
+/// made from MAME's own game list for the drivers built into the core). Status is MAME's driver status: g good, i imperfect,
+/// p preliminary (not fully working).
+public sealed record ArcadeSet(string Title, string? Parent, string? Bios, bool IsGame, string[] Devices, uint[] Crcs, string[] Discs, string[] Undumped,
+    string? Status = null);
 
 /// Arcade ROM sets: MAME's, and those of Sega's NAOMI and Sammy's Atomiswave, which Flycast runs (the iPhone's
 /// ArcadeSets, ArcadeDisks and NaomiSets).
@@ -31,7 +33,7 @@ public static class ArcadeSets
             string? Text(string key) => item.Value.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
             string[] Words(string key) => Text(key)?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
             sets[item.Name] = new ArcadeSet(Text("t") ?? item.Name, Text("p"), Text("b"), Text("x") == null, Words("d"),
-                Words("c").Select(crc => Convert.ToUInt32(crc, 16)).ToArray(), Words("h"), Words("u"));
+                Words("c").Select(crc => Convert.ToUInt32(crc, 16)).ToArray(), Words("h"), Words("u"), Text("s"));
         }
         return (json.RootElement.GetProperty("mame").GetString() ?? "", sets);
     });
@@ -422,6 +424,36 @@ public static class ArcadeSets
             return lines.Count == 0 ? null : string.Join(" ", lines);
         }
         catch (Exception error) { Log.Write($"arcade: {Path.GetFileName(game.Path)}: {error.Message}"); return null; }
+    }
+
+    /// The BIOS and device sets (neogeo, qsound_hle...) an arcade game needs that aren't beside it or in System files,
+    /// for the game page's "Add BIOS…". Empty when none are missing.
+    public static List<string> MissingSupport(Game game)
+    {
+        if (game.System != GameSystem.arcade) return new List<string>();
+        try
+        {
+            if (Name(game.Path) is not string name) return new List<string>();
+            return Needs(name).Where(set => !Sets[set].IsGame && Find(set, game.Path) == null).ToList();
+        }
+        catch (Exception) { return new List<string>(); }
+    }
+
+    /// The game page's notes for an arcade game (the iPhone's arcadeNotice): a light gun game's hint, and MAME's own
+    /// marks for a driver that isn't finished. Empty for a set MAME runs well with a joystick.
+    public static List<string> Notes(Game game)
+    {
+        var notes = new List<string>();
+        try
+        {
+            // The gun list is LightGuns' (MAME's lightgun sets and the NAOMI and Atomiswave gun games).
+            if (LightGuns.Uses(game)) notes.Add("Light gun: click the picture to shoot there. Right-click to reload.");
+            if (game.System != GameSystem.arcade || Name(game.Path) is not string name || !Sets.TryGetValue(name, out var set)) return notes;
+            if (set.Status == "i") notes.Add("MAME marks this game's emulation as imperfect: some of its sound or graphics may be wrong.");
+            if (set.Status == "p") notes.Add("MAME lists this game as not fully working yet.");
+        }
+        catch (Exception) { }
+        return notes;
     }
 
     /// The message for an arcade game the core couldn't start.
