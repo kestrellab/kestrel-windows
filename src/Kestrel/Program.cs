@@ -150,6 +150,12 @@ public static class Program
             // exported and imported back (ConsoleSaves, the package check). Needs KESTREL_DATA_FOLDER set to a throwaway folder.
             return Kestrel.Emulation.ConsoleSaves.SelfCheck(args[1]);
         }
+        if (args.Length > 1 && args[0] == "--save-import-check")
+        {
+            // `KestrelLab.exe --save-import-check <report.txt>`: made-up saves from other emulators scanned, matched,
+            // converted and imported (SaveImport). Needs KESTREL_DATA_FOLDER set to a throwaway folder.
+            return Kestrel.Models.SaveImport.SelfCheck(args[1]);
+        }
         if (args.Length > 4 && args[0] == "--saves")
         {
             // `KestrelLab.exe --saves units|export|import <game file> <zip> <report.txt>`: a library game's saves.

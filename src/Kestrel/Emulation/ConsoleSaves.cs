@@ -100,6 +100,18 @@ public static class ConsoleSaves
             case GameSystem.ps3:
                 foreach (var folder in Folders(Path.Combine(Emulator("RPCS3"), "dev_hdd0", "home", "00000001", "savedata"), id + "*")) yield return folder;
                 break;
+            case GameSystem.n3ds when N3dsSaves.TitleId(game) is ulong n3dsTitle:
+                // Azahar's virtual SD card: the title's save (title\<high>\<low>, its data folder inside) unless the game
+                // is installed there (its content would come too), and its extra data's files.
+                var n3dsFolder = N3dsSaves.TitleFolder(n3dsTitle);
+                if (Directory.Exists(Path.Combine(n3dsFolder, "data")) && !Directory.Exists(Path.Combine(n3dsFolder, "content"))) yield return n3dsFolder;
+                if (N3dsSaves.ExtDataFolder(n3dsTitle, game.Path) is string n3dsExtra)
+                {
+                    var archive = Path.GetDirectoryName(n3dsExtra)!;
+                    foreach (var file in Directory.EnumerateFiles(archive, "*", SearchOption.AllDirectories))
+                        if (Path.GetRelativePath(archive, file).Split(Path.DirectorySeparatorChar)[0] is "user" or "boss" or "metadata" or "icon") yield return file;
+                }
+                break;
             case GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 when ulong.TryParse(id, System.Globalization.NumberStyles.HexNumber, null, out var program):
                 foreach (var folder in RyujinxSaves(program)) yield return folder;
                 foreach (var folder in LichiiSaves(id)) yield return folder;
@@ -457,6 +469,53 @@ public static class ConsoleSaves
             Expect(!Directory.EnumerateFileSystemEntries(AppPaths.Root, "*.before-import", SearchOption.AllDirectories).Any()
                 && Read("Saves/User/GC/USA/Card A/01-GXXE-Other.gci") == "another game", "nothing is left over and other saves are untouched");
             Expect(SfoValue(Sfo("TITLE_ID", "BLUS30443"), "TITLE_ID") == "BLUS30443", "a PARAM.SFO's title ID is read");
+
+            // A 3DS cartridge image (NCSD, its title ID at 0x108): its save in Azahar's SD card is found by the title ID,
+            // exported as a Checkpoint folder and imported back, and its extra data is found by the ID's middle.
+            var cart = new byte[0x200];
+            "NCSD"u8.CopyTo(cart.AsSpan(0x100));
+            BitConverter.GetBytes(0x0004000000055D00UL).CopyTo(cart, 0x108);
+            Directory.CreateDirectory(Full("Games"));
+            File.WriteAllBytes(Full("Games/Pokemon X.3ds"), cart);
+            var n3ds = new Game { Title = "Pokemon X", System = GameSystem.n3ds, Path = Full("Games/Pokemon X.3ds") };
+            Expect(N3dsSaves.TitleId(n3ds) == 0x0004000000055D00UL, "a 3DS cartridge's title ID is read");
+            var zeros = new string('0', 32);
+            var sd = $"Saves/Azahar/sdmc/Nintendo 3DS/{zeros}/{zeros}";
+            Put(sd + "/title/00040000/00055d00/data/00000001/main", "pokedex 1");
+            Put(sd + "/extdata/00000000/0000055D/user/shared", "shared 1");
+            Put(sd + "/extdata/00000000/0000055D/user.before-import/shared", "old");
+            var n3dsUnits = UnitsOf(n3ds);
+            Expect(n3dsUnits.Contains(sd + "/title/00040000/00055d00") && n3dsUnits.Contains(sd + "/extdata/00000000/0000055D/user/shared")
+                && !n3dsUnits.Any(u => u.Contains("before-import")), "a 3DS game's save and extra data are found by its title ID");
+            Expect(N3dsSaves.HasSave(0x0004000000055D00UL) && N3dsSaves.InstalledUpdate(0x0004000000055D00UL) == null, "the 3DS save is there, no update installed");
+            var exported = N3dsSaves.ExportSave(0x0004000000055D00UL, "Pokemon X", AppPaths.Ensure(Full("exports")));
+            Put(sd + "/title/00040000/00055d00/data/00000001/main", "pokedex 2");
+            N3dsSaves.ImportSave(exported, 0x0004000000055D00UL);
+            Expect(Read(sd + "/title/00040000/00055d00/data/00000001/main") == "pokedex 1" && Path.GetFileName(exported) == "Pokemon X save",
+                "a 3DS save goes out as a Checkpoint folder and comes back");
+            var extraOut = N3dsSaves.ExportExtData(0x0004000000055D00UL, n3ds.Path, "Pokemon X", Full("exports"));
+            Put(sd + "/extdata/00000000/0000055D/user/shared", "shared 2");
+            N3dsSaves.ImportExtData(extraOut, 0x0004000000055D00UL, n3ds.Path);
+            Expect(Read(sd + "/extdata/00000000/0000055D/user/shared") == "shared 1", "3DS extra data goes out and comes back");
+            Put(sd + "/title/0004000e/00055d00/content/00000000.app", "update");
+            Expect(N3dsSaves.InstalledUpdate(0x0004000000055D00UL) != null, "an installed update is seen");
+
+            // A GameCube save imported into the region and card chosen, and replaced only when asked.
+            var gciBytes = new byte[64 + 0x2000];
+            Encoding.ASCII.GetBytes("GM4E01").CopyTo(gciBytes, 0);
+            Encoding.ASCII.GetBytes("MarioKart").CopyTo(gciBytes, 8);
+            gciBytes[57] = 1;
+            File.WriteAllBytes(Full("kart.gci"), gciBytes);
+            var first = GameCubeCard.Prepare(Full("kart.gci"), "GM4E01", "EUR", "Card B");
+            Expect(!first.ReplacesSave, "a new GameCube save replaces nothing");
+            GameCubeCard.Install(first, "GM4E01", replacing: false);
+            Expect(File.Exists(Full("Saves/User/GC/EUR/Card B/01-GM4E-MarioKart.gci")), "it goes to the chosen region and card");
+            var again = GameCubeCard.Prepare(Full("kart.gci"), "GM4E01", "EUR", "Card B");
+            Expect(again.ReplacesSave, "the same save again would replace it");
+            string? gcRefusal = null;
+            try { GameCubeCard.Install(again, "GM4E01", replacing: false); } catch (GameCubeCard.Problem error) { gcRefusal = error.Message; }
+            Expect(gcRefusal != null, "it isn't replaced without asking");
+            Expect(GameCubeCard.Entries("GM4E01").Count(e => e.Region == "EUR") == 1, "the card lists the game's save once");
         }
         catch (Exception error) { lines.Add("FAIL  " + error); failed = true; }
         lines.Add(failed ? "FAIL" : "PASS");

@@ -152,6 +152,7 @@ public sealed partial class SettingsView : IPage
         else if (_detail == ControlsPage) BuildControls(form);
         else if (_detail == SystemFilesPage) BuildSystemFiles(form);
         else if (_detail == ManualsPage) BuildManuals(form);
+        else if (_detail == ImportSavesPage) BuildImportSaves(form);
         else if (_detail == AchievementsPage) BuildAchievements(form);
         else if (_detail == HelpPage) BuildHelp(form);
         else if (After(_detail, HelpPrefix) != null) BuildHelpArticle(form);
@@ -576,6 +577,9 @@ public sealed partial class SettingsView : IPage
             Row(_backingUp ? "Backing up…" : "Back up all saves", null, () => _ = BackUpAsync(), Icons.Tray),
             Row("Restore from a backup…", null, () => _ = RestoreBackupAsync(), Icons.Folder),
             Row("Show backups", Chevron(SaveBackup.Existing().Count is var n && n > 0 ? $"{n}" : ""), () => OpenFolder(SaveBackup.Folder), Icons.Folder)));
+        if (Shows("Data")) form.Children.Add(Section(null,
+            "Saves made by other emulators (RetroArch, Dolphin, PPSSPP, DuckStation, melonDS, Citra, Ryujinx and others), from files, a folder or a .zip.",
+            Row(ImportSavesPage, Chevron(""), () => { _detail = ImportSavesPage; _focus = 0; Build(); }, Icons.Tray)));
 
         var padKind = _app.Pad.IsConnected ? _app.Pad.Kind : PadKind.xbox;
         if (Shows("Controls")) form.Children.Add(Section("Controller",
