@@ -67,21 +67,24 @@ public sealed class GameDetailView : IPage
         // between tinted bands; the console's box shape when there's no picture.
         // Settings › Display › Game page artwork: the wide art instead, at its own shape.
         // Automatic: the wide art when the game has a full wide picture (a landscape image, not a cover), else the box art.
-        var wideArt = _app.Settings.DetailArtMode switch
+        // A game's own Cover style (its Artwork menu) wins over Settings'.
+        var style = CoverStyle;
+        var wideArt = style switch
         {
             "wide" => true,
             "automatic" => CoverArt.LoadWide(game) is { PixelSize: { Width: > 0, Height: > 0 } wideSize } && (double)wideSize.Width / wideSize.Height >= 1.5,
             _ => false,
         };
-        var aspect = wideArt ? ArtKind.wide.AspectRatio() : CoverArt.Load(game) is { PixelSize: { Width: > 0, Height: > 0 } size }
+        var tallArt = style == "tall";
+        var aspect = wideArt ? ArtKind.wide.AspectRatio() : (tallArt ? CoverArt.LoadTall(game) : CoverArt.Load(game)) is { PixelSize: { Width: > 0, Height: > 0 } size }
             ? Math.Clamp((double)size.Width / size.Height, 0.5, 1.6)
-            : ArtKind.box.AspectRatio(game.System);
+            : tallArt ? ArtKind.portrait.AspectRatio() : ArtKind.box.AspectRatio(game.System);
         var coverWidth = wideArt ? 520 : Math.Min(400 * aspect, 440);
         var cover = new Border
         {
             Width = coverWidth, Height = coverWidth / aspect,
             CornerRadius = new CornerRadius(14), ClipToBounds = true,
-            Child = new GameArtwork(game, showsTitle: true, showsSystemTag: false, wide: wideArt, exact: true),
+            Child = new GameArtwork(game, showsTitle: true, showsSystemTag: false, wide: wideArt, exact: true, tall: tallArt),
             BorderBrush = KTheme.Tint(0.18), BorderThickness = new Thickness(1),
             BoxShadow = KTheme.Shadow(Colors.Black.Opacity(0.5), 24, 12),
         };
@@ -159,7 +162,7 @@ public sealed class GameDetailView : IPage
                 cells.Children.Add(Focusable(Cell("Achievements", Icons.StarFill), () =>
                     _app.Window.ShowSheet(new AchievementsView(game, () => _app.Window.ShowSheet(new GameDetailView(_app, _game)), _app)), 18, 1.03).Pad(5, 5, 5, 5));
             if (Manuals.Find(game) != null)
-                cells.Children.Add(Focusable(Cell("Manual", Icons.Document), () => Manuals.Open(game), 18, 1.03).Pad(5, 5, 5, 5));
+                cells.Children.Add(Focusable(Cell("Manual", Icons.Document), OpenManual, 18, 1.03).Pad(5, 5, 5, 5));
         }
         else
         {
@@ -241,10 +244,11 @@ public sealed class GameDetailView : IPage
             // Online through community servers (Settings › Playing › Online): this game's own choice.
             if (Emulation.OnlinePlay.ConsoleOf(game.System) != null)
                 cells.Children.Add(Focusable(Cell(Emulation.OnlinePlay.IsOn(game.System, game.Id) ? "Online play · on" : "Online play · off", Icons.Wifi), () => _ = ChooseOnlineAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-            cells.Children.Add(Focusable(Cell("Choose box art", Icons.Photo), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
+            // The Artwork menu (the iPhone's artworkMenu): change any shape, this game's Cover style, back to automatic.
+            cells.Children.Add(Focusable(Cell(_resettingArt ? "Resetting the artwork…" : "Artwork", Icons.Photo), () => _ = ArtworkMenuAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(CoverArt.PathFor(game) != null
                 ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
-                : Focusable(Cell("Find box art", Icons.Search), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
+                : Focusable(Cell("Find box art", Icons.Search), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game, ArtKind.box)), 18, 1.03).Pad(5, 5, 5, 5));
             // The console's buttons and keys (iOS: the game page's Controls row). Xbox 360 and PS3 games use their
             // emulator's own controller settings.
             if (external == null || external.InProcess) cells.Children.Add(Focusable(Cell("Controls", Icons.Controller), () =>
@@ -253,11 +257,15 @@ public sealed class GameDetailView : IPage
                 _app.Window.ShowSheet(settings);
                 settings.Navigate("Controls:" + game.System.RawValue());
             }, 18, 1.03).Pad(5, 5, 5, 5));
-            // The game's manual: opens in Windows' own viewer, or picks one to add.
+            // The game's manual: opens in the reader, or picks one to add (the iPhone's Manual menu).
             if (Manuals.Find(game) != null)
             {
-                cells.Children.Add(Focusable(Cell("Manual", Icons.Document), () => Manuals.Open(game), 18, 1.03).Pad(5, 5, 5, 5));
-                cells.Children.Add(Focusable(Cell("Remove manual", Icons.Close), () => { Manuals.Remove(game); Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
+                cells.Children.Add(Focusable(Cell("Manual", Icons.Document), OpenManual, 18, 1.03).Pad(5, 5, 5, 5));
+                cells.Children.Add(Focusable(Cell("Choose another manual…", Icons.Folder), () => _ = AddManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+                if (Manuals.Chosen(game) != null)
+                    cells.Children.Add(Focusable(Cell("Match by name instead", Icons.Restart), MatchManualByName, 18, 1.03).Pad(5, 5, 5, 5));
+                if (Manuals.HasCopy(game))
+                    cells.Children.Add(Focusable(Cell("Remove manual", Icons.Close), () => { Manuals.Remove(game); Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
             }
             else
             {
@@ -495,6 +503,16 @@ public sealed class GameDetailView : IPage
         if (await _app.ChangeConsoleAsync(_game)) _app.Window.ShowSheet(new GameDetailView(_app, _game));
     }
 
+    private void OpenManual() => ManualReaderView.Open(_app, _game, () => _app.Window.ShowSheet(new GameDetailView(_app, _game)));
+
+    /// Forgets the manual chosen for the game: the downloaded one, or a file in the Manuals folder named like the game.
+    private void MatchManualByName()
+    {
+        var now = Manuals.ForgetChoice(_game);
+        _app.Window.ShowToast(now != null ? "Using " + Path.GetFileName(now) : "No manual in the Manuals folder matches this game's name");
+        Rebuild();
+    }
+
     private async Task AddManualAsync()
     {
         var files = await Pick.FilesAsync(_app.Window, new FilePickerOpenOptions
@@ -552,6 +570,59 @@ public sealed class GameDetailView : IPage
         Rebuild();
     }
 
+
+    private static readonly (string key, string title)[] CoverStyles = { ("automatic", "Automatic"), ("wide", "Wide art"), ("box", "Box art"), ("tall", "Tall art") };
+
+    /// This game's Cover style, else Settings'.
+    private string CoverStyle => GamePreferences.For(_game.Id).CoverStyle is string own && CoverStyles.Any(c => c.key == own) ? own : _app.Settings.DetailArtMode;
+
+    private bool _resettingArt;
+
+    private async Task ArtworkMenuAsync()
+    {
+        var own = GamePreferences.For(_game.Id).CoverStyle;
+        var styleTitle = CoverStyles.FirstOrDefault(c => c.key == CoverStyle).title ?? "Automatic";
+        var choices = new List<string> { "Change artwork…", $"Cover style · {styleTitle}{(own == null ? " (as in Settings)" : "")}" };
+        var canReset = CoverArt.HasPicks(_game) && !_resettingArt;
+        if (canReset) choices.Add("Reset to automatic artwork");
+        var picked = await PadList.ChooseAsync(_app.Window, "Artwork", choices, -1, _game.DisplayTitle);
+        if (picked == 0) _app.Window.ShowSheet(new CoverPickerView(_app, _game));
+        else if (picked == 1) await ChooseCoverStyleAsync();
+        else if (picked == 2 && canReset) await ResetArtAsync();
+    }
+
+    private async Task ChooseCoverStyleAsync()
+    {
+        var prefs = GamePreferences.For(_game.Id);
+        var settingsTitle = CoverStyles.FirstOrDefault(c => c.key == _app.Settings.DetailArtMode).title ?? "Automatic";
+        var choices = new[] { $"As in Settings ({settingsTitle})" }.Concat(CoverStyles.Select(c => c.title)).ToList();
+        var chosen = prefs.CoverStyle is string own ? Array.FindIndex(CoverStyles, c => c.key == own) + 1 : 0;
+        var picked = await PadList.ChooseAsync(_app.Window, "Cover style", choices, chosen, _game.DisplayTitle);
+        if (picked < 0) return;
+        prefs.CoverStyle = picked == 0 ? null : CoverStyles[picked - 1].key;
+        prefs.Save(_game.Id);
+        // Wide and tall art are looked up now when the game has none yet.
+        if (CoverStyle is "wide" or "automatic" && CoverArt.NeedsWide(_game, retryMisses: true)) await CoverArt.FetchWideAsync(_game);
+        else if (CoverStyle == "tall" && !File.Exists(CoverArt.PortraitPath(_game)) && !CoverArt.Declined(_game)) await CoverArt.FetchPortraitAsync(_game);
+        ArtChanged();
+    }
+
+    private async Task ResetArtAsync()
+    {
+        _resettingArt = true;
+        Rebuild();
+        int? found;
+        try { found = await CoverArt.ResetAsync(_game); }
+        catch (Exception error) { Models.Log.Write("covers: reset: " + error.Message); found = null; }
+        _resettingArt = false;
+        _app.Window.ShowToast(found switch
+        {
+            null => "Couldn't reach the box art database or SteamGridDB. Your artwork wasn't changed.",
+            0 => "No automatic artwork found; the plain cover is shown.",
+            _ => "Automatic artwork restored.",
+        });
+        ArtChanged();
+    }
 
     private void UsePlainCover()
     {

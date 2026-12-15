@@ -13,7 +13,7 @@ namespace Kestrel.Views;
 /// Save state and Load state, laid out and worded as the iOS GamePauseCard.
 public sealed class PlayerWindow : Window
 {
-    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, undoLoad, screenshot, record, disc, settings, cheats, playerOne, achievements, online, keypad }
+    private enum PauseItem { resume, restart, exit, save, load, speed, rewind, undoLoad, screenshot, record, disc, settings, cheats, playerOne, achievements, online, keypad, manual }
     /// The cheats panel (iOS GameCheatsView): three actions, then the game's cheats.
     private List<GameCheat>? _cheats;
     private int _cheatIndex;
@@ -170,6 +170,7 @@ public sealed class PlayerWindow : Window
         root.Children.Add(_fps);
         WatchAchievements();
         root.Children.Add(_tracker!);
+        root.Children.Add(_challengeRow);
         root.Children.Add(new TvScale(_pauseLayer));
         root.Children.Add(new TvScale(_toast));
         Content = root;
@@ -671,11 +672,19 @@ public sealed class PlayerWindow : Window
 
     /// The pause card's Achievements list while it's open (it takes the card's place and the controller).
     private AchievementsView? _achievementList;
+    /// The game's manual while it's open from the pause card (it takes the card's place and the controller).
+    private ManualReaderView? _manualReader;
 
     // MARK: RetroAchievements (the iPhone's pop-ups, trackers and pause card list)
 
     private readonly TextBlock _trackerText = KTheme.Mono("", 15, FontWeight.Bold);
     private Border? _tracker;
+    /// Challenge badges (the iPhone's): the achievements the game is tracking now, top right, until earned or failed.
+    private readonly StackPanel _challengeRow = new()
+    {
+        Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 20, 20, 0), IsHitTestVisible = false,
+    };
 
     private void WatchAchievements()
     {
@@ -735,6 +744,14 @@ public sealed class PlayerWindow : Window
         var trackers = Achievements.Trackers;
         _trackerText.Text = string.Join("   ", trackers.Select(t => t.Value));
         _tracker.IsVisible = trackers.Count > 0;
+        _challengeRow.Children.Clear();
+        if (_app.Settings.ShowChallengeBadges)
+            foreach (var challenge in Achievements.Challenges)
+                _challengeRow.Children.Add(new Border
+                {
+                    Child = AchievementBadges.Badge(challenge.BadgeUrl, 44), Padding = new Thickness(3), CornerRadius = new CornerRadius(10),
+                    Background = new SolidColorBrush(KTheme.Substrate.Opacity(0.8)),
+                });
     }
 
     private void BuildPauseCard()
@@ -752,6 +769,13 @@ public sealed class PlayerWindow : Window
             _pauseLayer.Children.Clear();
             _pauseLayer.Children.Add(new Border { Background = KTheme.Black(0.55) });
             _pauseLayer.Children.Add(_achievementList.View);
+            return;
+        }
+        if (_manualReader != null)
+        {
+            _pauseLayer.Children.Clear();
+            _pauseLayer.Children.Add(new Border { Background = KTheme.Black(0.7) });
+            _pauseLayer.Children.Add(_manualReader.View);
             return;
         }
         var game = _session.Game;
@@ -982,7 +1006,13 @@ public sealed class PlayerWindow : Window
                 b.Background = KTheme.Tint(0.045);
                 b.Tag = "plain";
             }) : null;
-            actions = UI.VStack(6, resume, heading, top, saves, undoRow, time, capture, keypadRow, discRow, settingsRow, achievementsRow, onlineRow, playerRow, hint);
+            // The game's manual, in the reader over the game (the iPhone's pause menu Manual).
+            Control? manualRow = Manuals.Find(game) != null ? ActionRow(PauseItem.manual, "Manual", Icons.Document).With(b =>
+            {
+                b.Background = KTheme.Tint(0.045);
+                b.Tag = "plain";
+            }) : null;
+            actions = UI.VStack(6, resume, heading, top, saves, undoRow, time, capture, keypadRow, discRow, settingsRow, achievementsRow, onlineRow, playerRow, manualRow, hint);
         }
 
         var content = UI.VStack(12, header, new Border { Height = 1, Background = KTheme.Tint(0.09) }, identity, actions);
@@ -2033,6 +2063,7 @@ public sealed class PlayerWindow : Window
         if (_placedBefore != null) { HandleAdjust(command); return; }
         if (_timeline != null) { _timeline.Handle(command); return; }
         if (_achievementList != null) { _achievementList.Handle(command); return; }
+        if (_manualReader != null) { _manualReader.Handle(command); return; }
         if (_keypadIndex is int key)
         {
             switch (command)
@@ -2147,6 +2178,7 @@ public sealed class PlayerWindow : Window
             PauseItem.achievements => (9, 0),
             PauseItem.online => (10, 0),
             PauseItem.playerOne => (11, 0),
+            PauseItem.manual => (12, 0),
             _ => (8, 1),
         };
         var places = _actionViews.Keys.ToList();
@@ -2160,7 +2192,7 @@ public sealed class PlayerWindow : Window
                 for (var row = r - 1; row >= 0; row--) if (Find(row, c) is PauseItem up) { _selected = up; break; }
                 break;
             case PadCommand.down:
-                for (var row = r + 1; row <= 11; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
+                for (var row = r + 1; row <= 20; row++) if (Find(row, c) is PauseItem down) { _selected = down; break; }
                 break;
             case PadCommand.left: if (Find(r, c - 1) is PauseItem left && Place(left).column < c) _selected = left; break;
             case PadCommand.right: if (Find(r, c + 1) is PauseItem right && Place(right).column > c) _selected = right; break;
@@ -2206,6 +2238,12 @@ public sealed class PlayerWindow : Window
                 break;
             case PauseItem.achievements:
                 _achievementList = new AchievementsView(_session.Game, () => { _achievementList = null; _selected = PauseItem.achievements; BuildPauseCard(); }, live: true);
+                BuildPauseCard();
+                break;
+            case PauseItem.manual:
+                if (Manuals.Find(_session.Game) is not string manual) return;
+                if (!Manuals.ReadsInApp(manual)) { Manuals.Open(_session.Game); return; }
+                _manualReader = new ManualReaderView(_session.Game, manual, () => { _manualReader = null; _selected = PauseItem.manual; BuildPauseCard(); });
                 BuildPauseCard();
                 break;
             case PauseItem.keypad:

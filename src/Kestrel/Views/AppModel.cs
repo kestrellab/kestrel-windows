@@ -347,6 +347,7 @@ public sealed partial class AppModel
         GamePreferences.DefaultAspect = () => Settings.DefaultAspect;
         ApplyMotionSettings();
         ArcadeSets.Library = () => Library.Games.ToList().Where(game => game.System.IsRomSet()).Select(game => game.Path).ToList();
+        Manuals.Library = () => Library.Games.ToList();
         Audio = new MenuAudio(() => Settings.SoundLevel, () => Settings.MusicLevel);
         Audio.SetTrack(Settings.MenuTrack);
         Audio.MusicChanged();
@@ -941,12 +942,74 @@ public sealed partial class AppModel
                     && await CoverArt.FetchWideAsync(game) == CoverArt.Outcome.Found && ++found % 8 == 1) Library.NotifyChanged();
                 if (await Task.Run(() => CoverArt.NeedsPortrait(game, retryMisses: now))
                     && await CoverArt.FetchPortraitAsync(game) == CoverArt.Outcome.Found && ++found % 8 == 1) Library.NotifyChanged();
+                // Banners (panoramic backgrounds) stand in where a game has no wide art.
+                if (!File.Exists(CoverArt.WidePath(game)) && CoverArt.NeedsBanner(game, retryMisses: now)
+                    && await CoverArt.FetchBannerAsync(game) == CoverArt.Outcome.Found && ++found % 8 == 1) Library.NotifyChanged();
             }
             if (found > 0) Library.NotifyChanged();
         }
         catch (Exception error) { Log.Write("covers: " + error.Message); }
         finally { _fetchingCovers = false; }
         if (now) Window.ShowToast(found == 0 ? "No new box art found: games without it have no exact match" : found == 1 ? "Found box art for 1 game" : $"Found box art for {found} games");
+    }
+
+    // MARK: Fetch all artwork again (the iPhone's startArtBatch(.all))
+
+    private System.Threading.CancellationTokenSource? _artBatch;
+    public bool ArtBatchRunning => _artBatch != null;
+    public int ArtBatchDone { get; private set; }
+    public int ArtBatchTotal { get; private set; }
+    /// What the last run did, for Settings › Library › Box art.
+    public string? ArtBatchReport { get; private set; }
+    /// After each game, and when a run starts or ends (on the UI thread).
+    public event Action? ArtBatchChanged;
+
+    public void StopArtBatch() => _artBatch?.Cancel();
+
+    /// Looks every game's art up again, every shape, keeping the art the player picked (CoverArt.RefetchAsync), one game
+    /// at a time, with progress and Stop.
+    public async void FetchAllArtAgain()
+    {
+        if (_artBatch != null) return;
+        var cancel = (_artBatch = new System.Threading.CancellationTokenSource()).Token;
+        var games = Library.Games.Where(g => !CoverArt.Declined(g)).ToList();
+        ArtBatchDone = 0;
+        ArtBatchTotal = games.Count;
+        ArtBatchReport = null;
+        ArtBatchChanged?.Invoke();
+        int found = 0, notFound = 0, unreachable = 0;
+        try
+        {
+            foreach (var game in games)
+            {
+                if (cancel.IsCancellationRequested) break;
+                CoverArt.Refetch result;
+                try { result = await CoverArt.RefetchAsync(game, cancel); }
+                catch (OperationCanceledException) { break; }
+                catch (Exception error) { Log.Write("covers: again: " + error.Message); result = CoverArt.Refetch.Unreachable; }
+                switch (result)
+                {
+                    case CoverArt.Refetch.Found: found++; break;
+                    case CoverArt.Refetch.NotFound: notFound++; break;
+                    default: unreachable++; break;
+                }
+                ArtBatchDone++;
+                if (found % 8 == 1 && result == CoverArt.Refetch.Found) Library.NotifyChanged();
+                ArtBatchChanged?.Invoke();
+            }
+        }
+        finally
+        {
+            static string Games(int n) => n == 1 ? "1 game" : $"{n} games";
+            ArtBatchReport = cancel.IsCancellationRequested
+                ? $"Stopped after {ArtBatchDone} of {ArtBatchTotal}. Found art for {Games(found)}."
+                : games.Count == 0 ? "No games to look up."
+                : found == 0 && notFound == 0 ? "Couldn't reach the box art database or SteamGridDB. Check your connection and try again."
+                : $"Found art for {Games(found)}; {notFound} not found" + (unreachable > 0 ? $"; {Games(unreachable)} not checked (a service wasn't answering)." : ".");
+            _artBatch = null;
+            if (found > 0) Library.NotifyChanged();
+            ArtBatchChanged?.Invoke();
+        }
     }
 
     public async void TidyDriveScanOnce()

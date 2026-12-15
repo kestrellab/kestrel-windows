@@ -139,8 +139,10 @@ public static unsafe partial class Achievements
     /// <summary>
     /// The RC_CONSOLE_* number rcheevos checks a console's games as, for the consoles whose games rcheevos can identify
     /// and that Kestrel Lab plays with a libretro core; null for the rest. The iPhone's table (Mega Drive 1 … PSP 41),
-    /// and the PC's other consoles. Arcade (MAME, FinalBurn sets), NAOMI and Atomiswave are left out: their cores here
-    /// don't give rcheevos their memory. The hosted emulators (Xbox 360, PS3, Switch, Wii U, Vita) aren't libretro cores.
+    /// and the PC's other consoles. Arcade sets (MAME) and Neo Geo cartridges (Geolith) are RetroAchievements' Arcade, 27,
+    /// as on the iPhone: rcheevos hashes a set by its name; MAME offers its main RAM block, which matches many boards'
+    /// sets (written against FinalBurn Neo), not all; Geolith gives the 68000's RAM. NAOMI and Atomiswave are left out.
+    /// The hosted emulators (Xbox 360, PS3, Switch, Wii U, Vita) aren't libretro cores.
     /// </summary>
     public static uint? ConsoleId(GameSystem system) => system switch
     {
@@ -184,6 +186,7 @@ public static unsafe partial class Achievements
         GameSystem.wonderSwan => 53,
         GameSystem.superCassetteVision => 55,
         GameSystem.neoGeoCD => 56,
+        GameSystem.arcade or GameSystem.neoGeo => 27,
         GameSystem.channelF => 57,
         GameSystem.zxSpectrum => 59,
         GameSystem.n3ds => 62,
@@ -352,24 +355,34 @@ public static unsafe partial class Achievements
             generation = ++_generation;
             ApplyPendingHardcore();
         }
-        var file = Utf8(path.Replace('\\', '/'));
         var id = game.Id;
-        _ = Call((done, context) =>
+        // A Neo Geo .neo is identified by its ROM data first; when RetroAchievements doesn't know that, by its file name as
+        // an arcade set ("mslug.neo" as "mslug", which rcheevos hashes by name alone), as on the iPhone.
+        var names = new Queue<string>();
+        names.Enqueue(path);
+        if (console == 27 && Path.GetExtension(path).Equals(".neo", StringComparison.OrdinalIgnoreCase)) names.Enqueue(Path.ChangeExtension(path, ".zip"));
+        void Load(string name)
         {
-            fixed (byte* p = file)
-                Native.LoadGame(console, p, (delegate* unmanaged<uint, void*>)memoryData, (delegate* unmanaged<uint, nuint>)memorySize, done, context);
-        }).ContinueWith(task =>
-        {
-            var (result, message) = task.Result;
-            if (generation != Volatile.Read(ref _generation)) return; // the game stopped meanwhile
-            if (result == Ok) Loaded(id);
-            else
+            var file = Utf8(name.Replace('\\', '/'));
+            _ = Call((done, context) =>
             {
-                // RC_NO_GAME_LOADED (not in RetroAchievements' list) and RC_NOT_FOUND: nothing to check, nothing blocked.
-                _gameUnknown = true;
-                if (result is not (NoGameLoaded or NotFound)) Log.Write($"retroachievements: game load failed: {result} {message}");
-            }
-        }, TaskScheduler.Default);
+                fixed (byte* p = file)
+                    Native.LoadGame(console, p, (delegate* unmanaged<uint, void*>)memoryData, (delegate* unmanaged<uint, nuint>)memorySize, done, context);
+            }).ContinueWith(task =>
+            {
+                var (result, message) = task.Result;
+                if (generation != Volatile.Read(ref _generation)) return; // the game stopped meanwhile
+                if (result == Ok) Loaded(id);
+                else if (result is NoGameLoaded or NotFound && names.Count > 0) Load(names.Dequeue());
+                else
+                {
+                    // RC_NO_GAME_LOADED (not in RetroAchievements' list) and RC_NOT_FOUND: nothing to check, nothing blocked.
+                    _gameUnknown = true;
+                    if (result is not (NoGameLoaded or NotFound)) Log.Write($"retroachievements: game load failed: {result} {message}");
+                }
+            }, TaskScheduler.Default);
+        }
+        Load(names.Dequeue());
         return true;
     }
 

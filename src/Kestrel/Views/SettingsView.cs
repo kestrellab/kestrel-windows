@@ -67,6 +67,10 @@ public sealed partial class SettingsView : IPage
         }
         _root.AttachedToVisualTree += (_, _) => _app.SyncChanged += OnSync;
         _root.DetachedFromVisualTree += (_, _) => _app.SyncChanged -= OnSync;
+        // Settings › Library follows "Fetch all artwork again" as it runs.
+        void OnArt() => Dispatcher.UIThread.Post(UpdateArtBatch);
+        _root.AttachedToVisualTree += (_, _) => _app.ArtBatchChanged += OnArt;
+        _root.DetachedFromVisualTree += (_, _) => _app.ArtBatchChanged -= OnArt;
         // Settings › Manuals follows "find manuals for all games" as it runs.
         void OnManuals() { if (_detail == ManualsPage) Dispatcher.UIThread.Post(UpdateManualSearch); }
         _root.AttachedToVisualTree += (_, _) => ManualSearch.Shared.Changed += OnManuals;
@@ -211,7 +215,7 @@ public sealed partial class SettingsView : IPage
         };
         var tvMode = new ToggleSwitch { IsChecked = settings.TvMode, OnContent = null, OffContent = null };
         tvMode.IsCheckedChanged += (_, _) => { if ((tvMode.IsChecked == true) != settings.TvMode) _app.SetTvMode(tvMode.IsChecked == true); };
-        var artModes = new[] { ("automatic", "Automatic"), ("box", "Box art"), ("wide", "Wide art") };
+        var artModes = new[] { ("automatic", "Automatic"), ("box", "Box art"), ("wide", "Wide art"), ("tall", "Tall art") };
         var pageArt = new ComboBox { ItemsSource = artModes.Select(m => m.Item2).ToArray(), MinWidth = 140,
             SelectedIndex = Math.Max(0, Array.FindIndex(artModes, m => m.Item1 == settings.DetailArtMode)) };
         pageArt.SelectionChanged += (_, _) =>
@@ -223,7 +227,7 @@ public sealed partial class SettingsView : IPage
             if (settings.DetailArt != "box") _app.FetchCovers();
         };
         if (Shows("Display")) form.Children.Add(Section(null,
-            "Home layout: Library is Jump back in above your games; Console grid is a tab for each console with big tiles. A controller, the mouse and the keyboard work in both. Home design has the colour theme, the game tiles and Jump back in, with a preview of your home screen before you apply them. Game page artwork: the cover or the wide art that leads a game's page; Automatic shows the wide art when the game has a full wide picture and the box art when it doesn't. Hiding names shows covers only. TV mode fills the screen and draws everything larger, for playing from the sofa; with a controller, choosing a text box opens an on-screen keyboard in either mode.",
+            "Home layout: Library is Jump back in above your games; Console grid is a tab for each console with big tiles. A controller, the mouse and the keyboard work in both. Home design has the colour theme, the game tiles and Jump back in, with a preview of your home screen before you apply them. Game page artwork: the cover, the wide art or the tall art that leads a game's page; Automatic shows the wide art when the game has a full wide picture and the box art when it doesn't. A game can choose its own in its Artwork menu. Hiding names shows covers only. TV mode fills the screen and draws everything larger, for playing from the sofa; with a controller, choosing a text box opens an on-screen keyboard in either mode.",
             Row("TV mode", tvMode, () => tvMode.IsChecked = !(tvMode.IsChecked == true), Icons.Controller),
             Row("Home layout", layout, () => _app.CycleLayout()),
             Row("Home design", Chevron(KTheme.Palette.Label()), () => { _detail = HomeDesignPage; _focus = 0; Build(); }, Icons.StarFill),
@@ -462,11 +466,21 @@ public sealed partial class SettingsView : IPage
             "Right-click Kestrel Lab's taskbar button for the games you played last.",
             Row("Recent games in the taskbar menu", taskbar, () => taskbar.IsChecked = !(taskbar.IsChecked == true))));
 
+        // Fetch all artwork again: its progress with Stop while it runs, and what it did after.
+        _artLine = KTheme.Body("", 13, opacity: 0.7).With(t => t.TextWrapping = TextWrapping.Wrap);
+        _artBar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, MinHeight = 6 };
+        var artStatus = UI.VStack(6, _artBar, _artLine).Pad(16, 10, 16, 12);
+        _artRunning = _app.ArtBatchRunning;
+        Control artAgain = _app.ArtBatchRunning
+            ? Row("Stop", null, _app.StopArtBatch, Icons.Close)
+            : Row("Fetch all artwork again", null, () => { _app.FetchAllArtAgain(); Build(); }, Icons.Sync);
         if (Shows("Library")) form.Children.Add(Section("Box art",
-            "Covers are looked up by the game's name in the libretro-thumbnails collection on GitHub; only the name is sent. Your own picture wins: put a PNG or JPG with the same name beside the game, or in the Covers folder in the data folder.",
+            "Covers are looked up by the game's name in the libretro-thumbnails collection on GitHub, and wide, portrait and banner art on SteamGridDB; only the name is sent. Your own picture wins: put a PNG or JPG with the same name beside the game, or in the Covers folder in the data folder. Fetching again keeps artwork you picked yourself; a game's Artwork menu can reset it to automatic.",
             Row("Find box art online", covers, () => covers.IsChecked = !(covers.IsChecked == true)),
             Row("Fetch box art now", null, () => _app.FetchCovers(now: true), Icons.Photo),
+            artAgain, artStatus,
             Row("Open the Covers folder", KTheme.Icon(Icons.Folder, 14), () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(CoverArt.Folder) { UseShellExecute = true }))));
+        UpdateArtBatch();
 
         var resume = new ToggleSwitch { IsChecked = settings.ResumeGames, OnContent = null, OffContent = null };
         resume.IsCheckedChanged += (_, _) => { settings.ResumeGames = resume.IsChecked == true; settings.Save(); };
@@ -847,8 +861,29 @@ public sealed partial class SettingsView : IPage
             "Hardcore unlocks count double on your profile. While it's on, save states can be saved but not loaded, and rewind and cheats are off in games RetroAchievements knows. Turning it on during a game starts that game again.",
             Row("Hardcore mode", hardcore, () => hardcore.IsChecked = !(hardcore.IsChecked == true), Icons.StarFill)));
 
+        var badges = new ToggleSwitch { IsChecked = _app.Settings.ShowChallengeBadges, OnContent = null, OffContent = null };
+        badges.IsCheckedChanged += (_, _) => { _app.Settings.ShowChallengeBadges = badges.IsChecked == true; _app.Settings.Save(); };
+        form.Children.Add(Section(null,
+            "Badges for achievements the game is tracking right now, shown at the top of the screen until you earn or fail them.",
+            Row("Show challenge badges", badges, () => badges.IsChecked = !(badges.IsChecked == true), Icons.StarFill)));
+
         form.Children.Add(Section("Consoles",
-            $"RetroAchievements has sets for games on {Achievements.SupportedSystems.Count} of the consoles here: " + string.Join(", ", Achievements.SupportedSystems.Select(s => s.Name())) + ". Arcade and the PC-hosted emulators (Switch, Xbox 360, PS3, Wii U, Vita) have none."));
+            $"RetroAchievements has sets for games on {Achievements.SupportedSystems.Count} of the consoles here: " + string.Join(", ", Achievements.SupportedSystems.Select(s => s.Name())) + ". Arcade games are checked by their MAME set name. The PC-hosted emulators (Xbox 360, PS3, Wii U, Vita and others) have none."));
+    }
+
+    private TextBlock? _artLine;
+    private ProgressBar? _artBar;
+    private bool _artRunning;
+
+    private void UpdateArtBatch()
+    {
+        if (_artLine == null || _artBar == null) return;
+        _artBar.IsVisible = _app.ArtBatchRunning;
+        _artBar.Value = _app.ArtBatchTotal > 0 ? (double)_app.ArtBatchDone / _app.ArtBatchTotal : 0;
+        _artLine.Text = _app.ArtBatchRunning ? $"Looking for artwork · {_app.ArtBatchDone} of {_app.ArtBatchTotal}" : _app.ArtBatchReport ?? "";
+        _artLine.IsVisible = _artLine.Text.Length > 0;
+        // Started or finished: the row turns into Stop, or back.
+        if (_artRunning != _app.ArtBatchRunning) { _artRunning = _app.ArtBatchRunning; if (_detail == null && Shows("Library")) Build(); }
     }
 
     private TextBlock? _manualLine;
@@ -859,25 +894,71 @@ public sealed partial class SettingsView : IPage
     private void BuildManuals(StackPanel form)
     {
         var search = ManualSearch.Shared;
+        // Your manuals (the iPhone's overview): how many games have one, the files in the folder, and the folder.
+        var library = _app.Library.Games.ToList();
+        var matched = library.Count(g => Manuals.Find(g) != null);
+        form.Children.Add(Section("Your manuals",
+            "Put manuals in the Manuals folder of Kestrel Lab's data folder: PDF files, CBZ archives of scanned pages, or pictures. Each goes with the game whose name it matches (\"Super Mario 64 (USA).pdf\" goes with Super Mario 64). A game's page can choose any file instead. Open a manual from the game's page or from the pause menu while playing; PDFs open in Kestrel Lab's reader, at the page you were on.",
+            Labeled("Games with a manual", $"{matched} of {library.Count}"),
+            Labeled("Files in the folder", $"{Manuals.FileCount()}"),
+            Row("Open the Manuals folder", KTheme.Icon(Icons.Folder, 14), () => OpenFolder(Manuals.Folder), Icons.Folder)));
+
+        // Get all missing manuals (the iPhone's ManualBatchSheet): the consoles to look up, roughly how much space it may
+        // take, then the run with Stop.
         var games = ManualSearch.Candidates(_app.Library.Games);
+        var chosen = games.Where(g => !_manualSkipped.Contains(g.System)).ToList();
         _manualLine = KTheme.Body("", 13, opacity: 0.7).With(t => t.TextWrapping = TextWrapping.Wrap);
         _manualBar = new ProgressBar { Minimum = 0, Maximum = 1, Height = 6, MinHeight = 6 };
         var status = UI.VStack(6, _manualBar, _manualLine).Pad(16, 10, 16, 12);
-        Control action = search.IsRunning
-            ? Row("Stop", null, search.Cancel, Icons.Close)
-            : Row(games.Count == 0 ? "Every game has a manual or was looked up" : $"Find manuals for {games.Count} game{(games.Count == 1 ? "" : "s")}", null, () =>
+        var searchRows = new List<Control> { Row("Online search", Chevron(ScreenScraper.IsReady ? "Ready" : "Not set up"), () => { }, Icons.Document) };
+        if (search.IsRunning) searchRows.Add(Row("Stop", null, search.Cancel, Icons.Close));
+        else if (games.Count == 0)
+            searchRows.Add(Labeled("Get all missing manuals", "Every game has a manual or was looked up"));
+        else
+        {
+            foreach (var group in games.GroupBy(g => g.System).OrderBy(g => g.Key.Name(), StringComparer.CurrentCultureIgnoreCase))
             {
-                if (!ScreenScraper.IsReady || games.Count == 0) return;
-                _ = search.RunAsync(games);
+                var system = group.Key;
+                var on = new ToggleSwitch { IsChecked = !_manualSkipped.Contains(system), OnContent = null, OffContent = null };
+                on.IsCheckedChanged += (_, _) =>
+                {
+                    if (on.IsChecked == true) _manualSkipped.Remove(system); else _manualSkipped.Add(system);
+                    Build();
+                };
+                var count = group.Count();
+                searchRows.Add(Row($"{system.Name()} · {count} game{(count == 1 ? "" : "s")}", on, () => on.IsChecked = !(on.IsChecked == true)));
+            }
+            searchRows.Add(Row($"Look up {chosen.Count} game{(chosen.Count == 1 ? "" : "s")}", null, () =>
+            {
+                if (!ScreenScraper.IsReady || chosen.Count == 0) return;
+                _ = search.RunAsync(chosen);
                 Build();
-            }, Icons.Search);
-        form.Children.Add(Section("Online search",
+            }, Icons.Search));
+        }
+        searchRows.Add(status);
+        form.Children.Add(Section("Get all missing manuals",
             ScreenScraper.IsReady
-                ? "Looks up each game without a manual on ScreenScraper by its console, file name, size and checksum, and nothing else. One game at a time, within ScreenScraper's daily allowance. A game's page also has Find manual online. Manuals are kept in the Manuals folder of Kestrel Lab's data folder."
+                ? (games.Count > 0 && !search.IsRunning ? ManualEstimate(chosen.Count) + " " : "")
+                  + "Looks up each game without a manual on ScreenScraper by its console, file name, size and checksum, and nothing else. One game at a time, within ScreenScraper's daily allowance; games it has no manual for aren't asked again for 30 days. A game's page also has Find manual online."
                 : "This copy of Kestrel Lab was built without the ScreenScraper developer login. Add one below to search online.",
-            Row("Online search", Chevron(ScreenScraper.IsReady ? "Ready" : "Not set up"), () => { }, Icons.Document),
-            action, status));
+            searchRows.ToArray()));
         UpdateManualSearch();
+
+        // Downloaded from ScreenScraper: the space they take, and removing them (the player's own manuals stay).
+        var downloaded = Manuals.DownloadedBytes();
+        form.Children.Add(Section("Downloaded from ScreenScraper",
+            "Manuals fetched from ScreenScraper are kept in Manuals › Downloaded. Removing them never touches manuals you added yourself, and they can be fetched again later.",
+            Labeled("Downloaded manuals use", Game.FormatBytes(downloaded)),
+            Row("Remove downloaded manuals", null, async () =>
+            {
+                if (downloaded == 0 || search.IsRunning) return;
+                if (!await TextPrompt.ConfirmAsync(_app.Window, "Remove downloaded manuals?",
+                        "Removes the manuals fetched from ScreenScraper from this PC. Manuals you added yourself stay. You can fetch them again later.",
+                        "Remove downloaded manuals", "Cancel")) return;
+                var removed = await Task.Run(() => Manuals.RemoveDownloaded());
+                _app.Window.ShowToast(removed == 1 ? "Removed 1 downloaded manual" : $"Removed {removed} downloaded manuals");
+                Build();
+            }, Icons.Trash)));
 
         var auto = new ToggleSwitch { IsChecked = _app.Settings.AutoDownloadManuals, OnContent = null, OffContent = null };
         auto.IsCheckedChanged += (_, _) => { _app.Settings.AutoDownloadManuals = auto.IsChecked == true; _app.Settings.Save(); };
@@ -935,6 +1016,12 @@ public sealed partial class SettingsView : IPage
     }
 
     private bool _manualStop;
+    /// Consoles unticked in Get all missing manuals.
+    private readonly HashSet<GameSystem> _manualSkipped = new();
+
+    /// "About N games → roughly X–Y" from the usual 2–20 MB a manual (iOS ManualBatch.estimate).
+    private static string ManualEstimate(int games) =>
+        $"Manuals are usually 2–20 MB each; about {games} game{(games == 1 ? "" : "s")} → roughly {Game.FormatBytes(games * 2_000_000L)}–{Game.FormatBytes(games * 20_000_000L)} (less, since not every game has one).";
 
     /// The iPhone's System files page: what each console can use, whether it's added, and Add / Replace / Remove.
     private void BuildSystemFiles(StackPanel form)
