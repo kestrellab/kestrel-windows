@@ -1,0 +1,57 @@
+diff --git a/src/emu/machine.cpp b/src/emu/machine.cpp
+index 8468b6d..dd9959e 100644
+--- a/src/emu/machine.cpp
++++ b/src/emu/machine.cpp
+@@ -39,8 +39,32 @@
+ #include <rapidjson/writer.h>
+ #include <rapidjson/stringbuffer.h>
+ 
++#include <cstdlib>
+ #include <ctime>
+ 
++// Kestrel Lab: an online match's clock (docs/online-cores.md, "20 start"), the same on every device of the room.
++// KESTREL_NETPLAY_RTC holds seconds since 1970; set by the app after the C runtime copied the environment, so on
++// Windows it is read from the process itself (GetEnvironmentVariableA), as the other cores' Kestrel switches are.
++#if defined(_WIN32)
++extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char *name, char *buffer, unsigned long size);
++#endif
++static long long kestrel_netplay_rtc()
++{
++#if defined(_WIN32)
++	char value[32];
++	const unsigned long length = GetEnvironmentVariableA("KESTREL_NETPLAY_RTC", value, sizeof(value));
++	if (length == 0 || length >= sizeof(value))
++		return 0;
++	const char *const text = value;
++#else
++	const char *const text = std::getenv("KESTREL_NETPLAY_RTC");
++	if (!text)
++		return 0;
++#endif
++	const long long seconds = std::strtoll(text, nullptr, 10);
++	return seconds > 0 ? seconds : 0;
++}
++
+ #if defined(__EMSCRIPTEN__) && !defined(__LIBRETRO__)
+ #include <emscripten.h>
+ #endif
+@@ -168,6 +192,9 @@ void running_machine::start()
+ 
+ 	// initialize the base time (needed for doing record/playback)
+ 	::time(&m_base_time);
++	// Kestrel Lab: in an online match every device starts from the room's clock
++	if (const long long kestrel_seconds = kestrel_netplay_rtc())
++		m_base_time = time_t(kestrel_seconds);
+ 
+ 	// initialize the input system and input ports for the game
+ 	// this must be done before memory_init in order to allow specifying
+@@ -1360,7 +1387,8 @@ void system_time::set(time_t t)
+ {
+ 	// FIXME: this crashes if localtime or gmtime returns nullptr
+ 	time = t;
+-	local_time.set(*localtime(&t));
++	// Kestrel Lab: in an online match every device's machine keeps universal time, whatever its own time zone
++	local_time.set(*(kestrel_netplay_rtc() ? gmtime(&t) : localtime(&t)));
+ 	utc_time.set(*gmtime(&t));
+ }
+ 
