@@ -187,7 +187,7 @@ public sealed class GameSettingsView : IPage
                 (null, $"Default ({Frames(settings.RunAheadFrames)})"), (0, Frames(0)), (1, Frames(1)), (2, Frames(2)),
             }, _prefs.RunAhead, value => _prefs.RunAhead = value));
         if (CoreChoice.Supports(system))
-            playing.Add(Choice("Core", CoreChoice.Options(system).Select(o => ((string?)o.Core, o.Name))
+            playing.Add(Choice("Core", CoreChoice.Options(_game).Select(o => ((string?)o.Core, o.Name))
                 .Prepend((null, $"Default ({CoreChoice.DefaultTitle(system)})")).ToList(), _prefs.Core, SetCore, rebuild: true));
         if (system is GameSystem.gamecube or GameSystem.wii or GameSystem.psp or GameSystem.n3ds)
             playing.Add(Choice("Graphics", new[] { (false, "OpenGL"), (true, "Vulkan") }, _prefs.OwnCoreOptions.GetValueOrDefault("kestrel_renderer") == "vulkan", vulkan =>

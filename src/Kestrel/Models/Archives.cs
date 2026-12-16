@@ -98,6 +98,42 @@ public static class Archives
         return zip.Entries.Where(entry => !entry.FullName.EndsWith('/')).Select(entry => (entry.FullName, entry.Length)).ToList();
     }
 
+    /// The first bytes of the game inside (a cartridge header), read without unpacking it. Null when it can't be read.
+    public static byte[]? GameStart(string archive, int count)
+    {
+        try
+        {
+            if (GameInside(archive) is not { } inside) return null;
+            Stream input;
+            IDisposable owner;
+            if (IsSevenZip(archive))
+            {
+                var seven = SevenZipArchive.OpenArchive(archive);
+                owner = seven;
+                var entry = seven.Entries.FirstOrDefault(e => e.Key == inside.entry);
+                if (entry == null) { seven.Dispose(); return null; }
+                input = entry.OpenEntryStream();
+            }
+            else
+            {
+                var zip = ZipFile.OpenRead(archive);
+                owner = zip;
+                var entry = zip.GetEntry(inside.entry);
+                if (entry == null) { zip.Dispose(); return null; }
+                input = entry.Open();
+            }
+            using (owner)
+            using (input)
+            {
+                var buffer = new byte[count];
+                var read = 0;
+                while (read < count && input.Read(buffer, read, count - read) is var n && n > 0) read += n;
+                return buffer[..read];
+            }
+        }
+        catch (Exception) { return null; }
+    }
+
     private static void Extract(string path, string name, string target)
     {
         if (IsSevenZip(path))

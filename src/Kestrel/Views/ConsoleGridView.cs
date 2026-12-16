@@ -398,7 +398,7 @@ public sealed class ConsoleGridView : IPage
     {
         var system = game.System;
         var own = GamePreferences.For(game.Id).Core;
-        var options = Emulation.CoreChoice.Options(system);
+        var options = Emulation.CoreChoice.Options(game);
         if (own != null && !options.Any(o => o.Core == own)) own = null;
         var item = new MenuItem { Header = "Core" };
         void Add(string? core, string title)

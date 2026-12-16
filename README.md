@@ -58,7 +58,8 @@ never copied: Kestrel Lab plays each file where it already is, and keeps only it
   [kestrel-iphone](https://github.com/kestrellab/kestrel-iphone)).
 - The emulator cores, each built from its own source (see `cores/<core>_libretro.SOURCE.txt` and its licence beside
   it): [Mesen](https://github.com/libretro/Mesen) and [Mesen-S](https://github.com/libretro/Mesen-S) by Sour,
-  [mGBA](https://github.com/mgba-emu/mgba) by endrift, [ClownMDEmu](https://github.com/Clownacy/clownmdemu-libretro)
+  [mGBA](https://github.com/mgba-emu/mgba) by endrift, [PokeDaisy](https://gitlab.com/pokedaisy/pokedaisy)'s companion
+  core for Pokémon games (Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com), [ClownMDEmu](https://github.com/Clownacy/clownmdemu-libretro)
   by Clownacy, [PCSX-ReARMed](https://github.com/libretro/pcsx_rearmed), [melonDS](https://github.com/libretro/melonDS),
   [mupen64plus-next](https://github.com/libretro/mupen64plus-libretro-nx), [Flycast](https://github.com/flyinghead/flycast),
   [PPSSPP](https://github.com/hrydgard/ppsspp), [Dolphin](https://github.com/libretro/dolphin),

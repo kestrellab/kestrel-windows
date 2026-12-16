@@ -29,8 +29,12 @@ public static class CoreChoice
     public static readonly HashSet<string> AlternateCores = new()
     {
         "fceumm_libretro", "nestopia_libretro", "bsnes_libretro", "gpsp_libretro", "gambatte_libretro", "swanstation_libretro",
-        "mednafen_psx_hw_libretro", "desmume_libretro", "geargrafx_libretro", "mednafen_lynx_libretro",
+        "mednafen_psx_hw_libretro", "desmume_libretro", "geargrafx_libretro", "mednafen_lynx_libretro", PokeDaisy.Core,
     };
+
+    /// Cores offered only for the games made for them (Options(game)), never as a console's default nor online: PokeDaisy,
+    /// for Pokémon games.
+    private static readonly HashSet<string> GameOnlyCores = new() { PokeDaisy.Core };
 
     /// Consoles with more than one core in this copy, in Settings' order.
     public static IReadOnlyList<GameSystem> Systems => Consoles.Where(Supports).ToList();
@@ -38,8 +42,18 @@ public static class CoreChoice
     public static bool Supports(GameSystem system) => Options(system).Count > 1;
 
     /// The cores this copy has for a console, the automatic pick's usual core first. Name and Summary are for the player.
+    /// Cores made for some games only (GameOnlyCores) are left out: Options(game) has them.
     public static IReadOnlyList<(string Core, string Name, string Summary)> Options(GameSystem system) =>
-        AllOptions(system).Where(option => Present(option.Core)).ToList();
+        AllOptions(system).Where(option => Present(option.Core) && !GameOnlyCores.Contains(option.Core)).ToList();
+
+    /// The cores a game can choose from: the console's, and those made for this game (PokeDaisy for a Pokémon game).
+    public static IReadOnlyList<(string Core, string Name, string Summary)> Options(Game game) =>
+        AllOptions(game.System).Where(option => Present(option.Core) && (!GameOnlyCores.Contains(option.Core) || MadeFor(option.Core, game))).ToList();
+
+    /// Whether a game has more than one core to choose from.
+    public static bool Supports(Game game) => Options(game).Count > 1;
+
+    private static bool MadeFor(string core, Game game) => core == PokeDaisy.Core ? PokeDaisy.IsCompanionGame(game) : true;
 
     private static (string Core, string Name, string Summary)[] AllOptions(GameSystem system) => system switch
     {
@@ -59,11 +73,13 @@ public static class CoreChoice
             ("mgba_libretro", "mGBA", "Fast and accurate."),
             ("sameboy_libretro", "SameBoy", "The most accurate Game Boy engine, with Super Game Boy borders and colours. A little heavier."),
             ("gambatte_libretro", "Gambatte", "Accurate and very light."),
+            (PokeDaisy.Core, "PokeDaisy", "mGBA with PokeDaisy's companion beside the game: party, Pokédex, map, bag and battle hints, and a widescreen overworld. Click the companion with the mouse. For Pokémon games only, and not for online play: rooms use mGBA. " + PokeDaisy.Attribution + "."),
         },
         GameSystem.gba => new[]
         {
             ("mgba_libretro", "mGBA", "Accurate."),
             ("gpsp_libretro", "gpSP", "Lighter, with its recompiler on a PC; less accurate. Uses its own BIOS unless yours is in System files."),
+            (PokeDaisy.Core, "PokeDaisy", "mGBA with PokeDaisy's companion beside the game: party, Pokédex, map, bag and battle hints, and a widescreen overworld. Click the companion with the mouse. For Pokémon games only, and not for online play: rooms use mGBA. " + PokeDaisy.Attribution + "."),
         },
         GameSystem.nds => new[]
         {
@@ -160,7 +176,7 @@ public static class CoreChoice
     {
         if (!Supports(game.System)) return null;
         var own = (preferences ?? GamePreferences.For(game.Id)).Core;
-        if (own != null && IsOption(game.System, own)) return own;
+        if (own != null && (IsOption(game.System, own) || GameOnlyCores.Contains(own) && Present(own) && MadeFor(own, game))) return own;
         return SystemDefault(game.System);
     }
 
@@ -181,11 +197,11 @@ public static class CoreChoice
         if (ForOnline is { } online && online.Game == game.Id && CanRun(online.Core, file.Value)) return online.Core;
         var automatic = Automatic(game, file);
         if (!Supports(game.System)) return automatic;
-        return Requested(game, preferences) is string chosen && CanRun(chosen, file.Value) ? chosen : automatic;
+        return Requested(game, preferences) is string chosen && CanRun(chosen, file.Value) && MadeFor(chosen, game) ? chosen : automatic;
     }
 
     /// False for a core that can't open this game's file or is missing a BIOS it can't do without.
-    public static bool CanRun(string core, Game game) => CanRun(core, PlayedFile(game));
+    public static bool CanRun(string core, Game game) => CanRun(core, PlayedFile(game)) && MadeFor(core, game);
 
     /// The automatic pick: CoreCatalog's core for the console, the engine a free game or Quake II needs. The Saturn's
     /// follows the iPhone's: Beetle Saturn with the player's BIOS, otherwise (and for .iso images, which it doesn't open)

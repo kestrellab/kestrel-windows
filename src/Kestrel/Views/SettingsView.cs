@@ -761,7 +761,7 @@ public sealed partial class SettingsView : IPage
             helpRows.ToArray()));
 
         if (Shows("About")) form.Children.Add(Section("About",
-            "The update check asks this project's GitHub releases for the newest build and sends nothing else. Update now downloads it, closes Kestrel Lab, puts the new version in place of this one and opens it again; games, saves and settings stay. Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges.",
+            "The update check asks this project's GitHub releases for the newest build and sends nothing else. Update now downloads it, closes Kestrel Lab, puts the new version in place of this one and opens it again; games, saves and settings stay. Kestrel Lab plays games you own. It is free software under the GNU GPL, version 3, based on Texel, and never charges. Its PokeDaisy core: " + Emulation.PokeDaisy.Attribution + ".",
             Labeled("Version", AppVersion.Full),
             Labeled("Archives", Archives.FormatsText),
             Row("Check for updates when Kestrel Lab opens", updates, () => updates.IsChecked = !(updates.IsChecked == true), Icons.Sync),

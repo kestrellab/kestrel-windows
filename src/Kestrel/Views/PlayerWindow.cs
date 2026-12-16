@@ -1900,7 +1900,7 @@ public sealed class PlayerWindow : Window
             SettingRow.sensitivity => $"{_prefs.MotionSensitivity:0.##}×",
             SettingRow.invert => OnOff(_prefs.MotionInvert),
             SettingRow.recenter => "Recenter",
-            SettingRow.core => _prefs.Core is string own && Emulation.CoreChoice.Options(system).Any(o => o.Core == own)
+            SettingRow.core => _prefs.Core is string own && Emulation.CoreChoice.Options(_session.Game).Any(o => o.Core == own)
                 ? Emulation.CoreChoice.Name(own, system) : $"Use default ({Emulation.CoreChoice.DefaultTitle(system)})",
             SettingRow.controls => _app.Controls.ActiveName(_session.Game.System, _session.Game.Id) + " · " + (_app.Pad.IsConnected ? _app.Pad.Kind.Title() : "Keyboard"),
             SettingRow.coreOptions => _prefs.OwnCoreOptions.Count == 0 ? "Defaults" : $"{_prefs.OwnCoreOptions.Count} changed",
@@ -1931,7 +1931,7 @@ public sealed class PlayerWindow : Window
             case SettingRow.core:
             {
                 // The default, then each core this copy has; the game starts on the new one next time.
-                var cores = new string?[] { null }.Concat(Emulation.CoreChoice.Options(system).Select(o => (string?)o.Core)).ToArray();
+                var cores = new string?[] { null }.Concat(Emulation.CoreChoice.Options(_session.Game).Select(o => (string?)o.Core)).ToArray();
                 var current = Math.Max(0, Array.IndexOf(cores, _prefs.Core));
                 _prefs.Core = cores[(current + step + cores.Length) % cores.Length];
                 // For falls back to a core that can run the game, so compare it with what was asked for.

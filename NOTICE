@@ -26,6 +26,12 @@ Mesen-S (libretro)   Super NES                        GPL-3.0          github.co
 mGBA (libretro)      Game Boy, Game Boy Color, GBA    MPL-2.0          github.com/mgba-emu/mgba
                                                                        at 0.10.5 (26b7884bc25a5933960f3cdcd98bac1ae14d42e2)
                                                                        with cores/patches/mgba-0001-*.patch
+PokeDaisy (libretro) A companion for Game Boy, Game  GPL-3.0 with a   gitlab.com/pokedaisy/pokedaisy
+                     Boy Color and GBA Pokemon games  7(b) term        at eba351d61272b13efe396ec53064140047343b02
+                     (an optional core)                                (its libretro core only; mGBA 0.10.5 inside)
+                     Based on PokeDaisy by Lidor Itzhari - https://pokedaisy.com
+                     Copyright (C) 2026 Lidor Itzhari. Its NOTICE, with that attribution term and its third-party
+                     notices, is beside the core: cores\pokedaisy_gbc_libretro.NOTICE.txt.
 ClownMDEmu           Mega Drive, Mega CD              AGPL-3.0         github.com/Clownacy/clownmdemu-libretro
                                                                        at 004044c2cee2b3e3c7452145a40f7b5ea648d8c4
                                                                        with cores/patches/clownmdemu-0001-*.patch
