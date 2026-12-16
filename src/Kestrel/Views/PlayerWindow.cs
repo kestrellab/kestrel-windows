@@ -71,7 +71,9 @@ public sealed class PlayerWindow : Window
     private readonly AspectPanel _screen = new();
     private readonly ScreenEffectOverlay _effect = new();
     private readonly ShaderScreen _shader = new();
-    private readonly BezelPanel _bezel;
+    private readonly BezelPanel? _bezel;
+    /// The Delta skin chosen for this console (Settings › Display › Skins), in place of a bezel; null without one.
+    private readonly SkinPanel? _skin;
     private readonly Grid _pauseLayer = new() { IsVisible = false };
     private readonly Border _toast;
     private readonly TextBlock _toastText;
@@ -165,9 +167,20 @@ public sealed class PlayerWindow : Window
                 },
             });
         }
-        _bezel = new BezelPanel(_screen);
-        _bezel.Load(session.Game);
-        root.Children.Add(_bezel);
+        _skin = SkinPanel.For(session.Game, _prefs, _screen, _gpu == null ? new Func<Bitmap?>(() => _bitmap) : null, _prefs.SmoothPixels,
+            Screens.Primary?.Bounds.Size ?? new PixelSize(1920, 1080));
+        if (_skin != null)
+        {
+            _skin.SetButton = (id, pressed) => { if (!pressed || !_paused) _app.Pad.SetKeyboardButton(id, pressed); };
+            _skin.SetAction = SkinAction;
+            root.Children.Add(_skin);
+        }
+        else
+        {
+            _bezel = new BezelPanel(_screen);
+            _bezel.Load(session.Game);
+            root.Children.Add(_bezel);
+        }
         // Already showing in the launch window, so it carries on without a blink.
         root.Children.Add(_loading = new GameLoadingView(session.Game, immediate: true));
         root.Children.Add(_badge);
@@ -204,7 +217,7 @@ public sealed class PlayerWindow : Window
             if (!_session.SupportsNetplay) ShowToast("This game can't be played online on this emulator");
             else if (_session.Netplay == null) await ToggleOnlineAsync();
         };
-        Deactivated += (_, _) => { _app.Pad.ClearKeyboard(); LibretroCore.Computer.ReleaseAll(); };
+        Deactivated += (_, _) => { _skin?.ReleaseAll(); _app.Pad.ClearKeyboard(); LibretroCore.Computer.ReleaseAll(); };
         _session.MenuRequested += () => Dispatcher.UIThread.Post(() => { if (!_paused) Pause(); });
         void Stopped() => Dispatcher.UIThread.Post(() =>
         {
@@ -235,25 +248,25 @@ public sealed class PlayerWindow : Window
         // An arcade light-gun game shows a crosshair: the mouse is the gun (AimGun).
         var gun = _session.Core.UsesLightgun;
         var usesPointer = _session.Game.System is GameSystem.nds or GameSystem.n3ds or GameSystem.wii or GameSystem.wiiu or GameSystem.ti83
-            || _computerMouse || gun;
+            || _computerMouse || gun || _skin is { HasButtons: true };
         Cursor = gun ? new Cursor(StandardCursorType.Cross) : usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
         PointerMoved += (_, e) =>
         {
             Cursor = _paused ? Cursor.Default : gun ? new Cursor(StandardCursorType.Cross) : usesPointer ? Cursor.Default : new Cursor(StandardCursorType.None);
             if (gun) AimGun(e.GetPosition(_image), PointerUpdateKind.Other);
-            UpdatePointer(e.GetPosition(_image), null);
+            UpdatePointer(PicturePoint(e), null);
             MoveComputerMouse(e.GetPosition(this));
         };
         PointerPressed += (_, e) =>
         {
             if (gun) AimGun(e.GetPosition(_image), e.GetCurrentPoint(this).Properties.PointerUpdateKind);
-            UpdatePointer(e.GetPosition(_image), e.GetCurrentPoint(this).Properties.IsLeftButtonPressed);
+            UpdatePointer(PicturePoint(e), e.GetCurrentPoint(this).Properties.IsLeftButtonPressed);
             SetComputerMouseButtons(e.GetCurrentPoint(this).Properties);
         };
         PointerReleased += (_, e) =>
         {
             if (gun) AimGun(e.GetPosition(_image), e.GetCurrentPoint(this).Properties.PointerUpdateKind);
-            UpdatePointer(e.GetPosition(_image), false);
+            UpdatePointer(PicturePoint(e), false);
             SetComputerMouseButtons(e.GetCurrentPoint(this).Properties);
         };
         PointerExited += (_, _) => { LibretroCore.PointerX = LibretroCore.PointerY = -0x8000; LibretroCore.PointerDown = false; LightGun.Release(); };
@@ -313,6 +326,7 @@ public sealed class PlayerWindow : Window
             }
             if (!SteadyAspect) _screen.Aspect = _prefs.AspectRatio ?? core.AspectRatio;
             _image.InvalidateVisual();
+            _skin?.FrameChanged();
             _shader.Push(core.Frame, width, height);
             if (_glow is { IsVisible: true } && DateTime.UtcNow - _glowAt >= TimeSpan.FromMilliseconds(100)) SampleGlow(core.Frame, width, height);
         }
@@ -548,6 +562,29 @@ public sealed class PlayerWindow : Window
     }
 
     /// The mouse as libretro's pointer: its place on the picture, and the left button.
+    /// Where the mouse is over the game picture; with a DS skin's screens cut apart, over its touch screen (SkinPanel).
+    private Point PicturePoint(PointerEventArgs e) => _skin?.PicturePoint(e, _image.Bounds.Size) ?? e.GetPosition(_image);
+
+    /// A Delta skin's own buttons (SkinPanel): the menu, and fast-forward and rewind while held.
+    private void SkinAction(DeltaSkin.SkinAction action, bool pressed)
+    {
+        switch (action)
+        {
+            case DeltaSkin.SkinAction.menu:
+                if (pressed && !_paused) Pause();
+                break;
+            case DeltaSkin.SkinAction.fastForward:
+                _session.FastForwardHeld = pressed && !_paused;
+                break;
+            case DeltaSkin.SkinAction.toggleFastForward:
+                if (pressed && !_paused) _session.FastForwardHeld = !_session.FastForwardHeld;
+                break;
+            case DeltaSkin.SkinAction.rewind:
+                _session.RewindHeld = pressed && !_paused;
+                break;
+        }
+    }
+
     private void UpdatePointer(Point position, bool? down)
     {
         var size = _image.Bounds.Size;

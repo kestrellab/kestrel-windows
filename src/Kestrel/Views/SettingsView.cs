@@ -157,6 +157,7 @@ public sealed partial class SettingsView : IPage
         else if (_detail == CommunityPage) BuildCommunityServers(form);
         else if (_detail == OnlineGuidePage) BuildOnlineGuide(form);
         else if (_detail == HomeDesignPage) BuildHomeDesign(form);
+        else if (_detail == SkinsPage) BuildSkins(form);
         else if (_detail == ControlsPage) BuildControls(form);
         else if (_detail == SystemFilesPage) BuildSystemFiles(form);
         else if (_detail == ManualsPage) BuildManuals(form);
@@ -353,6 +354,9 @@ public sealed partial class SettingsView : IPage
             "How the two screens are arranged: stacked one above the other, the top screen large with the touch screen beside it, both side by side at the same size, or (3DS) the touch screen at the top right of the large top screen. The wide ones suit a wide monitor. The mouse is the stylus wherever the touch screen is. A game can choose its own layout, and swap its screens, in Game settings or the pause menu.",
             Row("DS", dsLayout, () => dsLayout.SelectedIndex = (dsLayout.SelectedIndex + 1) % dsLayout.ItemCount),
             Row("3DS", n3dsLayout, () => n3dsLayout.SelectedIndex = (n3dsLayout.SelectedIndex + 1) % n3dsLayout.ItemCount)));
+        if (Shows("Display")) form.Children.Add(Section(null,
+            "Your own Delta skins (.deltaskin and .manicskin files): a frame round the game, chosen for each console. Add them here, with Add files, or by dropping them on the window.",
+            Row(SkinsPage, Chevron(SkinSummary()), () => { _detail = SkinsPage; _focus = 0; Build(); }, Icons.Photo)));
 
         var covers = new ToggleSwitch { IsChecked = settings.FetchCovers, OnContent = null, OffContent = null };
         covers.IsCheckedChanged += (_, _) =>

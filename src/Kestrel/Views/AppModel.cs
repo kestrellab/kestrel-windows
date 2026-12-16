@@ -541,6 +541,7 @@ public sealed partial class AppModel
             Patterns = RomIdentifier.KnownExtensions.Concat(Manuals.Extensions)
                 .Concat(new[] { "png", "bin", "rom", "bios", "txt", "dat", "pup", "keys", "srm", "sav", "eep", "sra", "fla", "mcr", "mcd", "dsv", "state", "state1", "state2", "state3", "auto" })
                 .Concat(new[] { "zip", "7z", "rar", "tar", "gz", "tgz", "xz", "txz", "bz2", "tbz", "tbz2" })
+                .Concat(SkinStore.Extensions)
                 .Distinct().Select(ext => "*." + ext).ToList(),
         };
         var files = await Pick.FilesAsync(Window, new FilePickerOpenOptions
@@ -614,6 +615,23 @@ public sealed partial class AppModel
         {
             try { packNotes.Add($"added the HD texture pack for {await Task.Run(() => TexturePacks.Install(pack, null, Library.Games.ToList()))}"); }
             catch (Exception error) { packNotes.Add(error.Message); }
+        }
+        // Delta skins (.deltaskin, .manicskin) go to the Skins folder and are chosen for their consoles, as on iPhone.
+        var skinFiles = files.Where(SkinStore.IsSkinFile).ToList();
+        files = files.Except(skinFiles).ToList();
+        foreach (var file in skinFiles)
+        {
+            try
+            {
+                var skin = await Task.Run(() => SkinStore.Import(file));
+                foreach (var system in skin.Systems) SkinStore.Select(system, skin.Id);
+                packNotes.Add($"added the skin {skin.Name} for {string.Join(" and ", skin.Systems.Select(system => system.Name()))}");
+            }
+            catch (Exception error)
+            {
+                Log.Write($"skins: {Path.GetFileName(file)}: {error.Message}");
+                packNotes.Add(error is SkinStore.ImportException ? error.Message : "That file isn't a skin Kestrel Lab can read.");
+            }
         }
         // Wii U updates and DLC are copied into Cemu; a folder that is one isn't a folder of games.
         var wiiU = await Task.Run(() => folders.SelectMany(Emulation.WiiUContent.FindIn).Distinct(StringComparer.OrdinalIgnoreCase).ToList());

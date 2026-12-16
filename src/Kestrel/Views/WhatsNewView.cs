@@ -15,30 +15,10 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Controller profiles",
-            "Make named button layouts for each console, press a button to assign it, and pick a profile or turn rumble off for one game."),
-        (Icons.Sliders, "More per-game settings",
-            "Each game can have its own performance profile, sound delay, DS and 3DS screen layout, cover style and controller profile. PS2 games get a memory card each."),
-        (Icons.Cloud, "Cloud Sync for more consoles",
-            "Saves from 3DS, Dreamcast, Saturn, Sega CD, Neo Geo, Lynx and more now sync with your phone, with a sync log, Stop sync and Forget a device."),
-        (Icons.SaveState, "Saves in and out",
-            "Import saves from other emulators, export a save state or a memory card, and look through every save on a timeline ending at Now."),
-        (Icons.Folder, "Adding games",
-            "Check new games in a list before they're added. RAR, tar, gzip and password-protected archives open too, and games take their proper names."),
-        (Icons.Search, "Library tools",
-            "Rename and change system from the right-click menu, filter by number of players, start a collection from the library, and search the console list."),
-        (Icons.Play, "Light guns",
-            "Arcade, NAOMI and Atomiswave gun games aim with the mouse: click to shoot, right-click to reload."),
-        (Icons.Document, "Manuals in the app",
-            "Read manuals inside Kestrel Lab, from the game page or the pause menu, turning pages with the controller."),
-        (Icons.Photo, "More artwork",
-            "Banner and tall art, a cover style for each game, and Fetch all artwork again that keeps the art you picked."),
-        (Icons.StarFill, "Achievements",
-            "Challenge badges on screen, Around you on leaderboards, and achievements for arcade and Neo Geo games."),
-        (Icons.Info, "Help and reports",
-            "Searchable help, a Report a problem form with the log attached, a How does it run? card with each game's frame rate, and a card that explains why a game stopped."),
-        (Icons.Sparkle, "Easier to use",
-            "Screen readers name the buttons, and the app follows Windows' animation and text size settings."),
+        (Icons.Photo, "Your own Delta skins",
+            "Add .deltaskin and .manicskin files and the game plays inside the skin's artwork; choose one for each console in Settings › Display › Skins."),
+        (Icons.Controller, "Pokémon companion",
+            "Game Boy, Color and GBA Pokémon games can play on PokeDaisy, a core with a live companion showing your party, Pokédex, map and bag. Choose it in the game's settings."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

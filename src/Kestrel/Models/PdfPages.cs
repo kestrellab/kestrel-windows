@@ -61,8 +61,13 @@ public sealed unsafe class PdfPages : IDisposable
         }
     });
 
-    /// One page as a PNG `width` pixels across (its height in proportion); null when it couldn't be drawn.
-    public Task<byte[]?> RenderAsync(int index, int width) => Run<byte[]?>(() =>
+    /// Windows.UI.Color, as WinRT passes it: alpha, red, green, blue.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinColor { public byte A, R, G, B; }
+
+    /// One page as a PNG `width` pixels across (its height in proportion); null when it couldn't be drawn. `transparent`
+    /// leaves the page's own see-through parts clear instead of on white (skin artwork, SkinImages).
+    public Task<byte[]?> RenderAsync(int index, int width, bool transparent = false) => Run<byte[]?>(() =>
     {
         if (_document == 0 || index < 0 || index >= Count) return null;
         var file = Path.Combine(AppPaths.Ensure(Path.Combine(AppPaths.Root, "Cache", "Manual")), Guid.NewGuid().ToString("N") + ".png");
@@ -80,6 +85,8 @@ public sealed unsafe class PdfPages : IDisposable
             options = Query(inspectable, PdfPageRenderOptions);
             // IPdfPageRenderOptions.put_DestinationWidth (the default encoder is PNG, on white).
             Check(((delegate* unmanaged[Stdcall]<IntPtr, uint, int>)Slot(options, 9))(options, (uint)Math.Clamp(width, 64, 4096)));
+            // IPdfPageRenderOptions.put_BackgroundColor (after the source rect's and the destination size's get and put).
+            if (transparent) Check(((delegate* unmanaged[Stdcall]<IntPtr, WinColor, int>)Slot(options, 13))(options, default));
             // IPdfPage.RenderWithOptionsToStreamAsync.
             Check(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, IntPtr*, int>)Slot(page, 7))(page, stream, options, &action));
             Wait(action);
