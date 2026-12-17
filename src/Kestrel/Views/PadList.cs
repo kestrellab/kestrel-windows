@@ -19,6 +19,8 @@ public sealed class PadList : Window
     private readonly TextBlock _count = KTheme.Body("", 12, opacity: 0.55);
     private IReadOnlyList<Line> _lines = Array.Empty<Line>();
     private int _at, _first;
+    /// The line chosen now (to keep it when the lines are shown again).
+    public int At => _at;
     private Action? _back;
 
     public PadList(Window owner)

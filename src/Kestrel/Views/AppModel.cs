@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 using Kestrel.Controller;
+using Kestrel.Design;
 using Kestrel.Emulation;
 using Kestrel.Models;
 
@@ -1282,6 +1283,13 @@ public sealed partial class AppModel
         IReadOnlyDictionary<string, string> options, Action done)
     {
         for (var i = 0; i < 150 && !session.Finished; i++) await Task.Delay(100);
+        await OpenMatchAsync(game, net, files, clock, options, done, session.CoreName);
+    }
+
+    /// Opens a large console's match: the room's saves in their own folder, the room's options and clock, on `core`.
+    private async Task OpenMatchAsync(Game game, Netplay.NetplaySession net, IReadOnlyDictionary<string, byte[]> files, long clock,
+        IReadOnlyDictionary<string, string> options, Action done, string core)
+    {
         string folder;
         try { folder = await Task.Run(() => PrepareMatchFolder(game, files)); }
         catch (Exception error)
@@ -1296,7 +1304,7 @@ public sealed partial class AppModel
             return;
         }
         Log.Write($"match: {game.DisplayTitle} starts again with {files.Count} saves, clock {clock}");
-        CoreChoice.ForOnline = (game.Id, session.CoreName);
+        CoreChoice.ForOnline = (game.Id, core);
         _match = (new EmulatorSession.MatchStart(folder, options, net, clock), done);
         try { await PlayAsync(game); }
         finally
@@ -1423,6 +1431,8 @@ public sealed partial class AppModel
         try { joined = await Netplay.NetplaySession.JoinAsync(code, Settings.NetplayName); }
         catch (Exception error) { Window.ShowToast("Couldn't join: " + error.Message); return; }
         var wanted = joined.game;
+        // A host with the room lobby: this PC waits there, and opens its game when the host starts.
+        if (joined.session.Lobby) { await JoinLobbyAsync(joined.session, wanted); return; }
         // A kind of room this PC can't play (Android's Game Boy link cable, or a console it doesn't know).
         if (wanted.Link || GameSystems.FromRawValue(wanted.System) is null)
         {
@@ -1432,14 +1442,7 @@ public sealed partial class AppModel
                 : "This room plays a console Kestrel Lab for PC can't play online yet");
             return;
         }
-        // Arcade: by its ROMs (`mame:<set>:<sha256>`, ArcadeSets.OnlineKey), however they are zipped or named.
-        var game = wanted.System == nameof(GameSystem.arcade) && wanted.ContentKey is { } arcadeKey && arcadeKey.StartsWith("mame:", StringComparison.Ordinal)
-            ? await Task.Run(() => Library.Games.Where(g => g.System == GameSystem.arcade && arcadeKey.StartsWith($"mame:{ArcadeSets.Name(g.Path)}:", StringComparison.Ordinal))
-                .FirstOrDefault(g => ArcadeSets.OnlineKey(g) == arcadeKey))
-            : Library.Games.Where(g => g.System.ToString() == wanted.System).FirstOrDefault(g =>
-                (g.Sha256 != null && g.Sha256 == wanted.Sha256)
-                || (g.ContentKey != null && g.ContentKey == wanted.ContentKey)
-                || (string.Equals(g.Title, wanted.Title, StringComparison.OrdinalIgnoreCase) && g.SizeBytes == wanted.SizeBytes));
+        var game = await FindRoomGameAsync(wanted);
         if (game == null)
         {
             await joined.session.DeclineAsync("they don't have the game");
@@ -1455,32 +1458,15 @@ public sealed partial class AppModel
                 Window.ShowToast($"To join, you need the same {game.System.Name()} BIOS as your friend ({string.Join(", ", wanted.Bios.Select(b => b.Name))}) in System files");
                 return;
             }
-            var core = CoreCatalog.CorePath(game) is string dll ? Path.GetFileNameWithoutExtension(dll) : "";
-            // Their core, for this game and this time only, when this PC has it: the player's own choice stays. The
-            // name comes from the other player, so only one this build lists for the console is taken, as our own
-            // string (never a path), and only one that can play online. A host that names its build (another PC, an
-            // iPhone or an Android) needs exactly that build.
+            // A host that names its build (another PC, an iPhone or an Android) needs exactly that build.
             if (wanted.Build == null && Netplay.NetplayBuilds.NeedsBuild(game.System))
             {
                 await joined.session.DeclineAsync("their device needs a newer Kestrel Lab on yours for this console");
                 Window.ShowToast($"Your friend needs a newer Kestrel Lab to play {game.System.Name()} online with you");
                 return;
             }
-            var named = wanted.Build != null ? Netplay.NetplayBuilds.CoreOf(wanted.Build) : wanted.Core;
-            var theirs = CoreChoice.Options(game.System).Select(option => (string?)option.Core).Append(CoreCatalog.CoreName(game.System))
-                .FirstOrDefault(known => known != null && string.Equals(known, named, StringComparison.OrdinalIgnoreCase));
-            // A host playing a core's shared build (PlayStation's interpreter) is joined in that mode: its options come with it.
-            var same = theirs != null && (wanted.Build == null || Netplay.NetplayBuilds.For(theirs) == wanted.Build || Netplay.NetplayBuilds.ForShared(theirs) == wanted.Build);
-            // A host on a core's shared build that runs from a copy of its own (Nintendo 64's mupen64plus_next_online):
-            // this PC loads that copy, with the shared mode's options, for this start only.
-            CoreChoice.SharedForOnline = same && wanted.Build != null && Netplay.NetplayBuilds.SharedDll(theirs!) != null
-                && wanted.Build == Netplay.NetplayBuilds.ForShared(theirs!) ? game.Id : null;
-            if (same && string.Equals(core, theirs, StringComparison.OrdinalIgnoreCase)) break;
-            if (same && EmulatorSession.CanPlayOnline(game.System, theirs) && CoreChoice.CanRun(theirs!, game))
-            {
-                CoreChoice.ForOnline = (game.Id, theirs!);
-                break;
-            }
+            var (fits, theirs) = UseRoomCore(game, wanted);
+            if (fits) break;
             if (wanted.Build == null)
             {
                 await joined.session.DeclineAsync("they don't have the emulator core it's played with");
@@ -1515,6 +1501,156 @@ public sealed partial class AppModel
             }
         }
     }
+
+    /// The player's own copy of the room's game. Arcade: by its ROMs (`mame:<set>:<sha256>`, ArcadeSets.OnlineKey), however
+    /// they are zipped or named; else by its hash, its key, or its title and size.
+    private async Task<Game?> FindRoomGameAsync(Netplay.NetplayGame wanted) =>
+        wanted.System == nameof(GameSystem.arcade) && wanted.ContentKey is { } arcadeKey && arcadeKey.StartsWith("mame:", StringComparison.Ordinal)
+            ? await Task.Run(() => Library.Games.Where(g => g.System == GameSystem.arcade && arcadeKey.StartsWith($"mame:{ArcadeSets.Name(g.Path)}:", StringComparison.Ordinal))
+                .FirstOrDefault(g => ArcadeSets.OnlineKey(g) == arcadeKey))
+            : Library.Games.Where(g => g.System.ToString() == wanted.System).FirstOrDefault(g =>
+                (g.Sha256 != null && g.Sha256 == wanted.Sha256)
+                || (g.ContentKey != null && g.ContentKey == wanted.ContentKey)
+                || (string.Equals(g.Title, wanted.Title, StringComparison.OrdinalIgnoreCase) && g.SizeBytes == wanted.SizeBytes));
+
+    /// The room's core for this game, this time only, when this PC has it: the player's own choice stays. The name comes
+    /// from the other player, so only one this build lists for the console is taken, as our own string (never a path),
+    /// and only one that can play online. True when the game can open on it (CoreChoice set for this start); `theirs`
+    /// is the core named, when this PC knows it.
+    private static (bool fits, string? theirs) UseRoomCore(Game game, Netplay.NetplayGame wanted)
+    {
+        var core = CoreCatalog.CorePath(game) is string dll ? Path.GetFileNameWithoutExtension(dll) : "";
+        var named = wanted.Build != null ? Netplay.NetplayBuilds.CoreOf(wanted.Build) : wanted.Core;
+        var theirs = CoreChoice.Options(game.System).Select(option => (string?)option.Core).Append(CoreCatalog.CoreName(game.System))
+            .FirstOrDefault(known => known != null && string.Equals(known, named, StringComparison.OrdinalIgnoreCase));
+        // A host playing a core's shared build (PlayStation's interpreter) is joined in that mode: its options come with it.
+        var same = theirs != null && (wanted.Build == null || Netplay.NetplayBuilds.For(theirs) == wanted.Build || Netplay.NetplayBuilds.ForShared(theirs) == wanted.Build);
+        // A host on a core's shared build that runs from a copy of its own (Nintendo 64's mupen64plus_next_online):
+        // this PC loads that copy, with the shared mode's options, for this start only.
+        CoreChoice.SharedForOnline = same && wanted.Build != null && Netplay.NetplayBuilds.SharedDll(theirs!) != null
+            && wanted.Build == Netplay.NetplayBuilds.ForShared(theirs!) ? game.Id : null;
+        if (same && string.Equals(core, theirs, StringComparison.OrdinalIgnoreCase)) return (true, theirs);
+        if (same && EmulatorSession.CanPlayOnline(game.System, theirs) && CoreChoice.CanRun(theirs!, game))
+        {
+            CoreChoice.ForOnline = (game.Id, theirs!);
+            return (true, theirs);
+        }
+        return (false, theirs);
+    }
+
+    /// The room lobby (docs/online-cores.md section 7): this PC says whether it can play the host's game and on which
+    /// builds, waits with the others until the host presses Start, then opens the game on the build the host chose.
+    private async Task JoinLobbyAsync(Netplay.NetplaySession net, Netplay.NetplayGame wanted)
+    {
+        Game? game = null;
+        string status;
+        string? need = null;
+        var builds = new List<string>();
+        var console = GameSystems.FromRawValue(wanted.System);
+        if (wanted.Link || console is null) status = "old";
+        else if ((game = await FindRoomGameAsync(wanted)) == null)
+            status = Library.Games.Any(g => g.System == console && string.Equals(g.Title, wanted.Title, StringComparison.OrdinalIgnoreCase)) ? "file" : "missing";
+        else if (wanted.Bios.Count > 0 && !Netplay.NetplayBios.Matches(wanted.System, wanted.Options, wanted.Bios))
+        {
+            status = "bios";
+            need = string.Join(", ", wanted.Bios.Select(b => b.Name));
+        }
+        else
+        {
+            status = "ready";
+            builds = await Task.Run(() => Netplay.NetplayBuilds.Can(game));
+        }
+        Log.Write($"netplay: in {wanted.Title}'s lobby as {status}; builds: {string.Join(", ", builds)}");
+        var why = status switch
+        {
+            "old" => "Kestrel Lab for PC can't play this kind of room yet.",
+            "missing" => $"Add your own copy of {wanted.Title} to your library, then join again.",
+            "file" => $"Your copy of {wanted.Title} is a different file from your friend's.",
+            "bios" => $"You need the same {console?.Name()} BIOS as your friend ({need}) in System files.",
+            _ => builds.Count == 0 ? "This PC has no emulator that can play this game online." : null,
+        };
+        (IReadOnlyDictionary<string, byte[]> files, long clock, Action done)? match = null;
+        var opening = false;
+        string? ended = null;
+        var list = new PadList(Window);
+        void Draw()
+        {
+            if (opening || ended != null) return;
+            var lines = new List<PadList.Line>();
+            foreach (var seat in net.Seats)
+                lines.Add(new($"P{seat.Seat} · {seat.Name}", DeviceName(seat.Device) + SeatStatus(seat.Status), seat.Status == "ready" ? Icons.Check : null, () => { }));
+            if (lines.Count == 0) lines.Add(new("Connecting…", null, null, () => { }));
+            lines.Add(new("Leave the room", null, Icons.Close, () => list.Close()));
+            var host = net.Seats.FirstOrDefault(s => s.Seat == 1)?.Name ?? "the host";
+            list.ShowLines($"{wanted.Title} · room {net.Code}", why ?? $"Waiting for {host} to start", lines, null, lines.Count - 1);
+        }
+        net.LobbyChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(Draw);
+        net.Opening += start => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (ended != null) return;
+            opening = true;
+            match = start;
+            list.Close();
+        });
+        net.Ended += text => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (opening) return;
+            ended = text;
+            list.Close();
+        });
+        _ = net.ConnectLobbyAsync(status, builds, need);
+        Draw();
+        await list.ShowDialog(Window);
+        if (!opening || game == null)
+        {
+            net.Dispose();
+            Window.ShowToast(ended is { } gone ? (net.RefusedWhy ?? gone) : "You left the room");
+            return;
+        }
+        // The build the host started on; a shared build plays with its shared mode's options.
+        var room = wanted with { Build = net.RoomBuild ?? wanted.Build };
+        if (room.Build is { } build && Netplay.NetplayBuilds.CoreOf(build) is var shared && Netplay.NetplayBuilds.ForShared(shared) == build
+            && Netplay.NetplayBuilds.SharedMode(shared) is { } mode)
+        {
+            var options = new Dictionary<string, string>(room.Options);
+            foreach (var (key, value) in mode) options[key] = value;
+            room = room with { Options = options };
+        }
+        net.UseRoomGame(room);
+        var (fits, theirs) = UseRoomCore(game, room);
+        if (!fits || theirs == null)
+        {
+            net.Dispose();
+            CoreChoice.ForOnline = null; CoreChoice.SharedForOnline = null;
+            Window.ShowToast("Your friend started on an emulator this PC doesn't have, so you left the room");
+            return;
+        }
+        Log.Write($"netplay: the host started on {room.Build}; opening {game.DisplayTitle}");
+        if (match is { } large) { await OpenMatchAsync(game, net, large.files, large.clock, room.Options, large.done, theirs); return; }
+        _joining = (net, room);
+        try { await PlayAsync(game); }
+        finally
+        {
+            if (_joining is { } stuck)
+            {
+                _joining = null;
+                CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null;
+                stuck.session.Dispose();
+            }
+        }
+    }
+
+    private static string DeviceName(string device) => device switch { "iphone" => "iPhone", "android" => "Android", "pc" => "PC", _ => "" };
+
+    private static string SeatStatus(string status) => status switch
+    {
+        "ready" => " · Ready",
+        "missing" => " · Missing this game",
+        "file" => " · Different game file",
+        "bios" => " · Needs the system file (BIOS)",
+        "old" => " · App too old",
+        _ => " · Checking…",
+    };
 
     /// A game file from a shortcut, the taskbar menu or another program (--play).
     public async Task PlayFileAsync(string file)

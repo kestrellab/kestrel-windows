@@ -92,7 +92,7 @@ public sealed class NetplaySession : IDisposable
     private const int Ring = 512;
     private const byte Mark = 0xC5;
     private const byte KindProbe = 1, KindProbeAck = 2, KindInputs = 3, KindReliable = 4, KindAck = 5, KindPing = 6, KindPong = 7;
-    private const byte MsgHello = 10, MsgBegin = 12, MsgChunk = 13, MsgReady = 14, MsgGo = 15, MsgCheck = 16, MsgResync = 17, MsgLeave = 18, MsgStart = 20, MsgMemory = 21;
+    private const byte MsgHello = 10, MsgBegin = 12, MsgChunk = 13, MsgReady = 14, MsgGo = 15, MsgCheck = 16, MsgResync = 17, MsgLeave = 18, MsgStart = 20, MsgMemory = 21, MsgLobby = 22, MsgStatus = 23;
     /// Large consoles (docs/online-cores.md section 4, "20 start, exactly"): no state is sent. The host's save package and
     /// clock go to everyone with message 20, and every device starts the game again from cold. The same list as Android's
     /// LARGE_SYSTEMS: Arcade and GameCube, neither of which a PC played online before, so every other console keeps the
@@ -135,6 +135,27 @@ public sealed class NetplaySession : IDisposable
     /// The joiner: the host's welcome said "v" 2, so it waits for a second welcome after asking for another core.
     public bool HostWaits { get; private set; }
     public string Name => _name;
+
+    // MARK: The room lobby (docs/online-cores.md section 7, "v" 3): everyone joins first, the host presses Start.
+
+    /// One seat of the lobby as message 22 lists it: seat 1 to 4, the device ("iphone", "android", "pc") and its status
+    /// ("checking", "ready", "missing", "file", "bios", "old").
+    public sealed record LobbySeat(int Seat, string Name, string Device, string Status);
+    /// The joiner: the host's welcome said "v" 3, so this device waits in the lobby and opens its game at the first 12 or
+    /// 20. The host: always (its welcome says "v" 3).
+    public bool Lobby { get; private set; }
+    /// The build the room plays, once the host has pressed Start (the host's 22 says it); null before.
+    public string? RoomBuild { get { lock (_lock) return _roomBuild; } }
+    /// The lobby changed: someone took a seat, left or said they are ready, or the host started.
+    public event Action? LobbyChanged;
+    /// The joiner in the lobby: the host started, so the game opens now. Small consoles: null, the host's state is
+    /// arriving. Large ones: the match's saves, the room's clock, and what to call once the game waits before frame 0.
+    public event Action<(IReadOnlyDictionary<string, byte[]> files, long clock, Action done)?>? Opening;
+    private string? _roomBuild;
+    private List<LobbySeat> _seats = new();
+    private bool _lobbyWaiting, _startAfterChange;
+    private JsonObject? _status;
+    private static readonly HashSet<string> Statuses = new() { "checking", "ready", "missing", "file", "bios", "old" };
 
     private readonly TaskCompletionSource<NetplayGame> _gameKnown = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _lock = new();
@@ -218,6 +239,10 @@ public sealed class NetplaySession : IDisposable
         public double Rtt = -1;
         public DateTime LastPing;
         public bool Hello, Ready, InGame;
+        // The lobby: a "v" 3 joiner, seated by its 10 hello, with its 23 status.
+        public bool V3, Seated;
+        public string Status = "checking", Device = "";
+        public List<string> Builds = new();
         // The host: the frame this player last said its game differed at (0 after a restart).
         public int Differed;
         public readonly Patience Patience = new();
@@ -321,21 +346,153 @@ public sealed class NetplaySession : IDisposable
         lock (_lock)
         {
             Game = game;
-            _token = RandomNumberGenerator.GetInt32(int.MaxValue);
+            // Players connected in the lobby keep their token: their packets are still this room's.
+            if (!_peers.Any(p => p?.Path != null)) _token = RandomNumberGenerator.GetInt32(int.MaxValue);
             waiting = _peers.OfType<Peer>().Where(p => p.Path == null).ToList();
-            foreach (var old in waiting) _peers[old.Slot] = new Peer { Slot = old.Slot, LobbyId = old.LobbyId, Name = old.Name };
+            foreach (var old in waiting)
+                _peers[old.Slot] = new Peer { Slot = old.Slot, LobbyId = old.LobbyId, Name = old.Name, V3 = old.V3, Status = old.Status, Device = old.Device, Builds = old.Builds };
             ResetInputs(0, 1);
         }
         foreach (var peer in waiting)
             await _lobby.SignalAsync(peer.LobbyId, new JsonObject
             {
-                ["kind"] = "welcome", ["v"] = 2, ["slot"] = peer.Slot, ["token"] = _token, ["game"] = game.ToJson(), ["candidates"] = Candidates(), ["host"] = _name,
+                ["kind"] = "welcome", ["v"] = 3, ["slot"] = peer.Slot, ["token"] = _token, ["game"] = game.ToJson(), ["candidates"] = Candidates(), ["host"] = _name,
             });
+        // Start was pressed and the game started again on the build everyone has: the match begins.
+        bool start;
+        lock (_lock) { start = _startAfterChange; _startAfterChange = false; }
+        if (start) StartFromLobby();
     }
+
+    /// The host: everyone seated in the lobby, itself first.
+    public IReadOnlyList<LobbySeat> Seats
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (!IsHost) return _seats.ToList();
+                var seats = new List<LobbySeat> { new(1, _name, "pc", "ready") };
+                foreach (var peer in _peers)
+                    if (peer is { Slot: > 0 } && (peer.Seated || peer.Hello || peer.InGame))
+                        seats.Add(new(peer.Slot + 1, peer.Name, peer.Device, peer.InGame && !peer.V3 ? "ready" : peer.V3 ? peer.Status : "checking"));
+                return seats;
+            }
+        }
+    }
+
+    /// The host: who is seated and not ready yet.
+    public List<string> NotReady()
+    {
+        lock (_lock) return _peers.Where(p => p is { V3: true, Seated: true, InGame: false } && p.Status != "ready").Select(p => p!.Name).ToList();
+    }
+
+    /// The host: the build to start on. Its own if every ready player lists it, else the first of `mine` that all of them
+    /// list; with none, who has nothing in common with it. Players already in the game play the room's build, so it
+    /// can't change while anyone is.
+    public (string? Build, List<string> Lacking) PickBuild(IReadOnlyList<string> mine)
+    {
+        lock (_lock)
+        {
+            var ready = _peers.Where(p => p is { V3: true, Seated: true, Status: "ready" } && !p.InGame).Select(p => p!).ToList();
+            if (Game?.Build is { } own && ready.All(p => p.Builds.Contains(own, StringComparer.OrdinalIgnoreCase))) return (own, new());
+            if (!_peers.Any(p => p is { InGame: true }))
+                foreach (var build in mine)
+                    if (ready.All(p => p.Builds.Contains(build, StringComparer.OrdinalIgnoreCase))) return (build, new());
+            return (null, ready.Where(p => !p.Builds.Intersect(mine, StringComparer.OrdinalIgnoreCase).Any() || _peers.Any(q => q is { InGame: true }))
+                .Select(p => p.Name).ToList());
+        }
+    }
+
+    /// The host: Start (or Restart with everyone). Everyone seated and ready, with the room's build, joins: the lobby
+    /// says the build, then the usual 12 begin or 20 start follow.
+    public void StartFromLobby()
+    {
+        lock (_lock)
+        {
+            if (_closed || Game == null) return;
+            _roomBuild = Game.Build ?? "";
+            var joining = 0;
+            foreach (var peer in _peers)
+                if (peer is { V3: true, Seated: true, Hello: false, Status: "ready" } && (Game.Build == null || peer.Builds.Contains(Game.Build, StringComparer.OrdinalIgnoreCase)))
+                {
+                    peer.Hello = true;
+                    joining++;
+                }
+            SendLobby();
+            if (joining == 0 && !_peers.Any(p => p is { InGame: true })) return;
+            Models.Log.Write($"netplay: starting from the lobby on {Game.Build} with {joining} joining");
+            if (Large) _started = true;
+            Resync();
+        }
+    }
+
+    /// The host: Start needs another build. The game starts again on it, and Start goes on once it is back (ChangeCoreAsync).
+    public void StartAfterChange() { lock (_lock) _startAfterChange = true; }
+
+    /// The host: takes a player out of the lobby before they play.
+    public void Remove(int slot)
+    {
+        string lobbyId;
+        lock (_lock)
+        {
+            if (_peers[slot] is not { InGame: false } peer) return;
+            lobbyId = peer.LobbyId;
+            Goodbye(peer);
+            Free(slot);
+        }
+        Models.Log.Write("netplay: removed a player from the lobby");
+        _ = _lobby.SignalAsync(lobbyId, new JsonObject { ["kind"] = "full", ["why"] = "The host removed you from the room." });
+    }
+
+    /// The host: message 22 to everyone in the lobby. Under _lock.
+    private void SendLobby()
+    {
+        var players = new JsonArray();
+        foreach (var seat in Seats)
+            players.Add(new JsonObject { ["seat"] = seat.Seat, ["name"] = seat.Name, ["device"] = seat.Device, ["status"] = seat.Status });
+        var json = new JsonObject { ["players"] = players, ["build"] = _roomBuild is { Length: > 0 } build ? build : null };
+        var bytes = Encoding.UTF8.GetBytes(json.ToJsonString());
+        var message = new byte[1 + bytes.Length];
+        message[0] = MsgLobby;
+        bytes.CopyTo(message, 1);
+        foreach (var peer in _peers) if (peer is { V3: true, Seated: true }) peer.Outbox.Enqueue(message);
+        LobbyChanged?.Invoke();
+    }
+
+    /// The host: a small console's room that has started takes a ready player with its build straight into the game.
+    private void LateJoin(Peer peer)
+    {
+        if (Large || _roomBuild == null || !peer.Seated || peer.Hello || peer.Status != "ready") return;
+        if (Game?.Build is { } build && !peer.Builds.Contains(build, StringComparer.OrdinalIgnoreCase)) return;
+        peer.Hello = true;
+        Notice?.Invoke($"{peer.Name} joined. Sending the game…");
+        Resync();
+    }
+
+    /// The joiner: waits in the host's lobby with its status (23), connecting now; the game opens when the host starts.
+    public async Task ConnectLobbyAsync(string status, IReadOnlyList<string> builds, string? need = null)
+    {
+        var list = new JsonArray();
+        foreach (var build in builds) list.Add(build);
+        var json = new JsonObject { ["status"] = status, ["builds"] = list, ["device"] = "pc" };
+        if (need != null) json["need"] = need;
+        lock (_lock) { _status = json; _lobbyWaiting = true; }
+        await GatherAsync();
+        if (_hostLobbyId == null) return;
+        await _lobby.SignalAsync(_hostLobbyId, new JsonObject { ["kind"] = "hello", ["v"] = 3, ["candidates"] = Candidates() });
+    }
+
+    /// The joiner, from the lobby: the game as the host started it (its build, and the shared mode's options with it).
+    public void UseRoomGame(NetplayGame game) { lock (_lock) Game = game; }
+
+    /// The joiner, from the lobby: its game is open now.
+    public void GameOpened() { lock (_lock) { Active = true; _lobbyWaiting = false; } }
 
     /// The joiner has the game open: sends its addresses to the host and starts connecting.
     public async Task AcceptAsync()
     {
+        if (Lobby) { GameOpened(); return; }
         await GatherAsync();
         if (_hostLobbyId == null) return;
         lock (_lock) { Active = true; _syncing = true; }
@@ -394,12 +551,8 @@ public sealed class NetplaySession : IDisposable
         Peer peer;
         lock (_lock)
         {
-            if (_started)
-            {
-                // A large console's match can't take anyone in: everyone started it together.
-                _ = _lobby.SignalAsync(lobbyId, new JsonObject { ["kind"] = "full", ["why"] = "The match has begun. Ask the host to start again to join." });
-                return;
-            }
+            // A large console's match that has begun: a lobby joiner waits for Restart with everyone, an older one is
+            // turned away at its hello.
             var slot = Enumerable.Range(1, MaxPlayers - 1).FirstOrDefault(s => _peers[s] == null);
             if (slot == 0)
             {
@@ -413,7 +566,7 @@ public sealed class NetplaySession : IDisposable
         await GatherAsync();
         await _lobby.SignalAsync(lobbyId, new JsonObject
         {
-            ["kind"] = "welcome", ["v"] = 2, ["slot"] = peer.Slot, ["token"] = _token, ["game"] = Game!.ToJson(), ["candidates"] = Candidates(), ["host"] = _name,
+            ["kind"] = "welcome", ["v"] = 3, ["slot"] = peer.Slot, ["token"] = _token, ["game"] = Game!.ToJson(), ["candidates"] = Candidates(), ["host"] = _name,
         });
     }
 
@@ -437,6 +590,7 @@ public sealed class NetplaySession : IDisposable
             case "welcome" when !IsHost:
                 _hostLobbyId = from;
                 HostWaits = (data["v"]?.GetValue<int>() ?? 1) >= 2;
+                Lobby = (data["v"]?.GetValue<int>() ?? 1) >= 3;
                 var host = new Peer { Slot = 0, LobbyId = from, Name = data["host"]?.ToString() ?? "Host" };
                 host.Candidates = ParseCandidates(data["candidates"]);
                 host.ProbingUntil = DateTime.UtcNow.AddSeconds(25);
@@ -459,6 +613,7 @@ public sealed class NetplaySession : IDisposable
                 break;
             case "full" when !IsHost:
                 RefusedWhy = data["why"]?.ToString();
+                if (_lobbyWaiting) { End(RefusedWhy ?? "That room is full"); return; }
                 _again?.TrySetResult(null);
                 _gameKnown.TrySetException(new InvalidOperationException(RefusedWhy ?? "That room is full"));
                 break;
@@ -467,6 +622,14 @@ public sealed class NetplaySession : IDisposable
                 {
                     var peer = _peers.FirstOrDefault(p => p?.LobbyId == from);
                     if (peer == null) return;
+                    peer.V3 = data["v"] is JsonValue v && v.TryGetValue<int>(out var version) && version >= 3;
+                    if (!peer.V3 && _started)
+                    {
+                        // A large console's match can't take anyone in the old way: everyone started it together.
+                        Free(peer.Slot);
+                        _ = _lobby.SignalAsync(from, new JsonObject { ["kind"] = "full", ["why"] = "The match has begun. Ask the host to start again to join." });
+                        return;
+                    }
                     peer.Candidates = ParseCandidates(data["candidates"]);
                     peer.ProbingUntil = DateTime.UtcNow.AddSeconds(25);
                     permit = peer.Candidates.Select(c => c.Address).ToList();
@@ -637,6 +800,15 @@ public sealed class NetplaySession : IDisposable
         message[0] = MsgHello;
         name.CopyTo(message, 1);
         host.Outbox.Enqueue(message);
+        if (Lobby && _status != null)
+        {
+            var status = Encoding.UTF8.GetBytes(_status.ToJsonString());
+            var statusMessage = new byte[1 + status.Length];
+            statusMessage[0] = MsgStatus;
+            status.CopyTo(statusMessage, 1);
+            host.Outbox.Enqueue(statusMessage);
+            return;
+        }
         Notice?.Invoke($"Connected to {host.Name}" + (host.Relay ? " through the relay" : "") + ". Receiving the game…");
     }
 
@@ -646,6 +818,44 @@ public sealed class NetplaySession : IDisposable
         var body = message.AsSpan(1);
         switch (message[0])
         {
+            case MsgHello when IsHost && peer.V3:
+                // A lobby joiner takes its seat; it plays once the host starts (or at once, in a small console's room
+                // that has started, when it is ready with the room's build).
+                peer.Name = Encoding.UTF8.GetString(body);
+                _names[peer.Slot] = peer.Name;
+                if (peer.Seated) break;
+                peer.Seated = true;
+                Notice?.Invoke($"{peer.Name} is in the room");
+                LateJoin(peer);
+                SendLobby();
+                break;
+            case MsgStatus when IsHost && peer.V3:
+                try
+                {
+                    if (JsonNode.Parse(Encoding.UTF8.GetString(body)) is not JsonObject status) break;
+                    var said = status["status"]?.ToString() ?? "";
+                    peer.Status = Statuses.Contains(said) ? said : "checking";
+                    peer.Device = status["device"]?.ToString() is "iphone" or "android" or "pc" ? status["device"]!.ToString() : "";
+                    peer.Builds = status["builds"] is JsonArray builds ? builds.Select(b => b?.ToString()).Where(NetplayBuilds.Valid).OfType<string>().Take(16).ToList() : new();
+                }
+                catch (Exception) { break; }
+                Models.Log.Write($"netplay: {peer.Name} ({peer.Device}) is {peer.Status}; builds: {string.Join(", ", peer.Builds)}");
+                LateJoin(peer);
+                SendLobby();
+                break;
+            case MsgLobby when !IsHost:
+                try
+                {
+                    if (JsonNode.Parse(Encoding.UTF8.GetString(body)) is not JsonObject lobby) break;
+                    _seats = lobby["players"] is JsonArray players
+                        ? players.OfType<JsonObject>().Select(p => new LobbySeat(p["seat"] is JsonValue seat && seat.TryGetValue<int>(out var at) ? at : 0,
+                            p["name"]?.ToString() ?? "Player", p["device"]?.ToString() ?? "", p["status"]?.ToString() ?? "checking")).Take(MaxPlayers).ToList()
+                        : new();
+                    _roomBuild = lobby["build"]?.ToString() is { } build && NetplayBuilds.Valid(build) ? build : null;
+                }
+                catch (Exception) { break; }
+                LobbyChanged?.Invoke();
+                break;
             case MsgHello when IsHost:
                 peer.Hello = true;
                 peer.Name = Encoding.UTF8.GetString(body);
@@ -674,11 +884,11 @@ public sealed class NetplaySession : IDisposable
                     if (_chunkCount == 0)
                     {
                         // An empty package: no saves to start from.
-                        _restartFor = (_generation, new Dictionary<string, byte[]>(), _startClock.Value);
                         _chunks = null;
                         _pendingState = null;
                         _syncing = true;
                         Active = true;
+                        StartLarge(new Dictionary<string, byte[]>(), _startClock.Value);
                         break;
                     }
                 }
@@ -686,6 +896,8 @@ public sealed class NetplaySession : IDisposable
                 _pendingState = null;
                 _syncing = true;
                 Active = true;
+                // Waiting in the lobby: the host started, and its state is on the way while the game opens.
+                if (_startClock == null && _lobbyWaiting) { _lobbyWaiting = false; Opening?.Invoke(null); }
                 break;
             case MsgChunk when !IsHost && body.Length >= 8 && _chunks != null:
                 if (BinaryPrimitives.ReadInt32LittleEndian(body) != _generation) break;
@@ -699,7 +911,7 @@ public sealed class NetplaySession : IDisposable
                         // A large console's start: the host's saves, then the game starts again from cold.
                         var files = Unzip(packed, _stateLength) is { } whole ? UnpackSaves(whole) : null;
                         if (files == null) { End("The host's saves can't be read"); return; }
-                        _restartFor = (_generation, files, clock);
+                        StartLarge(files, clock);
                         break;
                     }
                     using var stream = new MemoryStream(packed);
@@ -788,6 +1000,16 @@ public sealed class NetplaySession : IDisposable
             Models.Log.Write($"netplay: starting the match (generation {_generation}): {files.Count} saves, {whole.Length / 1024} KB, clock {clock}");
             _restartFor = (taken, files, clock);
         }
+    }
+
+    /// The joiner has a large console's match package: the game in the window starts again from it, or, waiting in the
+    /// lobby, the game opens with it. Under _lock.
+    private void StartLarge(IReadOnlyDictionary<string, byte[]> files, long clock)
+    {
+        if (!_lobbyWaiting) { _restartFor = (_generation, files, clock); return; }
+        _lobbyWaiting = false;
+        var at = _generation;
+        Opening?.Invoke((files, clock, () => Restarted(at)));
     }
 
     /// The game has started again for that generation: the host counts itself ready, a joiner tells the host.
@@ -1365,8 +1587,10 @@ public sealed class NetplaySession : IDisposable
     /// said hello and then left, or was turned away, doesn't keep it closed ("The match has begun") for the next.
     private void Free(int slot)
     {
+        var seated = _peers[slot] is { Seated: true };
         _peers[slot] = null;
         if (_started && Large && !_peers.Any(p => p is { InGame: true } or { Hello: true })) _started = false;
+        if (IsHost && seated) SendLobby();
     }
 
     private void Drop(Peer peer, string why)

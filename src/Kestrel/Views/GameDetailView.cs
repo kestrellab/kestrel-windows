@@ -221,33 +221,18 @@ public sealed partial class GameDetailView : IPage
                     () => _app.Window.ShowSheet(new GameDetailView(_app, editions[(at + 1) % editions.Count])), 18, 1.03).Pad(5, 5, 5, 5));
             }
             cells = Section("Saves");
-            cells.Children.Add(Focusable(Cell(external != null ? $"{external.Name} folder" : "Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
             // Every save state, from this PC and the others, to start the game from (Texel 1.0.6's Saves screen); a state
             // file can be imported there too.
             if (game.System.SupportsSaveStates() && SaveStateStore.Timeline(game.Id).Count is var states)
-                cells.Children.Add(Focusable(Cell(states > 0 ? $"Saves · {states}" : "Saves", Icons.SaveState), () => _app.Window.ShowSheet(new GameSavesView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
+                cells.Children.Add(Focusable(Cell(states > 0 ? $"Save states · {states}" : "Save states", Icons.SaveState), () => _app.Window.ShowSheet(new GameSavesView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
             var versions = SaveVault.Versions(game.Id).Count;
             cells.Children.Add(Focusable(Cell(versions == 0 ? "Save history" : $"Save history · {versions}", Icons.History), () => _app.Window.ShowSheet(new SaveHistoryView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
-            if (StoresSaves(game.System))
-            {
-                // Kept in the console's own storage: exported together as a ZIP, for this game on another PC.
-                cells.Children.Add(Focusable(Cell("Export saves", Icons.SaveState), () => _ = ExportStorageAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-                cells.Children.Add(Focusable(Cell("Import saves", Icons.LoadState), () => _ = ImportStorageAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-            }
+            // Exporting, importing and the folder, in one list (they were five cells with look-alike names).
+            cells.Children.Add(Focusable(Cell("Export or import saves", Icons.Drive), () => _ = MoveSavesAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             // Switch: this game's saved graphics pipelines (the iPhone's "Clear this game's graphics cache").
             if (game.System == GameSystem.nintendoSwitch)
                 cells.Children.Add(Focusable(Cell(_confirmCache ? $"Delete this game's graphics cache ({Game.FormatBytes(_cacheSize)})? Choose again" : "Clear this game's graphics cache", Icons.Trash),
                     () => _ = ClearGraphicsCacheAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-            else if (external == null)
-            {
-                // The in-game save as a file to keep or move, as on the iPhone's Save files: the PlayStation's is its memory card.
-                var card = game.System == GameSystem.ps1;
-                // GameCube saves live in Dolphin's memory card, not in a save file of the game's own.
-                var hasSave = SaveImport.TakesSaves(game.System) && File.Exists(Emulation.EmulatorSession.BatteryFile(game));
-                if (hasSave) cells.Children.Add(Focusable(Cell(card ? "Export memory card" : "Export save", Icons.SaveState), () => _ = ExportSaveAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-                cells.Children.Add(Focusable(Cell(_confirmImport ? "Replace the save? Choose the file" : card ? "Import memory card" : "Import save", Icons.LoadState),
-                    () => _ = ImportSaveAsync(hasSave), 18, 1.03).Pad(5, 5, 5, 5));
-            }
             // Memory cards and console save files: PS2 cards, Dreamcast VMUs, GameCube card saves, a 3DS save (GameSaveFilesView).
             if (GameSaveFilesView.Supports(game.System))
                 cells.Children.Add(Focusable(Cell(GameSaveFilesView.CellTitle(game.System), Icons.Drive), () => _app.Window.ShowSheet(new GameSaveFilesView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
@@ -728,7 +713,6 @@ public sealed partial class GameDetailView : IPage
         Rebuild();
     }
 
-    private bool _confirmImport;
     private bool _confirmCache;
     private long _cacheSize;
 
@@ -773,9 +757,7 @@ public sealed partial class GameDetailView : IPage
     private async Task ImportSaveAsync(bool replaces)
     {
         if (_app.Playing == _game.Id) { _app.Window.ShowToast("Close the game first: it would write over the imported save"); return; }
-        if (replaces && !_confirmImport) { _confirmImport = true; Rebuild(); return; }
-        _confirmImport = false;
-        Rebuild();
+        if (replaces && await PadList.ChooseAsync(_app.Window, "Replace the save that is here?", ["Replace it (it is kept in Save history)", "Cancel"]) != 0) return;
         var files = await Pick.FilesAsync(_app.Window, new FilePickerOpenOptions { Title = $"Save for {_game.DisplayTitle}" });
         if (files.Count == 0 || files[0].TryGetLocalPath() is not string path) return;
         try
@@ -786,6 +768,28 @@ public sealed partial class GameDetailView : IPage
             Rebuild();
         }
         catch (Exception error) { _app.Window.ShowToast("Couldn't import: " + error.Message); }
+    }
+
+    /// The one Saves cell for moving saves: export, import, or the folder, whichever this console has.
+    private async Task MoveSavesAsync()
+    {
+        var external = Emulation.ExternalEmulator.For(_game.System);
+        var choices = new List<(string Label, Func<Task> Run)>();
+        if (StoresSaves(_game.System))
+        {
+            choices.Add(("Export saves (a ZIP for another PC or phone)", ExportStorageAsync));
+            choices.Add(("Import saves (a ZIP made with Export saves)", ImportStorageAsync));
+        }
+        else if (external == null && _game.System != GameSystem.nintendoSwitch)
+        {
+            var card = _game.System == GameSystem.ps1;
+            var hasSave = SaveImport.TakesSaves(_game.System) && File.Exists(Emulation.EmulatorSession.BatteryFile(_game));
+            if (hasSave) choices.Add((card ? "Export memory card" : "Export save", ExportSaveAsync));
+            choices.Add((card ? "Import memory card" : "Import save", () => ImportSaveAsync(hasSave)));
+        }
+        choices.Add((external != null ? $"Open the {external.Name} folder" : "Open the saves folder", () => { OpenSaves(); return Task.CompletedTask; }));
+        var picked = await PadList.ChooseAsync(_app.Window, "Export or import saves", choices.Select(c => c.Label).ToList());
+        if (picked >= 0 && picked < choices.Count) await choices[picked].Run();
     }
 
     /// Consoles whose saves are in their own storage, found by the game's ID (ConsoleSaves).

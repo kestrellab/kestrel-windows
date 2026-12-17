@@ -1127,7 +1127,7 @@ public sealed class PlayerWindow : Window
             // Shown with the community servers on too: choosing it then says how to play with a friend instead.
             Control? onlineRow = net != null || (_session.SupportsNetplay && Netplay.LobbyClient.Available && !_session.PlayedAsGuest)
                 ? ActionRow(PauseItem.online, net == null ? "Play online · friends join with a code"
-                    : net.IsHost ? $"Online · room {net.Code} · {net.Players} playing · stop" : "Online · leave the game", Icons.Wifi).With(b =>
+                    : net.IsHost ? $"Online · room {net.Code} · {net.Players} playing · lobby" : "Online · leave the game", Icons.Wifi).With(b =>
                 {
                     b.Background = KTheme.Tint(0.045);
                     b.Tag = "plain";
@@ -1294,6 +1294,8 @@ public sealed class PlayerWindow : Window
     private void RunTestScript(string script) => TestScripts.Run(this, script, OnKeyDown, OnKeyUp, other: async (step, _) =>
     {
         if (step == "host" && _session.Netplay == null) await ToggleOnlineAsync();
+        if (step == "lobby" && _session.Netplay is { IsHost: true } room) _ = ShowLobbyAsync(room);
+        if (step == "start" && _session.Netplay is { IsHost: true } starting) await StartRoomAsync(starting);
     });
 
     // MARK: Core options
@@ -2782,6 +2784,8 @@ public sealed class PlayerWindow : Window
     /// Hosts this game in a new room (the code is copied for the player to send), or leaves netplay.
     private async Task ToggleOnlineAsync()
     {
+        // Hosting: the room's lobby, where Start and Close the room are.
+        if (_session.Netplay is { IsHost: true } room) { _ = ShowLobbyAsync(room); return; }
         if (_session.Netplay is { } current)
         {
             _session.Netplay = null;
@@ -2812,6 +2816,8 @@ public sealed class PlayerWindow : Window
             _session.Netplay = net;
             try { if (Clipboard is { } clipboard) await clipboard.SetTextAsync(net.Code); } catch (Exception) { }
             ShowToast($"Room {net.Code} (copied). Friends choose Join a friend's game and enter it.", 6);
+            // Everyone joins first, then the host presses Start (the room lobby).
+            if (TestScript == null) _ = ShowLobbyAsync(net);
         }
         catch (Exception error) { ShowToast("Couldn't open a room: " + error.Message, 4); }
         BuildPauseCard();
@@ -2875,9 +2881,128 @@ public sealed class PlayerWindow : Window
         Close();
     }
 
+    private PadList? _lobbyList;
+    private Action? _lobbyDraw;
+    private int _lobbySeen = 1;
+
+    /// The room lobby, for the host (docs/online-cores.md section 7): who has joined, on which device, whether they are
+    /// ready; Start (or, for a large console's match under way, Restart with everyone), removing a player before they
+    /// play, the room's code, and closing the room. The game goes on behind it.
+    private async System.Threading.Tasks.Task ShowLobbyAsync(Netplay.NetplaySession net)
+    {
+        if (_lobbyList != null || _closing || _session.Netplay != net) return;
+        var list = _lobbyList = new PadList(this);
+        var large = Netplay.NetplaySession.IsLarge(_session.Game.System.ToString());
+        var confirming = false;
+        void Draw()
+        {
+            if (confirming) return;
+            if (_session.Netplay != net) { list.Close(); return; }
+            var seats = net.Seats;
+            _lobbySeen = seats.Count;
+            var waiting = net.NotReady();
+            var started = net.RoomBuild != null;
+            var lines = new List<PadList.Line>();
+            if (!started || large)
+                lines.Add(new(started ? "Restart with everyone" : "Start",
+                    waiting.Count > 0 ? "Waiting for " + string.Join(", ", waiting) : seats.Count < 2 ? "No one has joined yet" : "Everyone is ready",
+                    Icons.Play, () => _ = StartRoomAsync(net)));
+            foreach (var seat in seats)
+            {
+                var slot = seat.Seat - 1;
+                var name = seat.Name;
+                lines.Add(new($"P{seat.Seat} · {name}" + (seat.Seat == 1 ? " (you)" : ""), DeviceText(seat.Device) + StatusText(seat.Status),
+                    seat.Status == "ready" ? Icons.Check : null, seat.Seat == 1 ? () => { } : () =>
+                    {
+                        confirming = true;
+                        list.ShowLines($"Remove {name} from the room?", "They can join again with the code.", new List<PadList.Line>
+                        {
+                            new("Remove", null, Icons.Close, () => { confirming = false; net.Remove(slot); Draw(); }),
+                            new("Keep them", null, null, () => { confirming = false; Draw(); }),
+                        }, () => { confirming = false; Draw(); });
+                    }));
+            }
+            lines.Add(new($"Copy the room code · {net.Code}", null, null, async () =>
+            {
+                try { if (Clipboard is { } clipboard) await clipboard.SetTextAsync(net.Code); ShowToast("Copied the room code"); } catch (Exception) { }
+            }));
+            lines.Add(new("Back to the game", null, null, () => list.Close()));
+            lines.Add(new("Close the room", null, Icons.Close, () =>
+            {
+                list.Close();
+                if (_session.Netplay != net) return;
+                _session.Netplay = null;
+                net.Dispose();
+                ShowToast("Closed the room");
+                if (_paused) BuildPauseCard();
+            }));
+            list.ShowLines($"Room {net.Code} · {_session.Game.DisplayTitle}",
+                started ? $"Playing on {net.RoomBuild}" : "Friends choose Join a friend's game and enter the code. Start when everyone is ready.",
+                lines, () => list.Close(), Math.Min(list.At, lines.Count - 1));
+        }
+        _lobbyDraw = Draw;
+        Draw();
+        await list.ShowDialog(this);
+        _lobbyList = null;
+        _lobbyDraw = null;
+        if (_paused && !_closing) BuildPauseCard();
+    }
+
+    private static string DeviceText(string device) => device switch { "iphone" => "iPhone · ", "android" => "Android · ", "pc" => "PC · ", _ => "" };
+
+    private static string StatusText(string status) => status switch
+    {
+        "ready" => "Ready",
+        "missing" => "Missing this game",
+        "file" => "Different game file",
+        "bios" => "Needs the system file (BIOS)",
+        "old" => "App too old",
+        _ => "Checking…",
+    };
+
+    /// Start in the lobby: on this PC's build when everyone has it, else on the first of its builds that everyone has
+    /// (the game starts again on it first, for this room only), else it says who has nothing in common with it.
+    private async System.Threading.Tasks.Task StartRoomAsync(Netplay.NetplaySession net)
+    {
+        if (_session.Netplay != net) return;
+        var waiting = net.NotReady();
+        if (waiting.Count > 0) { ShowToast("Waiting for " + string.Join(", ", waiting), 3); return; }
+        if (net.Seats.Count < 2) { ShowToast("No one has joined yet. Send them the code: " + net.Code, 3); return; }
+        var mine = await System.Threading.Tasks.Task.Run(() => Netplay.NetplayBuilds.Can(_session.Game));
+        var (pick, lacking) = net.PickBuild(mine);
+        var console = _session.Game.System.Name();
+        if (pick == null)
+        {
+            Models.Log.Write($"netplay: no build in common with {string.Join(", ", lacking)} (this PC can: {string.Join(", ", mine)})");
+            ShowToast($"{string.Join(", ", lacking)} can't play with this PC: no emulator in common for {console}. Remove them to start.", 5);
+            return;
+        }
+        _lobbyList?.Close();
+        // The game runs for the match to begin (its state or its saves are taken before the next frame).
+        if (pick == net.Game?.Build) { if (_paused) Resume(); net.StartFromLobby(); return; }
+        // Another build that everyone has: the game starts again on it, for this room only, then the match begins.
+        var core = Netplay.NetplayBuilds.CoreOf(pick);
+        Models.Log.Write($"netplay: starting again on {pick} so everyone can play");
+        ShowToast("Starting again on the emulator everyone has…", 3);
+        net.StartAfterChange();
+        _session.Netplay = null;
+        _app.RestartForOnline(_session, net, core, pick == Netplay.NetplayBuilds.ForShared(core) ? Netplay.NetplayBuilds.SharedMode(core) : null);
+        Close();
+    }
+
     /// Netplay's news as toasts; when it ends, the game goes on alone.
     public void AttachNetplay(Netplay.NetplaySession net)
     {
+        // The lobby redraws as players come, go and get ready; a new player opens it, so the host sees them.
+        if (net.IsHost) net.LobbyChanged += () => Dispatcher.UIThread.Post(() =>
+        {
+            if (_closing || _session.Netplay != net) return;
+            if (_lobbyDraw != null) { _lobbyDraw(); return; }
+            var seats = net.Seats.Count;
+            if (seats > _lobbySeen && (net.RoomBuild == null || Netplay.NetplaySession.IsLarge(_session.Game.System.ToString())) && TestScript == null)
+                _ = ShowLobbyAsync(net);
+            _lobbySeen = seats;
+        });
         if (net.IsHost) net.CoreNeeded += (name, slot, everyone) => Dispatcher.UIThread.Post(() =>
         {
             if (_closing || _session.Netplay != net) return;
