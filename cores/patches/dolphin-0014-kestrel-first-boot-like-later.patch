@@ -1,0 +1,121 @@
+Kestrel Lab: every boot starts as a later one does (Android's dolphin-0016-kestrel-quick-close, parts 3 and 5).
+
+5. CoreTiming::Init set the first slice's downcount before it read the clock factor, so it used the factor the
+   previous game had left: 0 in the first GameCube or Wii game of a process. That game's first slice (20000 cycles)
+   then went by without the CPU running, and every later game in the process ran 20000 cycles ahead of it. Android
+   has this fixed, so a PC whose match boot was its first game ran 20000 cycles behind it: in the online test
+   (stir.dol) 400 rounds of its loop by frame 120, with the clock, events and pads otherwise equal. The downcount
+   now comes after the factor (CoreTiming.cpp). Online play: every app needs this.
+3. A game closed before its first frame (a guest restarting for a match) left behind the CoreTiming events the
+   video backend registers while the game loads and SYSCONF control, so the next boot differed from a first one.
+   AbandonUnstartedBoot (dolphin-0013) now undoes them as a normal end does, before the config is shut down.
+
+Touches only the dolphin core. Outside the first slice of a process's first game, emulation is unchanged.
+
+diff --git a/Source/Core/Core/Core.cpp b/Source/Core/Core/Core.cpp
+index cfefe7d..4607a1e 100644
+--- a/Source/Core/Core/Core.cpp
++++ b/Source/Core/Core/Core.cpp
+@@ -1179,16 +1179,29 @@ CPUThreadGuard::~CPUThreadGuard()
+ }
+ 
+ #ifdef __LIBRETRO__
+-// Kestrel Lab: a game unloaded before retro_run started its emulation thread. Init left the core Starting, which
+-// the next game's boot takes for a running core (SetRunningGameMetadata then calls UpdateTitle, which reads the
+-// PowerPC core that was never set up). Nothing else was started, so the core simply goes back to Uninitialized.
+-void AbandonUnstartedBoot()
++// Kestrel Lab: a game unloaded before retro_run started its emulation thread. What a normal end undoes
++// (EmuThread's HW::Shutdown, then BootManager::RestoreConfig) is undone here, so that the next boot in this
++// process starts as the first one did (Android's dolphin-0016, parts 2 and 3):
++// - Init left the core Starting, which the next boot takes for a running core (SetRunningGameMetadata then calls
++//   UpdateTitle, which reads the PowerPC core that was never set up): it goes back to Uninitialized;
++// - the CoreTiming events the video backend registered while the game loaded (CPInterrupt, SetTokenFinish) are
++//   dropped, as CoreTiming::Shutdown drops them, instead of being registered a second time by the next boot;
++// - BootCore gave SYSCONF control to the guest: it comes back, with the Wii root and the run's config layers.
++// From retro_unload_game, before UICommon::Shutdown (the config must still be there). True if it abandoned a boot.
++bool AbandonUnstartedBoot(Core::System& system)
+ {
+-  std::lock_guard lock(s_core_mutex);
+-  if (s_state.load() != State::Starting || s_emu_thread.joinable())
+-    return;
+-  s_state.store(State::Uninitialized);
+-  g_boot_params.reset();
++  {
++    std::lock_guard lock(s_core_mutex);
++    if (s_state.load() != State::Starting || s_emu_thread.joinable())
++      return false;
++    s_state.store(State::Uninitialized);
++    g_boot_params.reset();
++  }
++  auto& core_timing = system.GetCoreTiming();
++  core_timing.ClearPendingEvents();
++  core_timing.UnregisterAllEvents();
++  BootManager::RestoreConfig();
++  return true;
+ }
+ 
+ void SingleCorePostRunShutdown()
+diff --git a/Source/Core/Core/Core.h b/Source/Core/Core/Core.h
+index 2dca49e..46f3fd6 100644
+--- a/Source/Core/Core/Core.h
++++ b/Source/Core/Core/Core.h
+@@ -198,7 +198,7 @@ void UpdateTitle(Core::System& system);
+   void EmuThread(Core::System& system, std::unique_ptr<BootParameters> boot,
+                  WindowSystemInfo wsi);
+   void SingleCorePostRunShutdown();
+-  void AbandonUnstartedBoot();
++  bool AbandonUnstartedBoot(Core::System& system);
+   extern std::unique_ptr<BootParameters> g_boot_params;
+   extern std::thread s_emu_thread;
+   extern bool s_frame_step;
+diff --git a/Source/Core/Core/CoreTiming.cpp b/Source/Core/Core/CoreTiming.cpp
+index 1fa39d7..844d7ec 100644
+--- a/Source/Core/Core/CoreTiming.cpp
++++ b/Source/Core/Core/CoreTiming.cpp
+@@ -84,7 +84,6 @@ void CoreTimingManager::UnregisterAllEvents()
+ 
+ void CoreTimingManager::Init()
+ {
+-  m_system.GetPPCState().downcount = CyclesToDowncount(MAX_SLICE_LENGTH);
+   m_globals.slice_length = MAX_SLICE_LENGTH;
+   m_globals.global_timer = 0;
+   m_idled_cycles = 0;
+@@ -107,6 +106,9 @@ void CoreTimingManager::Init()
+ 
+   m_last_oc_factor = m_config_oc_factor;
+   m_globals.last_OC_factor_inverted = m_config_oc_inv_factor;
++  // Kestrel Lab: the first slice's downcount comes from the factor just read. Set before it, it used the factor
++  // the previous game left: 0 in a process's first game, whose first slice then went by without the CPU running.
++  m_system.GetPPCState().downcount = CyclesToDowncount(MAX_SLICE_LENGTH);
+ 
+   m_core_state_changed_hook = Core::AddOnStateChangedCallback([this](Core::State state) {
+     if (state == Core::State::Running)
+diff --git a/Source/Core/DolphinLibretro/Boot.cpp b/Source/Core/DolphinLibretro/Boot.cpp
+index a6715a8..dd0fc73 100644
+--- a/Source/Core/DolphinLibretro/Boot.cpp
++++ b/Source/Core/DolphinLibretro/Boot.cpp
+@@ -984,6 +984,13 @@ void retro_unload_game(void)
+   // these are disabled in Shutdown on fullscreen/window toggle
+   system.GetFifo().Shutdown();
+ 
++  // Kestrel Lab: a game closed before its first frame never started its emulation thread. The core goes back to
++  // Uninitialized, drops what it was to boot (and the disc that holds open) and undoes what its boot set up
++  // (CoreTiming's events, SYSCONF control, the run's config), before the config itself is shut down below. The
++  // next game starts its thread, and boots as a first game would.
++  if (!Libretro::g_emuthread_launched && Core::AbandonUnstartedBoot(system))
++    INFO_LOG_FMT(BOOT, "Closed before its first frame: the boot was undone");
++
+   // Rest of shutdown
+   g_context_status.MarkUnitialized();
+   Libretro::Input::Shutdown();
+@@ -1004,10 +1011,6 @@ void retro_unload_game(void)
+   Core::UndeclareAsGPUThread();
+   Libretro::ResetDiskControlState();
+ 
+-  // Kestrel Lab: a game closed before its first frame never started its emulation thread. The core goes back to
+-  // Uninitialized and drops what it was to boot (and the disc that holds open), and the next game starts its thread.
+-  if (!Libretro::g_emuthread_launched)
+-    Core::AbandonUnstartedBoot();
+   Libretro::g_emuthread_launched = false;
+ }
+ 
