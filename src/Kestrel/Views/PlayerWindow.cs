@@ -2968,8 +2968,9 @@ public sealed class PlayerWindow : Window
         var waiting = net.NotReady();
         if (waiting.Count > 0) { ShowToast("Waiting for " + string.Join(", ", waiting), 3); return; }
         if (net.Seats.Count < 2) { ShowToast("No one has joined yet. Send them the code: " + net.Code, 3); return; }
-        var mine = await System.Threading.Tasks.Task.Run(() => Netplay.NetplayBuilds.Can(_session.Game));
-        var (pick, lacking) = net.PickBuild(mine);
+        // GameCube: the shared build first, even between PCs (NetplayBuilds.ExactRooms).
+        var mine = Netplay.NetplayBuilds.RoomOrder(await System.Threading.Tasks.Task.Run(() => Netplay.NetplayBuilds.Can(_session.Game)));
+        var (pick, lacking) = net.PickBuild(mine, !Netplay.NetplayBuilds.Exact(_session.CoreName));
         var console = _session.Game.System.Name();
         if (pick == null)
         {
