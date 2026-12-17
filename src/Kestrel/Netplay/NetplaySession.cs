@@ -154,6 +154,8 @@ public sealed class NetplaySession : IDisposable
     private string? _roomBuild;
     private List<LobbySeat> _seats = new();
     private bool _lobbyWaiting, _startAfterChange;
+    /// The lobby joiner has sent its hello signal ("v" 3): its 10 hello waits for that, so the host knows it first.
+    private volatile bool _lobbySignaled;
     private JsonObject? _status;
     private static readonly HashSet<string> Statuses = new() { "checking", "ready", "missing", "file", "bios", "old" };
 
@@ -241,6 +243,9 @@ public sealed class NetplaySession : IDisposable
         public bool Hello, Ready, InGame;
         // The lobby: a "v" 3 joiner, seated by its 10 hello, with its 23 status.
         public bool V3, Seated;
+        // Its hello signal (with "v") has come through the lobby server; a 10 hello that came first waits for it.
+        public bool Signaled;
+        public string? PendingHello;
         public string Status = "checking", Device = "";
         public List<string> Builds = new();
         // The host: the frame this player last said its game differed at (0 after a restart).
@@ -481,6 +486,10 @@ public sealed class NetplaySession : IDisposable
         await GatherAsync();
         if (_hostLobbyId == null) return;
         await _lobby.SignalAsync(_hostLobbyId, new JsonObject { ["kind"] = "hello", ["v"] = 3, ["candidates"] = Candidates() });
+        // A moment for the lobby server to pass it on before the direct path's hello.
+        await Task.Delay(300);
+        _lobbySignaled = true;
+        lock (_lock) if (!_helloSent && _peers[0] is { Path: not null } host) SendHello(host);
     }
 
     /// The joiner, from the lobby: the game as the host started it (its build, and the shared mode's options with it).
@@ -633,6 +642,8 @@ public sealed class NetplaySession : IDisposable
                     peer.Candidates = ParseCandidates(data["candidates"]);
                     peer.ProbingUntil = DateTime.UtcNow.AddSeconds(25);
                     permit = peer.Candidates.Select(c => c.Address).ToList();
+                    peer.Signaled = true;
+                    if (peer.PendingHello is { } name) { peer.PendingHello = null; Hello(peer, name); }
                 }
                 break;
             case "no" when IsHost && data["code"]?.ToString() == "core" && data["can"] is JsonArray can && Game?.Build != null:
@@ -754,10 +765,10 @@ public sealed class NetplaySession : IDisposable
             {
                 case KindProbe:
                     _socket.Send(from, relayed, Packet(KindProbeAck, 0));
-                    if (!IsHost && !_helloSent) SendHello(peer);
+                    if (!IsHost && !_helloSent && (!Lobby || _lobbySignaled)) SendHello(peer);
                     break;
                 case KindProbeAck:
-                    if (!IsHost && !_helloSent) SendHello(peer);
+                    if (!IsHost && !_helloSent && (!Lobby || _lobbySignaled)) SendHello(peer);
                     break;
                 case KindPing when body.Length >= 8:
                     var pong = Packet(KindPong, 8);
@@ -818,18 +829,12 @@ public sealed class NetplaySession : IDisposable
         var body = message.AsSpan(1);
         switch (message[0])
         {
-            case MsgHello when IsHost && peer.V3:
-                // A lobby joiner takes its seat; it plays once the host starts (or at once, in a small console's room
-                // that has started, when it is ready with the room's build).
-                peer.Name = Encoding.UTF8.GetString(body);
-                _names[peer.Slot] = peer.Name;
-                if (peer.Seated) break;
-                peer.Seated = true;
-                Notice?.Invoke($"{peer.Name} is in the room");
-                LateJoin(peer);
-                SendLobby();
+            case MsgHello when IsHost:
+                // Over the direct path it can come before the hello signal that says whether it has the lobby.
+                var said = Encoding.UTF8.GetString(body);
+                if (peer.Signaled) Hello(peer, said); else peer.PendingHello = said;
                 break;
-            case MsgStatus when IsHost && peer.V3:
+            case MsgStatus when IsHost:
                 try
                 {
                     if (JsonNode.Parse(Encoding.UTF8.GetString(body)) is not JsonObject status) break;
@@ -840,6 +845,7 @@ public sealed class NetplaySession : IDisposable
                 }
                 catch (Exception) { break; }
                 Models.Log.Write($"netplay: {peer.Name} ({peer.Device}) is {peer.Status}; builds: {string.Join(", ", peer.Builds)}");
+                if (!peer.V3 || !peer.Seated) break;
                 LateJoin(peer);
                 SendLobby();
                 break;
@@ -855,18 +861,6 @@ public sealed class NetplaySession : IDisposable
                 }
                 catch (Exception) { break; }
                 LobbyChanged?.Invoke();
-                break;
-            case MsgHello when IsHost:
-                peer.Hello = true;
-                peer.Name = Encoding.UTF8.GetString(body);
-                _names[peer.Slot] = peer.Name;
-                if (Large)
-                {
-                    Notice?.Invoke($"{peer.Name} joined. Starting the match…");
-                    _started = true;
-                }
-                else Notice?.Invoke($"{peer.Name} joined. Sending the game…");
-                Resync();
                 break;
             case MsgBegin or MsgStart when !IsHost && body.Length >= (message[0] == MsgStart ? 20 : 12):
                 _generation = BinaryPrimitives.ReadInt32LittleEndian(body);
@@ -960,6 +954,31 @@ public sealed class NetplaySession : IDisposable
                 Drop(peer, $"{peer.Name} left");
                 break;
         }
+    }
+
+    /// The host: a player's 10 hello. A lobby joiner takes its seat and plays once the host starts (or at once, in a small
+    /// console's room that has started, when it is ready with the room's build); an older one starts playing now.
+    private void Hello(Peer peer, string name)
+    {
+        peer.Name = name;
+        _names[peer.Slot] = peer.Name;
+        if (peer.V3)
+        {
+            if (peer.Seated) return;
+            peer.Seated = true;
+            Notice?.Invoke($"{peer.Name} is in the room");
+            LateJoin(peer);
+            SendLobby();
+            return;
+        }
+        peer.Hello = true;
+        if (Large)
+        {
+            Notice?.Invoke($"{peer.Name} joined. Starting the match…");
+            _started = true;
+        }
+        else Notice?.Invoke($"{peer.Name} joined. Sending the game…");
+        Resync();
     }
 
     // MARK: Large consoles (message 20)
