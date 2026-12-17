@@ -227,6 +227,15 @@ public sealed class PlayerWindow : Window
             _app.ShowStoppedProblem(_session.Game, _session.Fault);
         });
         _session.Crashed += _ => Stopped();
+        // A large console's match (Arcade): the game starts again from cold with the host's saves and the room's clock.
+        // The room stays open while this window closes and AppModel starts the game again.
+        _session.MatchRestart += (files, clock, done) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_closing || _session.Netplay is not { } net || net.Game is not { } room) return;
+            _session.Netplay = null;
+            _app.RestartForMatch(_session, net, files, clock, room.Options, done);
+            Close();
+        });
         // A frozen game (EmulationWatchdog): wait for it, or end it with its save kept.
         _session.Stalled += stall => Dispatcher.UIThread.Post(() => { if (stall == EmulationWatchdog.Stall.noFrames) _ = AskFrozenAsync(); });
         _session.Recovered += _ => Dispatcher.UIThread.Post(() => { _frozen = false; _frozenList?.Close(); });
@@ -2780,6 +2789,11 @@ public sealed class PlayerWindow : Window
             return;
         }
         if (Achievements.IsHardcore) { ShowToast("Online play isn't available in RetroAchievements hardcore"); return; }
+        if (_session.Game.System == GameSystem.arcade && !ArcadeSets.CanKeepPlace(_session.Game))
+        {
+            ShowToast("MAME can't keep this game's place, so it can't be played online.", 4);
+            return;
+        }
         ShowToast("Opening a room…");
         var game = _session.Game;
         try
@@ -2801,10 +2815,15 @@ public sealed class PlayerWindow : Window
     {
         var game = _session.Game;
         var options = _session.Core.EffectiveOptions();
-        return new Netplay.NetplayGame(game.Title, game.System.ToString(), game.Sha256, game.ContentKey, game.SizeBytes, _session.CoreName, options)
+        // Arcade (MAME): the room's options, forced and announced as the host's, and the game by its ROMs' CRCs
+        // (`mame:<set>:<sha256>`, as Android's ArcadeSets.onlineKey), with no file hash and no BIOS list.
+        var arcade = game.System == GameSystem.arcade && _session.CoreName == "mame_libretro";
+        if (arcade) foreach (var (key, value) in ArcadeSets.RoomOptions) options[key] = value;
+        return new Netplay.NetplayGame(game.Title, game.System.ToString(), arcade ? null : game.Sha256, arcade ? ArcadeSets.OnlineKey(game) : game.ContentKey,
+            game.SizeBytes, _session.CoreName, options)
         {
             Build = Netplay.NetplayBuilds.For(_session.CoreName, options),
-            Bios = Netplay.NetplayBios.For(game.System.ToString(), options),
+            Bios = arcade ? new List<(string Name, string Sha256)>() : Netplay.NetplayBios.For(game.System.ToString(), options),
         };
     }
 
@@ -2854,7 +2873,7 @@ public sealed class PlayerWindow : Window
         net.Ended += why => Dispatcher.UIThread.Post(() =>
         {
             if (_session.Netplay == net) _session.Netplay = null;
-            if (!_closing) { ShowToast(why + ". Playing on alone.", 4); if (_paused) BuildPauseCard(); }
+            if (!_closing) { ShowToast(why.EndsWith('.') ? why : why + ". Playing on alone.", 4); if (_paused) BuildPauseCard(); }
         });
     }
 

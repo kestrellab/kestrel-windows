@@ -77,5 +77,43 @@ public static class NetplayTest
         }
     }
 
+    /// `KestrelLab.exe --netplay-check <report.txt>`: a large console's save package (message 20, docs/online-cores.md
+    /// section 4) packs and unpacks to the same files, a bad name is refused, and so is more than 16 MB. Exit code 0 when
+    /// every check passed.
+    public static int CheckPackage(string reportPath)
+    {
+        var lines = new List<string>();
+        var failed = 0;
+        void Expect(bool ok, string what) { lines.Add((ok ? "ok   " : "FAIL ") + what); if (!ok) failed++; }
+        try
+        {
+            var files = new Dictionary<string, byte[]>
+            {
+                ["battery"] = new byte[] { 1, 2, 3 },
+                ["eeprom"] = Enumerable.Range(0, 5000).Select(i => (byte)(i * 7)).ToArray(),
+                ["nvram.bin"] = Array.Empty<byte>(),
+                ["hiscore é"] = Encoding.UTF8.GetBytes("score"),
+            };
+            var whole = NetplaySession.PackSaves(files);
+            var packed = NetplaySession.Zip(whole);
+            var back = NetplaySession.Unzip(packed, whole.Length) is { } unzipped ? NetplaySession.UnpackSaves(unzipped) : null;
+            Expect(back != null && back.Count == files.Count && files.All(f => back.TryGetValue(f.Key, out var data) && data.AsSpan().SequenceEqual(f.Value)),
+                $"{files.Count} files pack ({whole.Length} bytes, {packed.Length} zipped) and unpack the same");
+            Expect(NetplaySession.Unzip(packed, whole.Length + 1) == null && NetplaySession.Unzip(packed, whole.Length - 1) == null, "a stream of another length is refused");
+            Expect(NetplaySession.UnpackSaves(NetplaySession.PackSaves(new Dictionary<string, byte[]>())) is { Count: 0 }, "an empty package unpacks to no files");
+            foreach (var bad in new[] { "a/b", "a\\b", "..", "x..y" })
+                Expect(NetplaySession.UnpackSaves(NetplaySession.PackSaves(new Dictionary<string, byte[]> { [bad] = new byte[] { 9 } })) == null, $"the name \"{bad}\" is refused");
+            Expect(NetplaySession.UnpackSaves(whole[..^1]) == null, "a package cut short is refused");
+            var big = NetplaySession.PackSaves(new Dictionary<string, byte[]> { ["big"] = new byte[NetplaySession.MaxPackage] });
+            Expect(big.Length > NetplaySession.MaxPackage && NetplaySession.UnpackSaves(big) == null, "more than 16 MB is refused");
+            var most = NetplaySession.PackSaves(new Dictionary<string, byte[]> { ["big"] = new byte[NetplaySession.MaxPackage - 8] });
+            Expect(most.Length == NetplaySession.MaxPackage && NetplaySession.UnpackSaves(most) is { Count: 1 }, "exactly 16 MB is taken");
+        }
+        catch (Exception error) { Expect(false, "error: " + error.Message); }
+        lines.Add(failed == 0 ? "all passed" : $"{failed} failed");
+        File.WriteAllLines(reportPath, lines);
+        return failed == 0 ? 0 : 1;
+    }
+
     private static string Hash(byte[]? data) => data == null ? "-" : Convert.ToHexString(SHA1.HashData(data)).ToLowerInvariant();
 }

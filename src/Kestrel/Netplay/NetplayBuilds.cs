@@ -20,7 +20,15 @@ public static partial class NetplayBuilds
         "stella_libretro", "gearcoleco_libretro", "freeintv_libretro", "a5200_libretro", "geolith_libretro",
         // MSX: blueMSX 75de53a3 with bluemsx-0001 to 0004 (a state that repeats and holds no paths), in all three apps.
         "bluemsx_libretro",
+        // Arcade: MAME cbcc8281 (0.289), played between devices with patch set k2 (PatchSets).
+        "mame_libretro",
     };
+
+    /// Shared cores whose patch set isn't k1. MAME's k2 is mame-0001 and 0002 plus the netplay clock: in a room
+    /// (KESTREL_NETPLAY_RTC set) the machine's clock starts from the room's, in universal time, and the front end adds
+    /// -nodrc, so the room's MAME turns its recompiler off (the emulators chat's patch). The same on Android (ps2
+    /// a36070d) and the iPhone. MAME stays out of Recompilers, so its build reads mame_libretro@cbcc8281+k2:interp.
+    private static readonly Dictionary<string, string> PatchSets = new(StringComparer.OrdinalIgnoreCase) { ["mame_libretro"] = "k2" };
 
     public static bool Shared(string core) => SharedCores.Contains(core);
 
@@ -60,7 +68,7 @@ public static partial class NetplayBuilds
             var url = File.ReadLines(source).FirstOrDefault(line => line.Contains("/tree/") || line.Contains("/commit/"))?.Trim();
             var revision = url?.Split('/').LastOrDefault() ?? "";
             if (revision.Length < 8 || !revision.Take(8).All(Uri.IsHexDigit)) return null;
-            var build = $"{core.ToLowerInvariant()}@{revision[..8].ToLowerInvariant()}+{(shared || SharedCores.Contains(core) ? "k1" : "w1")}:{(!shared && Recompilers.Contains(core) ? "jit-x64" : "interp")}";
+            var build = $"{core.ToLowerInvariant()}@{revision[..8].ToLowerInvariant()}+{(PatchSets.TryGetValue(core, out var set) && SharedCores.Contains(core) ? set : shared || SharedCores.Contains(core) ? "k1" : "w1")}:{(!shared && Recompilers.Contains(core) ? "jit-x64" : "interp")}";
             return Valid(build) ? build : null;
         }
         catch (Exception) { return null; }

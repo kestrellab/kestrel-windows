@@ -1244,6 +1244,88 @@ public sealed partial class AppModel
     public void RestartForOnline(EmulatorSession session, Netplay.NetplaySession net, string core, IReadOnlyDictionary<string, string>? options = null) =>
         _restartOnline = (session, net, core, options);
 
+    /// A large console's match (Arcade): the game closes and starts again from cold, with only the room's saves in a
+    /// folder of their own, the room's options and its clock. The room carries on; `done` tells it once the new game waits
+    /// at frame 0.
+    public void RestartForMatch(EmulatorSession session, Netplay.NetplaySession net, IReadOnlyDictionary<string, byte[]> files, long clock,
+        IReadOnlyDictionary<string, string> options, Action done) =>
+        _restartMatch = (session, net, files, clock, options, done);
+
+    private (EmulatorSession session, Netplay.NetplaySession net, IReadOnlyDictionary<string, byte[]> files, long clock, IReadOnlyDictionary<string, string> options, Action done)? _restartMatch;
+    private (EmulatorSession.MatchStart start, Action done)? _match;
+
+    /// Where a match's saves are: emptied for every start, outside Saves (never backed up or synced as the player's).
+    private static string MatchFolder => Path.Combine(AppPaths.Root, "Online match saves");
+
+    /// A fresh match folder with only the package's files: an arcade game's under mame\nvram\<set>\, as MAME reads them.
+    private static string PrepareMatchFolder(Game game, IReadOnlyDictionary<string, byte[]> files)
+    {
+        var folder = MatchFolder;
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        Directory.CreateDirectory(folder);
+        var into = ArcadeSets.NvramName(game) is string set ? Path.Combine(folder, "mame", "nvram", set) : folder;
+        Directory.CreateDirectory(into);
+        foreach (var (name, bytes) in files)
+        {
+            // The names were checked as the package arrived (no slashes, no ".."); "battery" is save memory MAME has none of.
+            if (name == "battery" || name.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || name.Contains("..")) continue;
+            File.WriteAllBytes(Path.Combine(into, name), bytes);
+        }
+        return folder;
+    }
+
+    private async Task RelaunchMatchAsync(Game game, EmulatorSession session, Netplay.NetplaySession net, IReadOnlyDictionary<string, byte[]> files, long clock,
+        IReadOnlyDictionary<string, string> options, Action done)
+    {
+        for (var i = 0; i < 150 && !session.Finished; i++) await Task.Delay(100);
+        string folder;
+        try { folder = await Task.Run(() => PrepareMatchFolder(game, files)); }
+        catch (Exception error)
+        {
+            Log.Write("match: the saves couldn't be put in place: " + error.Message);
+            net.Dispose();
+            Environment.SetEnvironmentVariable("KESTREL_NETPLAY_RTC", null);
+            Window.Aurora.Animating = true;
+            Window.Show();
+            Window.ShowHome();
+            Window.ShowToast("The match couldn't start: " + error.Message);
+            return;
+        }
+        Log.Write($"match: {game.DisplayTitle} starts again with {files.Count} saves, clock {clock}");
+        CoreChoice.ForOnline = (game.Id, session.CoreName);
+        _match = (new EmulatorSession.MatchStart(folder, options, net, clock), done);
+        try { await PlayAsync(game); }
+        finally
+        {
+            if (_match is { } stuck)
+            {
+                _match = null;
+                CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null;
+                stuck.start.Net.Dispose();
+                Environment.SetEnvironmentVariable("KESTREL_NETPLAY_RTC", null);
+                Window.ShowToast("The game didn't start again for the match, so the room is closed");
+            }
+        }
+    }
+
+    /// The host's match is over (its game closed): the match's NVRAM becomes its own. A guest keeps nothing.
+    private static void BringBackMatchSaves(Game game, EmulatorSession session)
+    {
+        try
+        {
+            for (var i = 0; i < 150 && !session.Finished; i++) Thread.Sleep(100);
+            if (ArcadeSets.NvramName(game) is not string set) return;
+            var from = Path.Combine(MatchFolder, "mame", "nvram", set);
+            if (!Directory.Exists(from)) return;
+            var to = Path.Combine(EmulatorSession.HomeSaveFolder(game, session.CoreName), "mame", "nvram", set);
+            Directory.CreateDirectory(to);
+            var count = 0;
+            foreach (var file in Directory.EnumerateFiles(from)) { File.Copy(file, Path.Combine(to, Path.GetFileName(file)), true); count++; }
+            Log.Write($"match: {count} NVRAM files of {set} kept from the match");
+        }
+        catch (Exception error) { Log.Write("match: the match's saves couldn't be kept: " + error.Message); }
+    }
+
     private async Task RelaunchOnlineAsync(Game game, EmulatorSession session, Netplay.NetplaySession net, string core, IReadOnlyDictionary<string, string>? options)
     {
         for (var i = 0; i < 150 && !session.Finished; i++) await Task.Delay(100);
@@ -1324,10 +1406,14 @@ public sealed partial class AppModel
         try { joined = await Netplay.NetplaySession.JoinAsync(code, Settings.NetplayName); }
         catch (Exception error) { Window.ShowToast("Couldn't join: " + error.Message); return; }
         var wanted = joined.game;
-        var game = Library.Games.Where(g => g.System.ToString() == wanted.System).FirstOrDefault(g =>
-            (g.Sha256 != null && g.Sha256 == wanted.Sha256)
-            || (g.ContentKey != null && g.ContentKey == wanted.ContentKey)
-            || (string.Equals(g.Title, wanted.Title, StringComparison.OrdinalIgnoreCase) && g.SizeBytes == wanted.SizeBytes));
+        // Arcade: by its ROMs (`mame:<set>:<sha256>`, ArcadeSets.OnlineKey), however they are zipped or named.
+        var game = wanted.System == nameof(GameSystem.arcade) && wanted.ContentKey is { } arcadeKey && arcadeKey.StartsWith("mame:", StringComparison.Ordinal)
+            ? await Task.Run(() => Library.Games.Where(g => g.System == GameSystem.arcade && arcadeKey.StartsWith($"mame:{ArcadeSets.Name(g.Path)}:", StringComparison.Ordinal))
+                .FirstOrDefault(g => ArcadeSets.OnlineKey(g) == arcadeKey))
+            : Library.Games.Where(g => g.System.ToString() == wanted.System).FirstOrDefault(g =>
+                (g.Sha256 != null && g.Sha256 == wanted.Sha256)
+                || (g.ContentKey != null && g.ContentKey == wanted.ContentKey)
+                || (string.Equals(g.Title, wanted.Title, StringComparison.OrdinalIgnoreCase) && g.SizeBytes == wanted.SizeBytes));
         if (game == null)
         {
             await joined.session.DeclineAsync("they don't have the game");
@@ -1540,7 +1626,7 @@ public sealed partial class AppModel
     private async Task PlayCoreAsync(Game game)
     {
         // A core picked for joining a friend is for that start only.
-        if (_joining == null && _hosting == null) CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null;
+        if (_joining == null && _hosting == null && _match == null) CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null;
         if (Shrinking == game.Id) { Window.ShowToast("It's being shrunk: play it when that's done, or stop it on its page"); return; }
         if (ExternalEmulator.For(game.System) is { } emulator)
         {
@@ -1590,10 +1676,18 @@ public sealed partial class AppModel
         _joining = null;
         var hosting = _hosting;
         _hosting = null;
+        var match = _match;
+        _match = null;
         ControllerManager.GameRumbleOff = GamePreferences.For(game.Id).RumbleOff == true;
-        try { session = await EmulatorSession.StartAsync(game, Pad, Controls.PadTable(game.System, game.Id), joining?.game.Options); }
+        try { session = await EmulatorSession.StartAsync(game, Pad, Controls.PadTable(game.System, game.Id), joining?.game.Options, match?.start); }
         catch (Exception error)
         {
+            if (match is { } lost)
+            {
+                CoreChoice.ForOnline = null;
+                lost.start.Net.Dispose();
+                Environment.SetEnvironmentVariable("KESTREL_NETPLAY_RTC", null);
+            }
             if (joining is { } failed) { CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null; _ = failed.session.DeclineAsync("the game didn't start on their PC"); }
             if (hosting != null) { CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null; hosting.Dispose(); }
             launch.Close();
@@ -1621,13 +1715,31 @@ public sealed partial class AppModel
             session.Netplay = hosting;
             _ = hosting.ChangeCoreAsync(player.OnlineGame());
         }
+        if (match is { } playing)
+        {
+            // The room was attached before the first frame (EmulatorSession.StartAsync): the new game waits at frame 0.
+            player.AttachNetplay(playing.start.Net);
+            playing.done();
+        }
         player.Closed += (_, _) =>
         {
-            if (joining != null || hosting != null) CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null;
+            if (joining != null || hosting != null || match != null) CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null;
             clock.Stop();
             KeepSaves(game, started);
             Library.NotifyChanged();
             _playing = null;
+            if (_restartMatch is { } again && again.session == session)
+            {
+                _restartMatch = null;
+                _ = RelaunchMatchAsync(game, session, again.net, again.files, again.clock, again.options, again.done);
+                return;
+            }
+            if (match is { } ended)
+            {
+                // The match is over: the next game starts on its own clock, with MAME's recompiler.
+                Environment.SetEnvironmentVariable("KESTREL_NETPLAY_RTC", null);
+                if (ended.start.Net.IsHost) _ = Task.Run(() => BringBackMatchSaves(game, session));
+            }
             if (_restartOnline is { } online && online.session == session)
             {
                 _restartOnline = null;

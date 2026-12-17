@@ -241,7 +241,48 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
 
     /// This game can be played online with Kestrel netplay: the same consoles and cores as run-ahead (their save states
     /// are quick and complete, and they run the same way on every PC).
-    public bool SupportsNetplay => RunAheadConsole(Game.System) && RunAheadCores.Contains(_coreName) && !Core.UsesGpu;
+    public bool SupportsNetplay => (RunAheadConsole(Game.System) && RunAheadCores.Contains(_coreName) && !Core.UsesGpu) || PlaysMatches;
+
+    /// Arcade on MAME is played online the large-console way (docs/online-cores.md section 4): no state is sent, and
+    /// every device starts the game again from cold with the host's NVRAM and the room's clock.
+    private bool PlaysMatches => Game.System == GameSystem.arcade && _coreName == "mame_libretro";
+
+    /// What a large console's match starts again with (AppModel): the save folder holding only the host's saves, the
+    /// room's options, and the room, attached before the first frame runs.
+    public sealed record MatchStart(string SaveFolder, IReadOnlyDictionary<string, string> Options, Netplay.NetplaySession Net, long Clock);
+
+    /// Netplay asked for the game to start again from cold for a match: the saves, the room's clock, and what to call once
+    /// the new game waits before frame 0. Raised on the game's thread; the window closes and AppModel starts it again.
+    public event Action<IReadOnlyDictionary<string, byte[]>, long, Action>? MatchRestart;
+
+    /// The save folder the core writes to.
+    private string _saveFolder = AppPaths.Saves;
+
+    /// The folder a core writes a game's own files to (MAME's NVRAM under mame\nvram\<set>), outside a match.
+    public static string HomeSaveFolder(Game game, string coreName) =>
+        CoreCatalog.OwnSaveFolder(coreName) || CoreSaveFolders.Uses(coreName, game.System)
+            ? AppPaths.Ensure(Path.Combine(AppPaths.Saves, coreName, game.Id.ToString().ToUpperInvariant()))
+            : AppPaths.Saves;
+
+    IReadOnlyDictionary<string, byte[]> Netplay.INetplayGame.SavePackage()
+    {
+        var files = new Dictionary<string, byte[]>();
+        var ram = Core.SaveRam;
+        if (!ram.IsEmpty) files["battery"] = ram.ToArray();
+        // An arcade game: MAME's NVRAM files for the set (its settings, scores and coin counts), as it last wrote them.
+        if (ArcadeSets.NvramName(Game) is string set && Path.Combine(_saveFolder, "mame", "nvram", set) is var folder && Directory.Exists(folder))
+            foreach (var file in Directory.EnumerateFiles(folder))
+                if (Path.GetFileName(file) is { Length: > 0 and <= 255 } name && name != "battery" && !files.ContainsKey(name))
+                    files[name] = File.ReadAllBytes(file);
+        return files;
+    }
+
+    bool Netplay.INetplayGame.Restart(IReadOnlyDictionary<string, byte[]> files, long clock, Action done)
+    {
+        if (!PlaysMatches || MatchRestart is not { } restart) return false;
+        restart(files, clock, done);
+        return true;
+    }
     public string CoreName => _coreName;
 
     /// Kestrel netplay, while this game is hosted or joined: its buttons come from there, one frame at a time.
@@ -585,8 +626,11 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     }
 
     /// Loads the core and the game on the session's own thread. Throws with a message for the player.
-    public static Task<EmulatorSession> StartAsync(Game game, ControllerManager pad, int[] padTable, IReadOnlyDictionary<string, string>? optionsOverride = null)
+    public static Task<EmulatorSession> StartAsync(Game game, ControllerManager pad, int[] padTable, IReadOnlyDictionary<string, string>? optionsOverride = null,
+        MatchStart? match = null)
     {
+        // A match is played with the room's options alone, like a joiner's start.
+        if (match != null) optionsOverride = match.Options;
         // A game that froze is still stuck in its core: nothing else can load into this Kestrel Lab.
         if (_last is { Finished: false, _stopping: true } stuck && !SpinWait.SpinUntil(() => stuck.Finished, TimeSpan.FromSeconds(5)))
             throw new InvalidOperationException("The last game froze and is still stuck, so another game can't start. Close Kestrel Lab and open it again.");
@@ -609,14 +653,12 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 CoreAssets.Install(dll, AppPaths.SystemFiles);
                 WiiMotion.Configure(game, GamePreferences.For(game.Id));
                 var coreName = Path.GetFileNameWithoutExtension(dll);
-                var saves = CoreCatalog.OwnSaveFolder(coreName) || CoreSaveFolders.Uses(coreName, game.System)
-                    ? AppPaths.Ensure(Path.Combine(AppPaths.Saves, coreName, game.Id.ToString().ToUpperInvariant()))
-                    : AppPaths.Saves;
+                var saves = HomeSaveFolder(game, coreName);
                 // Joining a friend's game: the host's game is played, and nothing of it is kept here. A core that writes
                 // save files of its own writes them to a throwaway folder, never over this player's saves, on whatever
                 // core the match is played (CoreChoice.ForOnline can pick one the player doesn't use, whose saves may
                 // be in another format).
-                if (optionsOverride != null) saves = GuestSaveFolder();
+                if (optionsOverride != null) saves = match?.SaveFolder ?? GuestSaveFolder();
                 // The computers' and engines' support files, and the folder of their own some read as their system
                 // directory (blueMSX, Atari800, Hatari, Mini vMac, ScummVM).
                 Computers.Prepare(coreName);
@@ -648,6 +690,10 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 var online = OnlinePlay.For(game.System, game.Id, coreName, allowed: optionsOverride == null);
                 if (optionsOverride == null) foreach (var (key, value) in online.Options) options[key] = value;
                 OnlinePlay.Apply(online);
+                // A match: the machine's clock starts from the room's (the core's netplay clock patch reads it with
+                // GetEnvironmentVariableA as the game loads, and turns MAME's recompiler off). Cleared when the match's
+                // game closes (AppModel), and by every other start (OnlinePlay.Apply).
+                if (match != null) System.Environment.SetEnvironmentVariable("KESTREL_NETPLAY_RTC", Math.Max(1, match.Clock).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 // A computer that writes to its disks plays the game's own copy of them; an engine may open its game
                 // through a layout of its own (Computers.LaunchFile, Engines.LaunchFile).
                 content = Computers.Cores.Contains(coreName) ? Computers.LaunchFile(coreName, content, saves) : Engines.LaunchFile(coreName, content);
@@ -655,7 +701,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 core.GameOptions = options;
                 core.OnlyGameOptions = optionsOverride != null;
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable, _coreName = coreName, IsOnline = online.IsOn,
-                    _playedAsGuest = optionsOverride != null };
+                    _playedAsGuest = optionsOverride != null, _saveFolder = saves };
                 core.Buttons = session.GameButtons;
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = session.GameAxis;
@@ -727,6 +773,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 return;
             }
             _last = session;
+            // A match's room is attached before the first frame: the game waits at frame 0 until everyone is ready.
+            if (match != null) session!.Netplay = match.Net;
             session!.StartWatching();
             // A fault in the game's thread ends the game, not the app.
             try { session!.Loop(); }

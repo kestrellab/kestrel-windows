@@ -10,7 +10,7 @@ namespace Kestrel.Models;
 /// made from MAME's own game list for the drivers built into the core). Status is MAME's driver status: g good, i imperfect,
 /// p preliminary (not fully working).
 public sealed record ArcadeSet(string Title, string? Parent, string? Bios, bool IsGame, string[] Devices, uint[] Crcs, string[] Discs, string[] Undumped,
-    string? Status = null);
+    string? Status = null, bool States = false);
 
 /// Arcade ROM sets: MAME's, and those of Sega's NAOMI and Sammy's Atomiswave, which Flycast runs (the iPhone's
 /// ArcadeSets, ArcadeDisks and NaomiSets).
@@ -33,7 +33,8 @@ public static class ArcadeSets
             string? Text(string key) => item.Value.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
             string[] Words(string key) => Text(key)?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
             sets[item.Name] = new ArcadeSet(Text("t") ?? item.Name, Text("p"), Text("b"), Text("x") == null, Words("d"),
-                Words("c").Select(crc => Convert.ToUInt32(crc, 16)).ToArray(), Words("h"), Words("u"), Text("s"));
+                Words("c").Select(crc => Convert.ToUInt32(crc, 16)).ToArray(), Words("h"), Words("u"), Text("s"),
+                item.Value.TryGetProperty("v", out var states) && states.ValueKind == JsonValueKind.Number && states.GetInt32() == 1);
         }
         return (json.RootElement.GetProperty("mame").GetString() ?? "", sets);
     });
@@ -455,6 +456,45 @@ public static class ArcadeSets
         catch (Exception) { }
         return notes;
     }
+
+    // MARK: Online rooms
+
+    /// The set MAME keeps an arcade game's NVRAM under (<save dir>/mame/nvram/<set>/), or null for any other game.
+    public static string? NvramName(Game game) => game.System == GameSystem.arcade ? Name(game.Path) : null;
+
+    /// Whether MAME can save states for this game's set (arcade_games.json "v"): one that can't can't host a room.
+    public static bool CanKeepPlace(Game game) => NvramName(game) is string set && Sets.TryGetValue(set, out var known) && known.States;
+
+    /// An arcade game in an online room (the Android app's ArcadeSets.onlineKey, docs/online-cores.md): `mame:<set>:` and
+    /// the SHA-256 of the CRC-32s MAME's list gives for the set and the sets it reads (parents, their BIOS, device sets
+    /// with ROMs) that are among the player's files, sorted, each as eight lower-case hex digits and a line feed. So the
+    /// same ROMs match however they are zipped or named. Null when the set's own archive can't be read.
+    public static string? OnlineKey(Game game)
+    {
+        try
+        {
+            if (game.System != GameSystem.arcade || Name(game.Path) is not string name || Archives.Checksums(game.Path) is not { } own) return null;
+            var wanted = Sets[name].Crcs.ToHashSet();
+            var present = own.Select(file => file.crc).ToHashSet();
+            foreach (var set in Needs(name))
+            {
+                wanted.UnionWith(Sets[set].Crcs);
+                if (Find(set, game.Path) is { } found && Archives.Checksums(found.file) is { } files) present.UnionWith(files.Select(file => file.crc));
+            }
+            var lines = string.Concat(wanted.Where(present.Contains).Select(crc => crc.ToString("x8")).OrderBy(text => text, StringComparer.Ordinal).Select(text => text + "\n"));
+            var sha = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(lines));
+            return $"mame:{name}:" + Convert.ToHexString(sha).ToLowerInvariant();
+        }
+        catch (Exception error) { Log.Write($"arcade: {Path.GetFileName(game.Path)}: no online key: {error.Message}"); return null; }
+    }
+
+    /// MAME's options in a room, forced and announced as the host's (the same in every app; also the iPhone's and
+    /// Android's defaults outside rooms).
+    public static readonly IReadOnlyDictionary<string, string> RoomOptions = new Dictionary<string, string>
+    {
+        ["mame_rotation_mode"] = "internal", ["mame_softlists_enable"] = "disabled", ["mame_mouse_enable"] = "disabled",
+        ["mame_buttons_profiles"] = "disabled", ["mame_cheats_enable"] = "disabled", ["mame_boot_to_osd"] = "disabled",
+    };
 
     /// The message for an arcade game the core couldn't start.
     public static string LoadProblem(Game game)

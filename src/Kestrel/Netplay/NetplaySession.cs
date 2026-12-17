@@ -68,6 +68,12 @@ public interface INetplayGame
     /// This PC's Player 1 controller: buttons (libretro joypad bits) and the two sticks (left x, y, right x, y).
     (int buttons, short lx, short ly, short rx, short ry) LocalInput();
     double Fps { get; }
+    /// A large console's save package for a match (docs/online-cores.md section 4): "battery" is the core's save memory,
+    /// every other name a file of the console's save folder (Arcade: MAME's NVRAM files for the set). Empty when none.
+    IReadOnlyDictionary<string, byte[]> SavePackage() => new Dictionary<string, byte[]>();
+    /// A large console's match: starts the game again from cold with only these saves and the room's clock (seconds
+    /// since 1970), and calls `done` (from any thread) once the new game waits before frame 0. False when it can't.
+    bool Restart(IReadOnlyDictionary<string, byte[]> files, long clock, Action done) => false;
 }
 
 /// Kestrel netplay (docs/netplay.md): every PC runs the same game from the same start, and before each frame they all
@@ -83,11 +89,27 @@ public sealed class NetplaySession : IDisposable
     private const int Ring = 512;
     private const byte Mark = 0xC5;
     private const byte KindProbe = 1, KindProbeAck = 2, KindInputs = 3, KindReliable = 4, KindAck = 5, KindPing = 6, KindPong = 7;
-    private const byte MsgHello = 10, MsgBegin = 12, MsgChunk = 13, MsgReady = 14, MsgGo = 15, MsgCheck = 16, MsgResync = 17, MsgLeave = 18, MsgMemory = 21;
+    private const byte MsgHello = 10, MsgBegin = 12, MsgChunk = 13, MsgReady = 14, MsgGo = 15, MsgCheck = 16, MsgResync = 17, MsgLeave = 18, MsgStart = 20, MsgMemory = 21;
+    /// Large consoles (docs/online-cores.md section 4, "20 start, exactly"): no state is sent. The host's save package and
+    /// clock go to everyone with message 20, and every device starts the game again from cold. Android's LARGE_SYSTEMS also
+    /// has "gamecube"; here GameCube stays as it is (it isn't played online on a PC yet), so only Arcade, which a PC
+    /// couldn't play online before, takes the large way, and every other console keeps the small way unchanged.
+    private static readonly HashSet<string> LargeSystems = new() { "arcade" };
+    /// Large consoles checked by the SHA-1 of their whole state every 600 frames, sent as 16, never 21: MAME, whose
+    /// libretro memory pairs one bank's start with another's size, so it can't be read safely.
+    private static readonly HashSet<string> StateSystems = new() { "arcade" };
+    public static bool IsLarge(string? system) => system != null && LargeSystems.Contains(system);
+    private static bool ByState(string? system) => system != null && StateSystems.Contains(system);
+    private bool Large => IsLarge(Game?.System);
+    /// A large console's save package, unpacked, at most.
+    public const int MaxPackage = 16 << 20;
+    private const int StateEvery = 600;
     /// Consoles checked by their memory (message 21, docs/online-cores.md "21 memory, exactly", the same in all three
     /// apps) instead of a fingerprint of their state (16): one piece of memory a frame, 120 pieces to a check.
-    private static bool ByMemory(string? system) => system is "ps1" or "intellivision" or "neoGeo" or "segaCD" or "saturn" or "n64" or "gamecube";
+    private static bool ByMemory(string? system) => (system is "ps1" or "intellivision" or "neoGeo" or "segaCD" or "saturn" or "n64" or "gamecube"
+        || IsLarge(system)) && !ByState(system);
     private bool ChecksMemory => ByMemory(Game?.System);
+    private int CheckFrames => ByState(Game?.System) ? StateEvery : CheckEvery;
     private System.Security.Cryptography.IncrementalHash _memoryHash = System.Security.Cryptography.IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
     private int _memoryFrame = -1;
     private const int ChunkSize = 1000, CheckEvery = 300;
@@ -150,6 +172,14 @@ public sealed class NetplaySession : IDisposable
     /// The joiner: a check has matched since the host's game was last asked for.
     private bool _matched;
     private readonly Patience _patience = new();
+    /// A large console: the host has started a match, and no one else can join until it starts again.
+    private bool _started;
+    /// A large console: the start to make before the next frame (generation, saves, clock).
+    private (int generation, IReadOnlyDictionary<string, byte[]> files, long clock)? _restartFor;
+    /// The host: its own game has started again for this generation.
+    private bool _selfReady;
+    /// The joiner: the clock of the start whose chunks are arriving; null for a state's.
+    private long? _startClock;
 
     /// How often a game that differs is sent again (as on the iPhone and Android). Some cores keep a few bytes in their
     /// states that loading doesn't put back, so every check differs though the games are the same, and each sending
@@ -361,6 +391,12 @@ public sealed class NetplaySession : IDisposable
         Peer peer;
         lock (_lock)
         {
+            if (_started)
+            {
+                // A large console's match can't take anyone in: everyone started it together.
+                _ = _lobby.SignalAsync(lobbyId, new JsonObject { ["kind"] = "full", ["why"] = "The match has begun. Ask the host to start again to join." });
+                return;
+            }
             var slot = Enumerable.Range(1, MaxPlayers - 1).FirstOrDefault(s => _peers[s] == null);
             if (slot == 0)
             {
@@ -605,13 +641,38 @@ public sealed class NetplaySession : IDisposable
                 peer.Hello = true;
                 peer.Name = Encoding.UTF8.GetString(body);
                 _names[peer.Slot] = peer.Name;
-                Notice?.Invoke($"{peer.Name} joined. Sending the game…");
+                if (Large)
+                {
+                    Notice?.Invoke($"{peer.Name} joined. Starting the match…");
+                    _started = true;
+                }
+                else Notice?.Invoke($"{peer.Name} joined. Sending the game…");
                 Resync();
                 break;
-            case MsgBegin when !IsHost && body.Length >= 12:
+            case MsgBegin or MsgStart when !IsHost && body.Length >= (message[0] == MsgStart ? 20 : 12):
                 _generation = BinaryPrimitives.ReadInt32LittleEndian(body);
                 _stateLength = BinaryPrimitives.ReadInt32LittleEndian(body[4..]);
                 _chunkCount = BinaryPrimitives.ReadInt32LittleEndian(body[8..]);
+                _startClock = message[0] == MsgStart ? BinaryPrimitives.ReadInt64LittleEndian(body[12..]) : null;
+                if (_startClock != null)
+                {
+                    if (_stateLength is < 0 or > MaxPackage || _chunkCount < 0 || _chunkCount > MaxPackage / ChunkSize + 1024 || (_chunkCount == 0) != (_stateLength == 0))
+                    {
+                        End("The host's game can't be read");
+                        return;
+                    }
+                    Models.Log.Write($"netplay: the host is starting the match: generation {_generation}, {_stateLength / 1024} KB of saves in {_chunkCount} pieces, clock {_startClock}");
+                    if (_chunkCount == 0)
+                    {
+                        // An empty package: no saves to start from.
+                        _restartFor = (_generation, new Dictionary<string, byte[]>(), _startClock.Value);
+                        _chunks = null;
+                        _pendingState = null;
+                        _syncing = true;
+                        Active = true;
+                        break;
+                    }
+                }
                 _chunks = new Dictionary<int, byte[]>();
                 _pendingState = null;
                 _syncing = true;
@@ -620,14 +681,23 @@ public sealed class NetplaySession : IDisposable
             case MsgChunk when !IsHost && body.Length >= 8 && _chunks != null:
                 if (BinaryPrimitives.ReadInt32LittleEndian(body) != _generation) break;
                 _chunks[BinaryPrimitives.ReadInt32LittleEndian(body[4..])] = body[8..].ToArray();
-                if (_chunks.Count == _chunkCount)
+                if (_chunks.Count == _chunkCount && Enumerable.Range(0, _chunkCount).All(_chunks.ContainsKey))
                 {
-                    using var packed = new MemoryStream(Enumerable.Range(0, _chunkCount).SelectMany(i => _chunks[i]).ToArray());
-                    using var unzip = new ZLibStream(packed, CompressionMode.Decompress);
+                    var packed = Enumerable.Range(0, _chunkCount).SelectMany(i => _chunks[i]).ToArray();
+                    _chunks = null;
+                    if (_startClock is long clock)
+                    {
+                        // A large console's start: the host's saves, then the game starts again from cold.
+                        var files = Unzip(packed, _stateLength) is { } whole ? UnpackSaves(whole) : null;
+                        if (files == null) { End("The host's saves can't be read"); return; }
+                        _restartFor = (_generation, files, clock);
+                        break;
+                    }
+                    using var stream = new MemoryStream(packed);
+                    using var unzip = new ZLibStream(stream, CompressionMode.Decompress);
                     var state = new MemoryStream(_stateLength);
                     unzip.CopyTo(state);
                     _pendingState = state.ToArray();
-                    _chunks = null;
                 }
                 break;
             case MsgReady when IsHost && body.Length >= 4:
@@ -669,6 +739,142 @@ public sealed class NetplaySession : IDisposable
                 Drop(peer, $"{peer.Name} left");
                 break;
         }
+    }
+
+    // MARK: Large consoles (message 20)
+
+    /// The host: the save package and the clock for everyone (message 20 and its chunks as 13); this PC starts again too.
+    private void StartMatch(INetplayGame game, int taken)
+    {
+        var files = game.SavePackage();
+        byte[]? whole;
+        try { whole = PackSaves(files); } catch (Exception) { whole = null; }
+        var clock = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        lock (_lock)
+        {
+            if (_closed || taken != _generation) return;
+            if (whole == null || whole.Length > MaxPackage)
+            {
+                foreach (var peer in _peers.ToList()) if (peer != null) { Goodbye(peer); _peers[peer.Slot] = null; }
+                _started = false;
+                ResetInputs(0, 1);
+                _syncing = false;
+                Notice?.Invoke("This game's saves are too large to start a match with");
+                return;
+            }
+            var packed = Zip(whole);
+            var count = whole.Length == 0 ? 0 : (packed.Length + ChunkSize - 1) / ChunkSize;
+            var start = new byte[21];
+            start[0] = MsgStart;
+            BinaryPrimitives.WriteInt32LittleEndian(start.AsSpan(1), _generation);
+            BinaryPrimitives.WriteInt32LittleEndian(start.AsSpan(5), whole.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(start.AsSpan(9), count);
+            BinaryPrimitives.WriteInt64LittleEndian(start.AsSpan(13), clock);
+            foreach (var peer in _peers)
+            {
+                if (peer is not { InGame: true }) continue;
+                peer.Outbox.Enqueue(start);
+                for (var i = 0; i < count; i++) peer.Outbox.Enqueue(ChunkMessage(packed, i));
+            }
+            Models.Log.Write($"netplay: starting the match (generation {_generation}): {files.Count} saves, {whole.Length / 1024} KB, clock {clock}");
+            _restartFor = (taken, files, clock);
+        }
+    }
+
+    /// The game has started again for that generation: the host counts itself ready, a joiner tells the host.
+    private void Restarted(int at)
+    {
+        lock (_lock)
+        {
+            if (_closed || at != _generation) return;
+            Models.Log.Write($"netplay: started again for the match, ready (generation {at})");
+            if (IsHost) { _selfReady = true; MaybeGo(); return; }
+            var ready = new byte[5];
+            ready[0] = MsgReady;
+            BinaryPrimitives.WriteInt32LittleEndian(ready.AsSpan(1), at);
+            _peers[0]?.Outbox.Enqueue(ready);
+        }
+    }
+
+    private byte[] ChunkMessage(byte[] packed, int i)
+    {
+        var length = Math.Max(0, Math.Min(ChunkSize, packed.Length - i * ChunkSize));
+        var chunk = new byte[9 + length];
+        chunk[0] = MsgChunk;
+        BinaryPrimitives.WriteInt32LittleEndian(chunk.AsSpan(1), _generation);
+        BinaryPrimitives.WriteInt32LittleEndian(chunk.AsSpan(5), i);
+        Array.Copy(packed, i * ChunkSize, chunk, 9, length);
+        return chunk;
+    }
+
+    /// One zlib stream, header included.
+    public static byte[] Zip(byte[] data)
+    {
+        using var packed = new MemoryStream();
+        using (var zip = new ZLibStream(packed, CompressionLevel.Fastest, leaveOpen: true)) zip.Write(data);
+        return packed.ToArray();
+    }
+
+    /// The bytes a zlib stream holds, or null when they aren't exactly `length` long (or it isn't one).
+    public static byte[]? Unzip(byte[] data, int length)
+    {
+        if (length < 0) return null;
+        try
+        {
+            using var unzip = new ZLibStream(new MemoryStream(data), CompressionMode.Decompress);
+            var whole = new byte[length];
+            var at = 0;
+            while (at < length)
+            {
+                var read = unzip.Read(whole, at, length - at);
+                if (read <= 0) return null;
+                at += read;
+            }
+            return unzip.Read(new byte[1], 0, 1) == 0 ? whole : null;
+        }
+        catch (InvalidDataException) { return null; }
+    }
+
+    /// A large console's save package: for each file, a name length (byte), the name (UTF-8), its size (uint32,
+    /// little-endian), its bytes.
+    public static byte[] PackSaves(IReadOnlyDictionary<string, byte[]> files)
+    {
+        using var output = new MemoryStream();
+        Span<byte> size = stackalloc byte[4];
+        foreach (var (name, data) in files)
+        {
+            var label = Encoding.UTF8.GetBytes(name);
+            if (label.Length is < 1 or > 255) throw new ArgumentException("A save's name must be 1 to 255 bytes");
+            output.WriteByte((byte)label.Length);
+            output.Write(label);
+            BinaryPrimitives.WriteUInt32LittleEndian(size, (uint)data.Length);
+            output.Write(size);
+            output.Write(data);
+        }
+        return output.ToArray();
+    }
+
+    /// The files of a save package, or null when it isn't one: a name with a slash, a backslash or "..", cut short, or
+    /// more than 16 MB.
+    public static Dictionary<string, byte[]>? UnpackSaves(byte[] data)
+    {
+        if (data.Length > MaxPackage) return null;
+        var files = new Dictionary<string, byte[]>();
+        var at = 0;
+        while (at < data.Length)
+        {
+            int length = data[at++];
+            if (length == 0 || data.Length - at < length + 4) return null;
+            var name = Encoding.UTF8.GetString(data, at, length);
+            at += length;
+            if (name.Contains('/') || name.Contains('\\') || name.Contains("..")) return null;
+            var size = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(at));
+            at += 4;
+            if (size > (uint)(data.Length - at)) return null;
+            files[name] = data.AsSpan(at, (int)size).ToArray();
+            at += (int)size;
+        }
+        return files;
     }
 
     private IEnumerable<string> Others() =>
@@ -714,6 +920,7 @@ public sealed class NetplaySession : IDisposable
         _generation++;
         _syncing = true;
         _wantState = true;
+        _selfReady = false;
         foreach (var peer in _peers) if (peer is { Hello: true }) { peer.Ready = false; peer.InGame = true; }
     }
 
@@ -749,7 +956,7 @@ public sealed class NetplaySession : IDisposable
 
     private void MaybeGo()
     {
-        if (!IsHost || _wantState || !_syncing || _peers.Any(p => p is { InGame: true, Ready: false })) return;
+        if (!IsHost || _wantState || !_syncing || _peers.Any(p => p is { InGame: true, Ready: false }) || (Large && !_selfReady)) return;
         var mask = 1;
         foreach (var peer in _peers) if (peer is { InGame: true }) mask |= 1 << peer.Slot;
         var frameMs = 1000 / Math.Max(1, _fps);
@@ -787,16 +994,20 @@ public sealed class NetplaySession : IDisposable
         bool take;
         byte[]? load;
         int loading;
+        bool large;
         lock (_lock)
         {
             if (_closed || !Active) return true;
             _fps = game.Fps;
             take = IsHost && _wantState;
             _wantState = false;
+            large = Large;
             load = _pendingState;
             loading = _generation;
             _pendingState = null;
         }
+        // A large console's match: the host's saves instead of its state.
+        if (take && large) { StartMatch(game, loading); take = false; }
         // The host's state, taken on the emulator thread.
         if (take)
         {
@@ -831,6 +1042,18 @@ public sealed class NetplaySession : IDisposable
                 _peers[0]?.Outbox.Enqueue(ready);
             }
         }
+        (int generation, IReadOnlyDictionary<string, byte[]> files, long clock)? starting;
+        lock (_lock) { starting = _restartFor; _restartFor = null; }
+        if (starting is { } start)
+        {
+            Models.Log.Write($"netplay: starting the game again for the match (generation {start.generation}): {start.files.Count} saves, clock {start.clock}");
+            var at = start.generation;
+            if (!game.Restart(start.files, start.clock, () => Restarted(at)))
+            {
+                End("This game can't be started again for a match");
+                return true;
+            }
+        }
         byte[]? state2 = null;
         var checkAt = -1;
         lock (_lock)
@@ -842,7 +1065,7 @@ public sealed class NetplaySession : IDisposable
                 // Message 21: piece f mod 120 of the memory, just before frame f runs, once per frame.
                 if (_activeMask != 1 && _memoryFrame != _frame) checkAt = _frame;
             }
-            else if (_frame > 0 && _frame % CheckEvery == 0 && _activeMask != 1 && !_localChecks.ContainsKey(_frame)) checkAt = _frame;
+            else if (_frame > 0 && _frame % CheckFrames == 0 && _activeMask != 1 && !_localChecks.ContainsKey(_frame)) checkAt = _frame;
         }
         if (checkAt >= 0 && ChecksMemory)
         {
@@ -1034,6 +1257,9 @@ public sealed class NetplaySession : IDisposable
         _localChecks.Remove(frame);
         _hostChecks.Remove(frame);
         if (mine.AsSpan().SequenceEqual(theirs)) { _matched = true; if (frame % (CheckEvery * 4) == 0) Models.Log.Write($"netplay: in step at frame {frame}"); return; }
+        Models.Log.Write($"netplay: the games differ at frame {frame} (generation {_generation})");
+        // A large console's game is never sent again: the match is over.
+        if (Large) { End("The two games no longer match. You're playing on alone."); return; }
         if (_peers[0] is not { } host || !_patience.Allows(_matched)) return;
         _matched = false;
         Models.Log.Write($"netplay: this PC's game drifted at frame {frame}; asking the host to send it again");
@@ -1121,12 +1347,24 @@ public sealed class NetplaySession : IDisposable
         if (_peers[peer.Slot] != peer) return;
         _peers[peer.Slot] = null;
         if (why.Length > 0) Notice?.Invoke(why);
+        // A large console's match can't be sent to anyone again: it is over, and the host plays on alone.
+        if (Large && peer.InGame && !_closed) { End($"{why}, so the match is over. You're playing on alone."); return; }
         if (peer.InGame && !_closed)
         {
             // The others go on from the host's game as it is now.
             _activeMask &= ~(1 << peer.Slot);
             Resync();
         }
+    }
+
+    /// A goodbye, sent three times without waiting for an answer.
+    private void Goodbye(Peer peer)
+    {
+        if (peer.Path == null) return;
+        var packet = Packet(KindReliable, 5);
+        BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(7), peer.SendSeq + peer.Outbox.Count);
+        packet[11] = MsgLeave;
+        for (var i = 0; i < 3; i++) SendTo(peer, packet);
     }
 
     private void End(string why)
@@ -1144,15 +1382,7 @@ public sealed class NetplaySession : IDisposable
         lock (_lock)
         {
             if (_closed) return;
-            // A goodbye, sent three times without waiting for an answer.
-            foreach (var peer in _peers)
-            {
-                if (peer?.Path == null) continue;
-                var packet = Packet(KindReliable, 5);
-                BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(7), peer.SendSeq + peer.Outbox.Count);
-                packet[11] = MsgLeave;
-                for (var i = 0; i < 3; i++) SendTo(peer, packet);
-            }
+            foreach (var peer in _peers) if (peer != null) Goodbye(peer);
             _closed = true;
             Active = false;
         }

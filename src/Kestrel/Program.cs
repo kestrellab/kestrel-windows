@@ -19,6 +19,8 @@ public static class Program
         // `KestrelLab.exe --netplay-test <core.dll> <game> <recording.kinp> <result.txt> [system folder]`: the same buttons
         // on every app, fingerprinted.
         if (args.Length > 4 && args[0] == "--netplay-test") return Kestrel.Netplay.NetplayTest.Run(args[1], args[2], args[3], args[4], args.Length > 5 ? args[5] : null);
+        // `KestrelLab.exe --netplay-check <report.txt>`: a large console's save package (message 20) round-trips.
+        if (args.Length > 1 && args[0] == "--netplay-check") return Kestrel.Netplay.NetplayTest.CheckPackage(args[1]);
         // `KestrelLab.exe --switch-check <report.txt>`: loads Ryujinx in-process and checks it refuses a non-firmware file (the package check).
         // `KestrelLab.exe --package-check <report.txt>`: compressed packages unpack to the bytes they were made from.
         if (args.Length > 1 && args[0] == "--package-check") return Kestrel.Emulation.CompressedPackages.SelfCheck(args[1], args.Length > 2 ? args[2] : null);

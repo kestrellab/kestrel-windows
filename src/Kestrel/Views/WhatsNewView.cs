@@ -15,10 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Photo, "Your own Delta skins",
-            "Add .deltaskin and .manicskin files and the game plays inside the skin's artwork; choose one for each console in Settings › Display › Skins."),
-        (Icons.Controller, "Pokémon companion",
-            "Game Boy, Color and GBA Pokémon games can play on PokeDaisy, a core with a live companion showing your party, Pokédex, map and bag. Choose it in the game's settings."),
+        (Icons.Controller, "Arcade online with Android",
+            "Play MAME arcade games online with a friend on the Android app: the game starts fresh on both devices with the host's high scores and settings."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

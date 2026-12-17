@@ -1241,6 +1241,15 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--online-check', "$PWD/online.txt" -Wait -PassThru
           if (Test-Path online.txt) { Get-Content online.txt } else { "no report (exit code $($p.ExitCode))" }
           if ($p.ExitCode -ne 0) { "::warning::Online play check failed"; exit 1 }
+      # Online rooms, the large way (message 20): the save package packs and unpacks, bad names and more than 16 MB refused.
+      - name: Netplay package check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/netplay-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--netplay-check', "$PWD/netplay.txt" -Wait -PassThru
+          if (Test-Path netplay.txt) { Get-Content netplay.txt } else { "no report (exit code $($p.ExitCode))" }
+          if ($p.ExitCode -ne 0) { "::warning::Netplay package check failed"; exit 1 }
       # Arcade, NAOMI and Neo Geo: made-up sets recognised, what they miss, and where their BIOS and discs go.
       - name: Arcade sets check (report only)
         continue-on-error: true
