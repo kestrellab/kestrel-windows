@@ -831,8 +831,8 @@ public sealed class NetplaySession : IDisposable
         {
             case MsgHello when IsHost:
                 // Over the direct path it can come before the hello signal that says whether it has the lobby.
-                var said = Encoding.UTF8.GetString(body);
-                if (peer.Signaled) Hello(peer, said); else peer.PendingHello = said;
+                var helloName = Encoding.UTF8.GetString(body);
+                if (peer.Signaled) Hello(peer, helloName); else peer.PendingHello = helloName;
                 break;
             case MsgStatus when IsHost:
                 try
