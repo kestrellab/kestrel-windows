@@ -22,6 +22,10 @@ case "${1:-}" in
   melonds) repo=libretro/melonDS; rev=4081e8358e66f1ea11879560be6b813dfeaab75a ;;
   # Nintendo 64. GLideN64 through the host's OpenGL; iPhone runs the cached interpreter, a PC the x86-64 recompiler.
   mupen64plus_next) repo=libretro/mupen64plus-libretro-nx; rev=15bada85906593376e8fd697f1b0b3af3a20f512 ;;
+  # The same Nintendo 64 core for online rooms with phones only: built without -ffast-math and with
+  # -ffp-contract=off, so its arithmetic is the phones' to the last bit (Android docs/online-cores.md, "Fractions").
+  # The usual mupen64plus_next keeps its fast build; a room switches to this copy for that session only.
+  mupen64plus_next_online) repo=libretro/mupen64plus-libretro-nx; rev=15bada85906593376e8fd697f1b0b3af3a20f512 ;;
   # Dreamcast. OpenGL renderer; iPhone builds without recompilers (TARGET_NO_REC), a PC keeps them.
   flycast) repo=flyinghead/flycast; rev=105342d53fc181493cd372c8f1ebf5c49621ed1a ;;
   # Classic consoles the iPhone app doesn't have; the cores RetroArch's own Windows builds use for them.
@@ -40,7 +44,7 @@ case "${1:-}" in
   virtualjaguar) repo=libretro/virtualjaguar-libretro; rev=cf21e71681b244439e17762811c52b12cd534c64 ;;
   # Sega Saturn (SH-2 and DSP JITs for x86-64); the player's own BIOS.
   mednafen_saturn) repo=libretro/beetle-saturn-libretro; rev=673f3e5bd5f410bb8a824f27fb591c904e365fcf ;;
-  *) echo "Usage: $0 {mesen|mesens|mgba|clownmdemu|pcsx_rearmed|melonds|mupen64plus_next|flycast|gearsystem|mednafen_pce_fast|stella|handy|mednafen_vb|mednafen_ngp|mednafen_wswan|virtualjaguar|mednafen_saturn}" >&2; exit 2 ;;
+  *) echo "Usage: $0 {mesen|mesens|mgba|clownmdemu|pcsx_rearmed|melonds|mupen64plus_next|mupen64plus_next_online|flycast|gearsystem|mednafen_pce_fast|stella|handy|mednafen_vb|mednafen_ngp|mednafen_wswan|virtualjaguar|mednafen_saturn}" >&2; exit 2 ;;
 esac
 core=$1
 name=${core}_libretro
@@ -66,7 +70,10 @@ if [[ $core == flycast ]]; then
     core/deps/xbyak core/deps/rcheevos
 fi
 
-for patch in "$root"/cores/patches/"$core"-*.patch; do
+# A core's second copy takes the first one's patches.
+patches=$core
+[[ $core == mupen64plus_next_online ]] && patches=mupen64plus_next
+for patch in "$root"/cores/patches/"$patches"-*.patch; do
   [[ -f "$patch" ]] || continue
   if ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
     echo "Applying $(basename "$patch")"
@@ -108,6 +115,13 @@ case "$core" in
     ;;
   mupen64plus_next)
     make -C "$src" -j"$jobs" platform=win WITH_DYNAREC=x86_64 HAVE_PARALLEL_RSP=0 HAVE_PARALLEL_RDP=0 HAVE_THR_AL=1 LLE=0
+    dll="$src/$name.dll"
+    ;;
+  mupen64plus_next_online)
+    # CPUOPTS is the makefile's own list without -ffast-math (the only fast-math flag a Windows build gets).
+    make -C "$src" -j"$jobs" platform=win WITH_DYNAREC=x86_64 HAVE_PARALLEL_RSP=0 HAVE_PARALLEL_RDP=0 HAVE_THR_AL=1 LLE=0 \
+      TARGET_NAME=mupen64plus_next_online \
+      CPUOPTS="-O3 -DNDEBUG -fsigned-char -fno-strict-aliasing -fomit-frame-pointer -fvisibility=hidden -fcommon -ffp-contract=off"
     dll="$src/$name.dll"
     ;;
   flycast)
