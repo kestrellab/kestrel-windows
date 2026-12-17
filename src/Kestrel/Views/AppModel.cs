@@ -1264,11 +1264,13 @@ public sealed partial class AppModel
         if (Directory.Exists(folder)) Directory.Delete(folder, true);
         Directory.CreateDirectory(folder);
         var into = ArcadeSets.NvramName(game) is string set ? Path.Combine(folder, "mame", "nvram", set) : folder;
-        Directory.CreateDirectory(into);
         foreach (var (name, bytes) in files)
         {
             // The names were checked as the package arrived (no slashes, no ".."); "battery" is save memory MAME has none of.
             if (name == "battery" || name.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || name.Contains("..")) continue;
+            // The set's folder only when there is something to put in it: a driver that writes one file named after the
+            // set in mame\nvram\ must find no folder there.
+            Directory.CreateDirectory(into);
             File.WriteAllBytes(Path.Combine(into, name), bytes);
         }
         return folder;
@@ -1316,6 +1318,8 @@ public sealed partial class AppModel
             for (var i = 0; i < 150 && !session.Finished; i++) Thread.Sleep(100);
             if (ArcadeSets.NvramName(game) is not string set) return;
             var from = Path.Combine(MatchFolder, "mame", "nvram", set);
+            // Only the flat folder named after the set (mame_mame_paths_enable is off in a match); a set on another BIOS
+            // (<set>_<n>) or a driver that writes one file named <set> keeps its own saves as they were.
             if (!Directory.Exists(from)) return;
             var to = Path.Combine(EmulatorSession.HomeSaveFolder(game, session.CoreName), "mame", "nvram", set);
             Directory.CreateDirectory(to);

@@ -270,6 +270,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         var ram = Core.SaveRam;
         if (!ram.IsEmpty) files["battery"] = ram.ToArray();
         // An arcade game: MAME's NVRAM files for the set (its settings, scores and coin counts), as it last wrote them.
+        // Only the flat folder named after the set: a set on another BIOS (<set>_<n>) or a driver that writes one file
+        // named <set> starts its match with no saves instead.
         if (ArcadeSets.NvramName(Game) is string set && Path.Combine(_saveFolder, "mame", "nvram", set) is var folder && Directory.Exists(folder))
             foreach (var file in Directory.EnumerateFiles(folder))
                 if (Path.GetFileName(file) is { Length: > 0 and <= 255 } name && name != "battery" && !files.ContainsKey(name))
@@ -685,6 +687,9 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // Joining a netplay game: the host's core options and nothing else (any it didn't send at the core's
                 // default), so both players run it the same way.
                 if (optionsOverride != null) options = new Dictionary<string, string>(optionsOverride);
+                // A match keeps MAME's NVRAM flat in <save dir>\mame\nvram\<set>\, where the package is put and read back:
+                // set here on every device, not one of the room's announced options (those stay exactly Android's).
+                if (match != null && coreName == "mame_libretro") options["mame_mame_paths_enable"] = "disabled";
                 // Online play (OnlinePlay): the core's network options and the environment the patched cores read, set
                 // or cleared for every game. Off while joining a netplay game, whose options are the host's alone.
                 var online = OnlinePlay.For(game.System, game.Id, coreName, allowed: optionsOverride == null);
