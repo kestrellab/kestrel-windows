@@ -308,7 +308,7 @@ public sealed class NetplaySession : IDisposable
         {
             if (_peers[slot] is not { } peer || peer.Path != null) return;
             lobbyId = peer.LobbyId;
-            _peers[slot] = null;
+            Free(slot);
         }
         _ = _lobby.SignalAsync(lobbyId, new JsonObject { ["kind"] = "full", ["why"] = why });
     }
@@ -374,7 +374,7 @@ public sealed class NetplaySession : IDisposable
                     // Gone before answering: the place is free again. Once connected, the game's own packets decide.
                     var gone = message["id"]?.ToString();
                     for (var s = 1; s < MaxPlayers; s++)
-                        if (_peers[s] is { Path: null, Candidates.Count: 0 } early && early.LobbyId == gone) _peers[s] = null;
+                        if (_peers[s] is { Path: null, Candidates.Count: 0 } early && early.LobbyId == gone) Free(s);
                 }
                 break;
             case "left" when !IsHost:
@@ -484,8 +484,9 @@ public sealed class NetplaySession : IDisposable
                     _roomCan.Add(can.Select(b => b?.ToString()).Where(NetplayBuilds.Valid).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase));
                     everyone = _roomCan.ToList();
                 }
+                Models.Log.Write($"netplay: {asking.Name} needs another build ({Game.Build} here; theirs: {string.Join(", ", can.Select(b => b?.ToString()))})");
                 var seat = asking;
-                _ = Task.Delay(TimeSpan.FromSeconds(60)).ContinueWith(_ => { lock (_lock) if (_peers[seat.Slot] == seat) _peers[seat.Slot] = null; });
+                _ = Task.Delay(TimeSpan.FromSeconds(60)).ContinueWith(_ => { lock (_lock) if (_peers[seat.Slot] == seat) Free(seat.Slot); });
                 CoreNeeded?.Invoke(asking.Name, asking.Slot, everyone);
                 break;
             }
@@ -494,7 +495,7 @@ public sealed class NetplaySession : IDisposable
                 {
                     var peer = _peers.FirstOrDefault(p => p?.LobbyId == from);
                     if (peer == null) return;
-                    _peers[peer.Slot] = null;
+                    Free(peer.Slot);
                     Notice?.Invoke($"{peer.Name} can't join: {data["why"]}");
                 }
                 break;
@@ -1322,7 +1323,7 @@ public sealed class NetplaySession : IDisposable
                     {
                         if (peer.ProbingUntil != default && now >= peer.ProbingUntil)
                         {
-                            if (IsHost) { _peers[peer.Slot] = null; Notice?.Invoke($"Couldn't connect to {peer.Name}"); }
+                            if (IsHost) { Free(peer.Slot); Notice?.Invoke($"Couldn't connect to {peer.Name}"); }
                             else End("Couldn't connect to the host");
                         }
                         continue;
@@ -1360,11 +1361,19 @@ public sealed class NetplaySession : IDisposable
         }
     }
 
+    /// A seat is free again. A large console's room whose match hasn't begun with anyone takes joiners again: one who
+    /// said hello and then left, or was turned away, doesn't keep it closed ("The match has begun") for the next.
+    private void Free(int slot)
+    {
+        _peers[slot] = null;
+        if (_started && Large && !_peers.Any(p => p is { InGame: true } or { Hello: true })) _started = false;
+    }
+
     private void Drop(Peer peer, string why)
     {
         if (!IsHost) { End(why); return; }
         if (_peers[peer.Slot] != peer) return;
-        _peers[peer.Slot] = null;
+        Free(peer.Slot);
         if (why.Length > 0) Notice?.Invoke(why);
         // A large console's match can't be sent to anyone again: it is over, and the host plays on alone.
         if (Large && peer.InGame && !_closed) { End($"{why}, so the match is over. You're playing on alone."); return; }

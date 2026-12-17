@@ -2844,6 +2844,7 @@ public sealed class PlayerWindow : Window
         var pick = Netplay.NetplayBuilds.Can(_session.Game).FirstOrDefault(build => everyone.All(set => set.Contains(build)));
         if (pick == null)
         {
+            Models.Log.Write($"netplay: no build in common with {name} (this PC can: {string.Join(", ", Netplay.NetplayBuilds.Can(_session.Game))})");
             net.RefuseCore(slot, $"Your device and {net.Name}'s have no emulator in common for {console}.");
             ShowToast($"{name} can't join: your devices have no emulator in common for {console}", 4);
             return;
@@ -2856,8 +2857,13 @@ public sealed class PlayerWindow : Window
         }
         var core = Netplay.NetplayBuilds.CoreOf(pick);
         var named = CoreChoice.Options(_session.Game.System).FirstOrDefault(option => option.Core == core).Name ?? core;
-        var change = await PadList.ChooseAsync(this, $"{name} needs another emulator for this game", new[] { $"Change to {named}", "Not now" }, -1,
-            "The game starts again from its last in-game save, and your friend joins.") == 0;
+        // GameCube and Arcade: the match starts every device from cold anyway, so the shared build is taken without asking
+        // (only for this room; playing alone keeps the fast one).
+        var change = Netplay.NetplaySession.IsLarge(_session.Game.System.ToString())
+            || await PadList.ChooseAsync(this, $"{name} needs another emulator for this game", new[] { $"Change to {named}", "Not now" }, -1,
+                "The game starts again from its last in-game save, and your friend joins.") == 0;
+        if (!change) Models.Log.Write($"netplay: the player kept this emulator; {name} can't join");
+        else Models.Log.Write($"netplay: starting again on {pick} for {name}");
         if (!change || _closing || _session.Netplay != net)
         {
             net.RefuseCore(slot, $"{net.Name} didn't change emulator.");
