@@ -212,7 +212,7 @@ public sealed partial class GameDetailView : IPage
             }
             // Online through community servers (Settings › Playing › Online): this game's own choice.
             if (Emulation.OnlinePlay.ConsoleOf(game.System) != null)
-                cells.Children.Add(Focusable(Cell(Emulation.OnlinePlay.IsOn(game.System, game.Id) ? "Online play · on" : "Online play · off", Icons.Wifi), () => _ = ChooseOnlineAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+                cells.Children.Add(Focusable(Cell(Emulation.OnlinePlay.IsOn(game.System, game.Id) ? "Community servers · on" : "Community servers · off", Icons.Wifi), () => _ = ChooseOnlineAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             // The same game from another region or of another revision: each keeps its own saves and settings.
             if (_app.Settings.GroupVersions && DiscSets.Versions(game, _app.Library.Games) is { Count: > 1 } editions)
             {

@@ -491,7 +491,7 @@ public sealed partial class SettingsView : IPage
                 onlineRows.Add(Row("Your name online", name, () => name.Focus()));
             }
             var communityOn = Emulation.OnlinePlay.Current.NoticeAccepted ? Enum.GetValues<Emulation.OnlinePlay.Console>().Count(Emulation.OnlinePlay.EnabledForAll) : 0;
-            onlineRows.Add(Row("DS, Wii, PSP, Dreamcast, GameCube and Switch", Chevron(communityOn == 0 ? "Off" : $"{communityOn} on"),
+            onlineRows.Add(Row("Community servers: DS, Wii, PSP, Dreamcast, GameCube and Switch", Chevron(communityOn == 0 ? "Off" : $"{communityOn} on"),
                 () => { _detail = CommunityPage; _focus = 0; Build(); }, Icons.Wifi));
             onlineRows.Add(Row(OnlineGuidePage, Chevron(""), () => OpenGuide("friend"), Icons.Info));
             form.Children.Add(Section("Online",

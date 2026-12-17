@@ -904,7 +904,7 @@ public sealed class PlayerWindow : Window
         header.Children.Add(status);
         header.Children.Add(UI.HStack(6, MainWindow.MarkImage(22), KTheme.Display("Paused", 16, FontWeight.SemiBold).With(t => t.VerticalAlignment = VerticalAlignment.Center)));
 
-        var system = KTheme.Mono(game.System.Name() + (_session.IsOnline ? " · Online" : ""), 12, FontWeight.Bold);
+        var system = KTheme.Mono(game.System.Name() + (_session.IsOnline ? " · Community servers" : ""), 12, FontWeight.Bold);
         system.Foreground = new SolidColorBrush(KTheme.V);
         var title = KTheme.Display(game.DisplayTitle, 20);
         title.TextWrapping = TextWrapping.Wrap;
@@ -1059,12 +1059,12 @@ public sealed class PlayerWindow : Window
             top.Children.Add(ActionTile(PauseItem.exit, "Exit game", Icons.Close, destructive: true).Pad(3, 0, 0, 0));
             var saves = new UniformGrid { Columns = Access.LargeText ? 1 : 2, RowSpacing = Access.LargeText ? 6 : 0 };
             saves.Children.Add(ActionTile(PauseItem.save, "Save state", Icons.SaveState).Pad(0, 0, 3, 0));
-            var load = ActionTile(PauseItem.load, _session.IsOnline ? "Load state · off online" : Achievements.BlocksAssists ? "Load state · not in hardcore" : "Load state", Icons.LoadState);
+            var load = ActionTile(PauseItem.load, _session.IsOnline ? "Load state · off on servers" : Achievements.BlocksAssists ? "Load state · not in hardcore" : "Load state", Icons.LoadState);
             if (_latestSlot == null || Achievements.BlocksAssists || _session.IsOnline) load.Opacity = 0.45;
             saves.Children.Add(load.Pad(3, 0, 0, 0));
             var time = new UniformGrid { Columns = Access.LargeText ? 1 : 2, RowSpacing = Access.LargeText ? 6 : 0 };
             var speed = _session.Speed;
-            var fast = ActionTile(PauseItem.speed, _session.IsOnline ? "Fast forward · off online" : speed == 1 ? "Fast forward" : $"Fast forward · {speed}×", Icons.FastForward);
+            var fast = ActionTile(PauseItem.speed, _session.IsOnline ? "Fast forward · off on servers" : speed == 1 ? "Fast forward" : $"Fast forward · {speed}×", Icons.FastForward);
             if (_session.IsOnline) fast.Opacity = 0.45;
             time.Children.Add(fast.Pad(0, 0, 3, 0));
             var rewind = ActionTile(PauseItem.rewind, "Rewind", Icons.Rewind);
@@ -1100,7 +1100,7 @@ public sealed class PlayerWindow : Window
             if (GameCheats.Supports(game.System))
             {
                 var on = GameCheats.For(game.Id).Count(cheat => cheat.Enabled);
-                var cheats = ActionTile(PauseItem.cheats, _session.IsOnline ? "Cheats · off online" : Achievements.BlocksAssists ? "Cheats · off in hardcore" : on > 0 ? $"Cheats · {on} on" : "Cheats", Icons.Code);
+                var cheats = ActionTile(PauseItem.cheats, _session.IsOnline ? "Cheats · off on servers" : Achievements.BlocksAssists ? "Cheats · off in hardcore" : on > 0 ? $"Cheats · {on} on" : "Cheats", Icons.Code);
                 if (Achievements.BlocksAssists || _session.IsOnline) cheats.Opacity = 0.45;
                 settingsRow.Children.Add(cheats.Pad(3, 0, 0, 0));
             }
@@ -2790,10 +2790,10 @@ public sealed class PlayerWindow : Window
             BuildPauseCard();
             return;
         }
-        // Playing on the community servers (the game page's Online play · on): a room can't run alongside them.
+        // Playing on the community servers (the game page's Community servers · on): a room can't run alongside them.
         if (_session.IsOnline)
         {
-            ShowToast("This game is on the community servers. Close it and choose Play online with a friend on its page: it starts without them, just for that game.", 7);
+            ShowToast("This game is set to use community servers. Close it and choose Play online with a friend on its page: it starts without them, just this time.", 7);
             return;
         }
         if (Achievements.IsHardcore) { ShowToast("Online play isn't available in RetroAchievements hardcore"); return; }
