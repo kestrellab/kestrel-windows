@@ -17,6 +17,8 @@ public sealed record NetplayGame(string Title, string System, string? Sha256, st
     public string? Build { get; init; }
     /// The BIOS files the host's options use, with their SHA-256 (NetplayBios); empty when none.
     public IReadOnlyList<(string Name, string Sha256)> Bios { get; init; } = Array.Empty<(string, string)>();
+    /// A link-cable room (Android's Game Boy link, system "gbLink"): the welcome or its game says "link" 1.
+    public bool Link { get; init; }
 
     public JsonObject ToJson()
     {
@@ -46,6 +48,7 @@ public sealed record NetplayGame(string Title, string System, string? Sha256, st
             o["size"]?.GetValue<long>() ?? 0, o["core"]?.ToString() ?? "", options)
         {
             Build = o["build"]?.ToString() is { } build && NetplayBuilds.Valid(build) ? build : null,
+            Link = o["link"] is JsonValue link && link.TryGetValue<int>(out var linked) && linked == 1,
             Bios = o["bios"] is JsonArray bios
                 ? bios.OfType<JsonObject>().Select(b => (b["name"]?.ToString() ?? "", b["sha256"]?.ToString() ?? ""))
                     .Where(b => b.Item1.Length is > 0 and < 64 && !b.Item1.Contains('/') && !b.Item1.Contains('\\') && !b.Item1.Contains("..")
@@ -446,7 +449,12 @@ public sealed class NetplaySession : IDisposable
                     _names[LocalSlot] = _name;
                 }
                 permit = host.Candidates.Select(c => c.Address).ToList();
-                if (NetplayGame.From(data["game"]) is { } game) { Game = game; _gameKnown.TrySetResult(game); }
+                if (NetplayGame.From(data["game"]) is { } game)
+                {
+                    if (data["link"] is JsonValue link && link.TryGetValue<int>(out var linked) && linked == 1) game = game with { Link = true };
+                    Game = game;
+                    _gameKnown.TrySetResult(game);
+                }
                 else _gameKnown.TrySetException(new InvalidOperationException("The host's game couldn't be read"));
                 break;
             case "full" when !IsHost:

@@ -1406,6 +1406,15 @@ public sealed partial class AppModel
         try { joined = await Netplay.NetplaySession.JoinAsync(code, Settings.NetplayName); }
         catch (Exception error) { Window.ShowToast("Couldn't join: " + error.Message); return; }
         var wanted = joined.game;
+        // A kind of room this PC can't play (Android's Game Boy link cable, or a console it doesn't know).
+        if (wanted.Link || GameSystems.FromRawValue(wanted.System) is null)
+        {
+            await joined.session.DeclineAsync("their device can't play this kind of room");
+            Window.ShowToast(wanted.System == "gbLink"
+                ? "This room is a Game Boy link cable room, which Kestrel Lab for PC can't join yet"
+                : "This room plays a console Kestrel Lab for PC can't play online yet");
+            return;
+        }
         // Arcade: by its ROMs (`mame:<set>:<sha256>`, ArcadeSets.OnlineKey), however they are zipped or named.
         var game = wanted.System == nameof(GameSystem.arcade) && wanted.ContentKey is { } arcadeKey && arcadeKey.StartsWith("mame:", StringComparison.Ordinal)
             ? await Task.Run(() => Library.Games.Where(g => g.System == GameSystem.arcade && arcadeKey.StartsWith($"mame:{ArcadeSets.Name(g.Path)}:", StringComparison.Ordinal))
