@@ -1134,7 +1134,9 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
 
     private void RecordCheckpoint()
     {
-        if (!CanRewind || _frame % RewindHistory.Interval != 0 || LargeRewind) return;
+        // Never in a netplay room: no rewinding there, and a state taken on one PC only can move its game on a frame
+        // (mupen64plus_next runs to the next picture when it saves), which puts the two games out of step.
+        if (!CanRewind || _frame % RewindHistory.Interval != 0 || LargeRewind || Netplay is { Active: true }) return;
         byte[]? state;
         try { state = Core.Serialize(); }
         catch (Exception) { state = null; }
@@ -1152,7 +1154,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     /// about a twentieth of the play time, between a quarter second and a second.
     private void LargeCheckpoint(double slack, bool anyTime, double fps)
     {
-        if (_frame < _largeDue || !CanRewind) return;
+        if (_frame < _largeDue || !CanRewind || Netplay is { Active: true }) return;
         // The last one is still being packed: never let them queue up.
         if (!_historyWork.IsCompleted) { _largeDeferred++; return; }
         var tight = _largeCost * 1.25 > slack;

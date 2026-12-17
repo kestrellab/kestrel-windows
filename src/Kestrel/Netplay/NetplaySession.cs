@@ -1013,6 +1013,10 @@ public sealed class NetplaySession : IDisposable
             load = _pendingState;
             loading = _generation;
             _pendingState = null;
+            // Taking or loading a state can run the game a frame (mupen64plus_next saves and loads at its next
+            // interrupt and returns at the next picture, reading the buttons on the way): no buttons for that frame,
+            // the same on both sides, instead of whatever each PC last had.
+            if ((take && !large) || load != null) ClearCurrent();
         }
         // A large console's match: the host's saves instead of its state.
         if (take && large) { StartMatch(game, loading); take = false; }
@@ -1275,6 +1279,12 @@ public sealed class NetplaySession : IDisposable
     }
 
     /// The buttons and sticks the game sees on `port` this frame.
+    private void ClearCurrent()
+    {
+        Array.Clear(_current);
+        Array.Clear(_currentAxes);
+    }
+
     public int Buttons(int port) => port is >= 0 and < MaxPlayers ? _current[port] : 0;
     public short Axis(int port, int index, int axis) =>
         port is >= 0 and < MaxPlayers && index is 0 or 1 && axis is 0 or 1 ? _currentAxes[port, index * 2 + axis] : (short)0;
