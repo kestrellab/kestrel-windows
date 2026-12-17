@@ -135,7 +135,7 @@ public sealed class MainWindow : Window
                         ShowDetail(game);
                 }, async (step, argument) =>
                 {
-                    if (step == "join") await Model.JoinOnlineAsync(argument);
+                    if (step == "join") { var joining = Model.JoinOnlineAsync(argument); }
                     else if (step == "search") (_sheet as SettingsView)?.FocusSearch(argument);
                     else if (step == "add") await Model.ImportAsync(argument.Split('|'));
                     // Update now, as the button does, without the question.
