@@ -188,6 +188,10 @@ public static class CoreChoice
     /// Hosting: options the core starts with for that online game only, to play as its shared build (NetplayBuilds.SharedMode).
     public static (Guid Game, IReadOnlyDictionary<string, string> Options)? OptionsForOnline { get; set; }
 
+    /// Joining: the host plays a core's shared build that runs from a copy of its own (NetplayBuilds.SharedDll), for
+    /// this game and session only.
+    public static Guid? SharedForOnline { get; set; }
+
     /// The core the game will run on, by name (the DLL without ".dll"; CoreCatalog.CorePath(game) is its path): its own
     /// choice, else the console's default, else the automatic pick. A choice the file can't run on gives the automatic
     /// pick. Null when this build has no core for the console.

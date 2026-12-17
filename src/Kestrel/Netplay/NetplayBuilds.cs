@@ -22,13 +22,28 @@ public static partial class NetplayBuilds
         "bluemsx_libretro",
         // Arcade: MAME cbcc8281 (0.289), played between devices with patch set k2 (PatchSets).
         "mame_libretro",
+        // Saturn: Beetle Saturn 673f3e5b as it is, patch set k2 in all three apps (PatchSets). Both PCs get the same build.
+        "mednafen_saturn_libretro",
     };
 
     /// Shared cores whose patch set isn't k1. MAME's k2 is mame-0001 and 0002 plus the netplay clock: in a room
     /// (KESTREL_NETPLAY_RTC set) the machine's clock starts from the room's, in universal time, and the front end adds
     /// -nodrc, so the room's MAME turns its recompiler off (the emulators chat's patch). The same on Android (ps2
     /// a36070d) and the iPhone. MAME stays out of Recompilers, so its build reads mame_libretro@cbcc8281+k2:interp.
-    private static readonly Dictionary<string, string> PatchSets = new(StringComparer.OrdinalIgnoreCase) { ["mame_libretro"] = "k2" };
+    /// Saturn's k2 is Beetle Saturn 673f3e5b with no change (mednafen_saturn_libretro@673f3e5b+k2:interp). Nintendo 64's
+    /// shared build is k2 too (mupen64plus_next_libretro@15bada85+k2:interp, its SharedMode on SharedDlls' copy).
+    private static readonly Dictionary<string, string> PatchSets = new(StringComparer.OrdinalIgnoreCase)
+        { ["mame_libretro"] = "k2", ["mednafen_saturn_libretro"] = "k2", ["mupen64plus_next_libretro"] = "k2" };
+
+    /// Cores whose shared build runs from a second copy of the core: the same source and patches built for exactness.
+    /// Nintendo 64: mupen64plus_next_online, without -ffast-math and with -ffp-contract=off, so its fractions are the
+    /// phones' (Android docs/online-cores.md, "Fractions"). The game keeps the usual core's name and build label; only
+    /// the DLL differs, and only in a room that plays the shared build.
+    private static readonly Dictionary<string, string> SharedDlls = new(StringComparer.OrdinalIgnoreCase)
+        { ["mupen64plus_next_libretro"] = "mupen64plus_next_online_libretro" };
+
+    /// The DLL (without ".dll") a core's shared build runs from, when it isn't the core's own; null otherwise.
+    public static string? SharedDll(string core) => SharedDlls.TryGetValue(core, out var dll) ? dll : null;
 
     public static bool Shared(string core) => SharedCores.Contains(core);
 
@@ -43,13 +58,22 @@ public static partial class NetplayBuilds
     {
         // PlayStation: PCSX ReARMed's interpreter and its own BIOS, as Android and the iPhone play it (docs/online-cores.md).
         ["pcsx_rearmed_libretro"] = new() { ["pcsx_rearmed_drc"] = "disabled", ["pcsx_rearmed_bios"] = "HLE" },
+        // Nintendo 64, as the phones play it: the cached interpreter, HLE sound, GLideN64 on the game's thread, and no
+        // copies of the picture into the console's memory (on SharedDlls' copy of the core).
+        ["mupen64plus_next_libretro"] = new()
+        {
+            ["mupen64plus-cpucore"] = "cached_interpreter", ["mupen64plus-rsp-plugin"] = "hle", ["mupen64plus-rdp-plugin"] = "gliden64",
+            ["mupen64plus-ThreadedRenderer"] = "False", ["mupen64plus-EnableCopyColorToRDRAM"] = "Off",
+            ["mupen64plus-EnableCopyDepthToRDRAM"] = "Off", ["mupen64plus-EnableCopyAuxToRDRAM"] = "False",
+        },
     };
 
     /// The options that make `core` play as its shared build, or null when it has no other mode.
     public static IReadOnlyDictionary<string, string>? SharedMode(string core) => SharedModes.TryGetValue(core, out var mode) ? mode : null;
 
     /// The shared build of a core with another mode (SharedModes), or null.
-    public static string? ForShared(string core) => SharedModes.ContainsKey(core) ? Build(core, true) : null;
+    public static string? ForShared(string core) =>
+        SharedModes.ContainsKey(core) && (SharedDll(core) is not { } dll || File.Exists(Path.Combine(CoresFolder(), dll + ".dll"))) ? Build(core, true) : null;
 
     /// The build a core runs as with these options: its shared build when they're its shared mode's.
     public static string? For(string core, IReadOnlyDictionary<string, string> options) =>
@@ -68,7 +92,7 @@ public static partial class NetplayBuilds
             var url = File.ReadLines(source).FirstOrDefault(line => line.Contains("/tree/") || line.Contains("/commit/"))?.Trim();
             var revision = url?.Split('/').LastOrDefault() ?? "";
             if (revision.Length < 8 || !revision.Take(8).All(Uri.IsHexDigit)) return null;
-            var build = $"{core.ToLowerInvariant()}@{revision[..8].ToLowerInvariant()}+{(PatchSets.TryGetValue(core, out var set) && SharedCores.Contains(core) ? set : shared || SharedCores.Contains(core) ? "k1" : "w1")}:{(!shared && Recompilers.Contains(core) ? "jit-x64" : "interp")}";
+            var build = $"{core.ToLowerInvariant()}@{revision[..8].ToLowerInvariant()}+{(PatchSets.TryGetValue(core, out var set) && (shared || SharedCores.Contains(core)) ? set : shared || SharedCores.Contains(core) ? "k1" : "w1")}:{(!shared && Recompilers.Contains(core) ? "jit-x64" : "interp")}";
             return Valid(build) ? build : null;
         }
         catch (Exception) { return null; }

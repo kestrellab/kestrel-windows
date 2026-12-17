@@ -1458,8 +1458,12 @@ public sealed partial class AppModel
                 .FirstOrDefault(known => known != null && string.Equals(known, named, StringComparison.OrdinalIgnoreCase));
             // A host playing a core's shared build (PlayStation's interpreter) is joined in that mode: its options come with it.
             var same = theirs != null && (wanted.Build == null || Netplay.NetplayBuilds.For(theirs) == wanted.Build || Netplay.NetplayBuilds.ForShared(theirs) == wanted.Build);
+            // A host on a core's shared build that runs from a copy of its own (Nintendo 64's mupen64plus_next_online):
+            // this PC loads that copy, with the shared mode's options, for this start only.
+            CoreChoice.SharedForOnline = same && wanted.Build != null && Netplay.NetplayBuilds.SharedDll(theirs!) != null
+                && wanted.Build == Netplay.NetplayBuilds.ForShared(theirs!) ? game.Id : null;
             if (same && string.Equals(core, theirs, StringComparison.OrdinalIgnoreCase)) break;
-            if (same && EmulatorSession.CanRunAhead(game.System, theirs) && CoreChoice.CanRun(theirs!, game))
+            if (same && EmulatorSession.CanPlayOnline(game.System, theirs) && CoreChoice.CanRun(theirs!, game))
             {
                 CoreChoice.ForOnline = (game.Id, theirs!);
                 break;
@@ -1639,7 +1643,7 @@ public sealed partial class AppModel
     private async Task PlayCoreAsync(Game game)
     {
         // A core picked for joining a friend is for that start only.
-        if (_joining == null && _hosting == null && _match == null) CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null;
+        if (_joining == null && _hosting == null && _match == null) { CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null; CoreChoice.SharedForOnline = null; }
         if (Shrinking == game.Id) { Window.ShowToast("It's being shrunk: play it when that's done, or stop it on its page"); return; }
         if (ExternalEmulator.For(game.System) is { } emulator)
         {
@@ -1736,7 +1740,7 @@ public sealed partial class AppModel
         }
         player.Closed += (_, _) =>
         {
-            if (joining != null || hosting != null || match != null) CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null;
+            if (joining != null || hosting != null || match != null) { CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null; CoreChoice.SharedForOnline = null; }
             clock.Stop();
             KeepSaves(game, started);
             Library.NotifyChanged();

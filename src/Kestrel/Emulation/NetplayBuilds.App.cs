@@ -26,7 +26,7 @@ public static partial class NetplayBuilds
         cores.AddRange(CoreChoice.Options(game.System).Select(option => option.Core));
         cores.Add(CoreCatalog.CoreName(game.System));
         return cores.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(core => EmulatorSession.CanRunAhead(game.System, core) && CoreChoice.CanRun(core, game))
+            .Where(core => EmulatorSession.CanPlayOnline(game.System, core) && CoreChoice.CanRun(core, game))
             .SelectMany(core => new[] { For(core), ForShared(core) }).OfType<string>().ToList();
     }
 }

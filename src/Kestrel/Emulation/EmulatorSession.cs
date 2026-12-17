@@ -241,7 +241,17 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
 
     /// This game can be played online with Kestrel netplay: the same consoles and cores as run-ahead (their save states
     /// are quick and complete, and they run the same way on every PC).
-    public bool SupportsNetplay => (RunAheadConsole(Game.System) && RunAheadCores.Contains(_coreName) && !Core.UsesGpu) || PlaysMatches;
+    public bool SupportsNetplay => (RunAheadConsole(Game.System) && RunAheadCores.Contains(_coreName) && !Core.UsesGpu) || PlaysMatches
+        || OnlineOnly(Game.System, _coreName);
+
+    /// Consoles played online but too heavy for run-ahead: Nintendo 64 on mupen64plus_next and Saturn on Beetle Saturn,
+    /// the small way (their state sent, checked by memory), with the phones on their shared builds.
+    private static bool OnlineOnly(GameSystem system, string? core) =>
+        system == GameSystem.n64 && core == "mupen64plus_next_libretro" || system == GameSystem.saturn && core == "mednafen_saturn_libretro";
+
+    /// Whether a console can be played online on a core, before the game starts.
+    public static bool CanPlayOnline(GameSystem system, string? core) =>
+        CanRunAhead(system, core) || OnlineOnly(system, core) || system == GameSystem.arcade && core == "mame_libretro";
 
     /// Arcade on MAME is played online the large-console way (docs/online-cores.md section 4): no state is sent, and
     /// every device starts the game again from cold with the host's NVRAM and the room's clock.
@@ -702,7 +712,19 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // A computer that writes to its disks plays the game's own copy of them; an engine may open its game
                 // through a layout of its own (Computers.LaunchFile, Engines.LaunchFile).
                 content = Computers.Cores.Contains(coreName) ? Computers.LaunchFile(coreName, content, saves) : Engines.LaunchFile(coreName, content);
-                var core = LibretroCore.Load(dll, systemFolder != null ? AppPaths.Ensure(systemFolder) : AppPaths.SystemFiles, saves);
+                // A room on a core's shared build that runs from a copy of its own (Nintendo 64's mupen64plus_next_online,
+                // NetplayBuilds.SharedDll): that DLL, with the shared mode's options, for this start only. The game keeps
+                // the usual core's name, so its build label, saves and settings are the usual core's.
+                var load = dll;
+                if (Kestrel.Netplay.NetplayBuilds.SharedDll(coreName) is string copy
+                    && (optionsOverride != null ? CoreChoice.SharedForOnline == game.Id : CoreChoice.OptionsForOnline is { } room && room.Game == game.Id)
+                    && Path.Combine(AppPaths.Cores, copy + ".dll") is var copyPath && File.Exists(copyPath))
+                {
+                    if (Kestrel.Netplay.NetplayBuilds.SharedMode(coreName) is { } mode) foreach (var (key, value) in mode) options[key] = value;
+                    load = copyPath;
+                    Log.Write($"online: {coreName} runs from {copy}.dll for this room");
+                }
+                var core = LibretroCore.Load(load, systemFolder != null ? AppPaths.Ensure(systemFolder) : AppPaths.SystemFiles, saves);
                 core.GameOptions = options;
                 core.OnlyGameOptions = optionsOverride != null;
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable, _coreName = coreName, IsOnline = online.IsOn,
