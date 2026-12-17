@@ -173,6 +173,8 @@ public sealed partial class GameDetailView : IPage
                 cells.Children.Add(Focusable(Cell($"{DiscSets.VersionLabel(game)} · version {at + 1} of {editions.Count}", Icons.Sync),
                     () => _app.Window.ShowSheet(new GameDetailView(_app, editions[(at + 1) % editions.Count])), 18, 1.03).Pad(5, 5, 5, 5));
             }
+            // First, where it's seen: "Play online with a friend" (the iPhone's game page has it near the top too).
+            AddPlayOnlineCell(cells, game);
             if (GameSettingsView.Supports(game))
                 cells.Children.Add(Focusable(Cell(GameCheats.For(game.Id).Count(c => c.Enabled) is > 0 and var on ? $"Game settings · {on} cheat{(on == 1 ? "" : "s")} on" : "Game settings", Icons.Sliders),
                     () => _app.Window.ShowSheet(new GameSettingsView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
@@ -252,7 +254,6 @@ public sealed partial class GameDetailView : IPage
             // Online through community servers (Settings › Playing › Online): this game's own choice.
             if (Emulation.OnlinePlay.ConsoleOf(game.System) != null)
                 cells.Children.Add(Focusable(Cell(Emulation.OnlinePlay.IsOn(game.System, game.Id) ? "Online play · on" : "Online play · off", Icons.Wifi), () => _ = ChooseOnlineAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-            AddPlayOnlineCell(cells, game);
             // The Artwork menu (the iPhone's artworkMenu): change any shape, this game's Cover style, back to automatic.
             cells.Children.Add(Focusable(Cell(_resettingArt ? "Resetting the artwork…" : "Artwork", Icons.Photo), () => _ = ArtworkMenuAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(CoverArt.PathFor(game) != null

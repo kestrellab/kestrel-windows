@@ -495,7 +495,7 @@ public sealed partial class SettingsView : IPage
                 () => { _detail = CommunityPage; _focus = 0; Build(); }, Icons.Wifi));
             onlineRows.Add(Row(OnlineGuidePage, Chevron(""), () => OpenGuide("friend"), Icons.Info));
             form.Children.Add(Section("Online",
-                (Netplay.LobbyClient.Available ? "Kestrel netplay: in a game, pause and choose Play online to get a code; a friend with their own copy of the game chooses Join a friend's game and enters it. Up to 4 players, for NES, SNES, Mega Drive, Game Boy, GBA, PlayStation, DS and the other consoles run-ahead works on. Players connect directly, or through Kestrel Lab's relay when a router won't allow that; no port forwarding. A joiner's own saves are never touched. " : "")
+                (Netplay.LobbyClient.Available ? "Kestrel netplay: in a game, pause and choose Play online to get a code; a friend with their own copy of the game chooses Join a friend's game and enters it. Up to 4 players, for NES, SNES, Mega Drive, Game Boy, GBA, PlayStation, DS and the other consoles run-ahead works on, and for Nintendo 64, Saturn, GameCube and Arcade. Players connect directly, or through Kestrel Lab's relay when a router won't allow that; no port forwarding. A joiner's own saves are never touched. " : "")
                 + "DS, Wii, PSP, Dreamcast, GameCube and Switch games can use their own online or wireless modes through servers run by volunteers.",
                 onlineRows.ToArray()));
         }

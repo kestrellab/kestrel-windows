@@ -119,7 +119,9 @@ public sealed partial class GameDetailView
     private void AddPlayOnlineCell(UniformGrid cells, Game game)
     {
         if (_app.Locked || !Netplay.LobbyClient.Available) return;
-        if (!EmulatorSession.CanRunAhead(game.System, CoreCatalog.CoreName(game))) return;
+        // The consoles the player window can take online (EmulatorSession.CanPlayOnline): run-ahead's, plus Nintendo 64,
+        // Saturn, GameCube and Arcade.
+        if (!EmulatorSession.CanPlayOnline(game.System, CoreCatalog.CoreName(game))) return;
         cells.Children.Add(Focusable(Cell("Play online with a friend", Icons.Wifi), () => _ = _app.PlayOnlineAsync(game), 18, 1.03).Pad(5, 5, 5, 5));
     }
 }
