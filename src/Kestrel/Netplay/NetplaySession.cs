@@ -1278,13 +1278,14 @@ public sealed class NetplaySession : IDisposable
         host.Outbox.Enqueue(new[] { MsgResync });
     }
 
-    /// The buttons and sticks the game sees on `port` this frame.
+    /// No buttons or sticks for the frame a state is taken or loaded in (the same on every device).
     private void ClearCurrent()
     {
         Array.Clear(_current);
         Array.Clear(_currentAxes);
     }
 
+    /// The buttons and sticks the game sees on `port` this frame.
     public int Buttons(int port) => port is >= 0 and < MaxPlayers ? _current[port] : 0;
     public short Axis(int port, int index, int axis) =>
         port is >= 0 and < MaxPlayers && index is 0 or 1 && axis is 0 or 1 ? _currentAxes[port, index * 2 + axis] : (short)0;
