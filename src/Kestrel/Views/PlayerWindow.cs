@@ -480,7 +480,8 @@ public sealed class PlayerWindow : Window
     {
         var interval = _app.Settings.AutoSaveSeconds;
         // A joiner's game is the host's: it isn't kept as this PC's auto-save.
-        if (interval <= 0 || _paused || _session.Fault != null || _autoSaving || _session.PlayedAsGuest) return;
+        // Nor while a netplay room plays: saving a state on one PC only can move its game on a frame (mupen64plus_next).
+        if (interval <= 0 || _paused || _session.Fault != null || _autoSaving || _session.PlayedAsGuest || _session.Netplay is { Active: true }) return;
         if (++_playedSeconds < interval) return;
         _playedSeconds = 0;
         _autoSaving = true;
