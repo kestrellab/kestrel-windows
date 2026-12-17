@@ -15,8 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Arcade, N64 and Saturn online with Android",
-            "Play arcade, Nintendo 64 and Saturn games online with a friend on the Android app. Arcade games start fresh on both devices with the host's high scores and settings."),
+        (Icons.Controller, "Arcade, N64, Saturn and GameCube online with Android",
+            "Play arcade, Nintendo 64, Saturn and GameCube games online with a friend on the Android app. Arcade and GameCube games start fresh on both devices with the host's saves and settings."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

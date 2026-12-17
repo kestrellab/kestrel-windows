@@ -94,10 +94,10 @@ public sealed class NetplaySession : IDisposable
     private const byte KindProbe = 1, KindProbeAck = 2, KindInputs = 3, KindReliable = 4, KindAck = 5, KindPing = 6, KindPong = 7;
     private const byte MsgHello = 10, MsgBegin = 12, MsgChunk = 13, MsgReady = 14, MsgGo = 15, MsgCheck = 16, MsgResync = 17, MsgLeave = 18, MsgStart = 20, MsgMemory = 21;
     /// Large consoles (docs/online-cores.md section 4, "20 start, exactly"): no state is sent. The host's save package and
-    /// clock go to everyone with message 20, and every device starts the game again from cold. Android's LARGE_SYSTEMS also
-    /// has "gamecube"; here GameCube stays as it is (it isn't played online on a PC yet), so only Arcade, which a PC
-    /// couldn't play online before, takes the large way, and every other console keeps the small way unchanged.
-    private static readonly HashSet<string> LargeSystems = new() { "arcade" };
+    /// clock go to everyone with message 20, and every device starts the game again from cold. The same list as Android's
+    /// LARGE_SYSTEMS: Arcade and GameCube, neither of which a PC played online before, so every other console keeps the
+    /// small way unchanged.
+    private static readonly HashSet<string> LargeSystems = new() { "arcade", "gamecube" };
     /// Large consoles checked by the SHA-1 of their whole state every 600 frames, sent as 16, never 21: MAME, whose
     /// libretro memory pairs one bank's start with another's size, so it can't be read safely.
     private static readonly HashSet<string> StateSystems = new() { "arcade" };
