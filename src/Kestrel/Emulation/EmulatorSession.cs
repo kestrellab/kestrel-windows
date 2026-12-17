@@ -247,7 +247,8 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
     /// Consoles played online but too heavy for run-ahead: Nintendo 64 on mupen64plus_next and Saturn on Beetle Saturn,
     /// the small way (their state sent, checked by memory), with the phones on their shared builds.
     private static bool OnlineOnly(GameSystem system, string? core) =>
-        system == GameSystem.n64 && core == "mupen64plus_next_libretro" || system == GameSystem.saturn && core == "mednafen_saturn_libretro";
+        system == GameSystem.n64 && core == "mupen64plus_next_libretro" || system == GameSystem.saturn && core == "mednafen_saturn_libretro"
+        || system == GameSystem.gamecube && core == "dolphin_libretro";
 
     /// Whether a console can be played online on a core, before the game starts.
     public static bool CanPlayOnline(GameSystem system, string? core) =>
@@ -255,7 +256,32 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
 
     /// Arcade on MAME is played online the large-console way (docs/online-cores.md section 4): no state is sent, and
     /// every device starts the game again from cold with the host's NVRAM and the room's clock.
-    private bool PlaysMatches => Game.System == GameSystem.arcade && _coreName == "mame_libretro";
+    private bool PlaysMatches => Game.System == GameSystem.arcade && _coreName == "mame_libretro"
+        || Game.System == GameSystem.gamecube && _coreName == "dolphin_libretro";
+
+    /// A GameCube match's slot A: the GCI folder in the match's save folder (KESTREL_NETPLAY_GCI_A, dolphin-0011).
+    public static string MatchGciFolder(string matchSaves) => Path.Combine(matchSaves, "Card A");
+    private string? _matchGci;
+
+    /// The match's environment, cleared when its game closes: the next game starts on its own clock and cards, with
+    /// MAME's recompiler (OnlinePlay.Apply clears them for every start too).
+    public static void ClearMatchEnvironment()
+    {
+        System.Environment.SetEnvironmentVariable("KESTREL_NETPLAY_RTC", null);
+        System.Environment.SetEnvironmentVariable("KESTREL_NETPLAY_GCI_A", null);
+    }
+
+    /// The game's GameCube saves on slot A (Saves\User\GC\<region>\Card A\<maker>-<code>-*.gci), its own region's
+    /// first; during a match, every file of the match's slot A.
+    public static List<string> GameCubeSlotA(Game game, string? matchGci)
+    {
+        if (matchGci != null) return Directory.Exists(matchGci) ? Directory.EnumerateFiles(matchGci, "*.gci").ToList() : new List<string>();
+        if (game.MediaId is not { Length: 6 } id) return new List<string>();
+        var first = GameCubeCard.SuggestedRegion(id);
+        return GameCubeCard.Regions.OrderBy(region => region == first ? 0 : 1)
+            .Select(region => GameCubeCard.Folder(region, "Card A")).Where(Directory.Exists)
+            .SelectMany(folder => Directory.EnumerateFiles(folder, $"{id[4..6]}-{id[..4]}-*.gci")).ToList();
+    }
 
     /// What a large console's match starts again with (AppModel): the save folder holding only the host's saves, the
     /// room's options, and the room, attached before the first frame runs.
@@ -284,6 +310,11 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
         // named <set> starts its match with no saves instead.
         if (ArcadeSets.NvramName(Game) is string set && Path.Combine(_saveFolder, "mame", "nvram", set) is var folder && Directory.Exists(folder))
             foreach (var file in Directory.EnumerateFiles(folder))
+                if (Path.GetFileName(file) is { Length: > 0 and <= 255 } name && name != "battery" && !files.ContainsKey(name))
+                    files[name] = File.ReadAllBytes(file);
+        // GameCube: slot A's .gci files for the game (Android's slot A folder).
+        if (Game.System == GameSystem.gamecube)
+            foreach (var file in GameCubeSlotA(Game, _matchGci))
                 if (Path.GetFileName(file) is { Length: > 0 and <= 255 } name && name != "battery" && !files.ContainsKey(name))
                     files[name] = File.ReadAllBytes(file);
         return files;
@@ -700,6 +731,9 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // A match keeps MAME's NVRAM flat in <save dir>\mame\nvram\<set>\, where the package is put and read back:
                 // set here on every device, not one of the room's announced options (those stay exactly Android's).
                 if (match != null && coreName == "mame_libretro") options["mame_mame_paths_enable"] = "disabled";
+                // GameCube: shaders compiled while the game runs are drawn a moment later instead of pausing both devices.
+                // This device's own choice, never announced (as Android): it changes only the picture.
+                if (match != null && coreName == "dolphin_libretro") options["dolphin_shader_compilation_mode"] = "3";
                 // Online play (OnlinePlay): the core's network options and the environment the patched cores read, set
                 // or cleared for every game. Off while joining a netplay game, whose options are the host's alone.
                 var online = OnlinePlay.For(game.System, game.Id, coreName, allowed: optionsOverride == null);
@@ -709,6 +743,13 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 // GetEnvironmentVariableA as the game loads, and turns MAME's recompiler off). Cleared when the match's
                 // game closes (AppModel), and by every other start (OnlinePlay.Apply).
                 if (match != null) System.Environment.SetEnvironmentVariable("KESTREL_NETPLAY_RTC", Math.Max(1, match.Clock).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                // GameCube: slot A is the match's GCI folder, with only the host's saves (dolphin-0011); slot B is empty.
+                string? matchGci = null;
+                if (match != null && game.System == GameSystem.gamecube)
+                {
+                    matchGci = AppPaths.Ensure(MatchGciFolder(match.SaveFolder));
+                    System.Environment.SetEnvironmentVariable("KESTREL_NETPLAY_GCI_A", matchGci);
+                }
                 // A computer that writes to its disks plays the game's own copy of them; an engine may open its game
                 // through a layout of its own (Computers.LaunchFile, Engines.LaunchFile).
                 content = Computers.Cores.Contains(coreName) ? Computers.LaunchFile(coreName, content, saves) : Engines.LaunchFile(coreName, content);
@@ -728,7 +769,7 @@ public sealed partial class EmulatorSession : IDisposable, Netplay.INetplayGame
                 core.GameOptions = options;
                 core.OnlyGameOptions = optionsOverride != null;
                 session = new EmulatorSession(game, core, pad) { _runner = thread, _padTable = padTable, _coreName = coreName, IsOnline = online.IsOn,
-                    _playedAsGuest = optionsOverride != null, _saveFolder = saves };
+                    _playedAsGuest = optionsOverride != null, _saveFolder = saves, _matchGci = matchGci };
                 core.Buttons = session.GameButtons;
                 LibretroCore.Rumble = pad.SetRumble;
                 core.Axis = session.GameAxis;

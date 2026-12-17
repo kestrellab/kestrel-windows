@@ -33,7 +33,7 @@ public static partial class NetplayBuilds
     /// Saturn's k2 is Beetle Saturn 673f3e5b with no change (mednafen_saturn_libretro@673f3e5b+k2:interp). Nintendo 64's
     /// shared build is k2 too (mupen64plus_next_libretro@15bada85+k2:interp, its SharedMode on SharedDlls' copy).
     private static readonly Dictionary<string, string> PatchSets = new(StringComparer.OrdinalIgnoreCase)
-        { ["mame_libretro"] = "k2", ["mednafen_saturn_libretro"] = "k2", ["mupen64plus_next_libretro"] = "k2" };
+        { ["mame_libretro"] = "k2", ["mednafen_saturn_libretro"] = "k2", ["mupen64plus_next_libretro"] = "k2", ["dolphin_libretro"] = "k2" };
 
     /// Cores whose shared build runs from a second copy of the core: the same source and patches built for exactness.
     /// Nintendo 64: mupen64plus_next_online, without -ffast-math and with -ffp-contract=off, so its fractions are the
@@ -65,6 +65,16 @@ public static partial class NetplayBuilds
             ["mupen64plus-cpucore"] = "cached_interpreter", ["mupen64plus-rsp-plugin"] = "hle", ["mupen64plus-rdp-plugin"] = "gliden64",
             ["mupen64plus-ThreadedRenderer"] = "False", ["mupen64plus-EnableCopyColorToRDRAM"] = "Off",
             ["mupen64plus-EnableCopyDepthToRDRAM"] = "Off", ["mupen64plus-EnableCopyAuxToRDRAM"] = "False",
+        },
+        // GameCube, as the phones play it (dolphin_libretro@0863ee37+k2:interp; Android's OnlinePlay.roomOptions, exactly):
+        // the cached interpreter on the CPU thread that dolphin-0012 keeps in step, DSP HLE, no reads of what is drawn.
+        ["dolphin_libretro"] = new()
+        {
+            ["dolphin_cpu_core"] = "5", ["dolphin_main_cpu_thread"] = "enabled", ["dolphin_dsp_hle"] = "enabled", ["dolphin_dsp_jit"] = "disabled",
+            ["dolphin_fast_disc_speed"] = "disabled", ["dolphin_vi_skip"] = "disabled", ["dolphin_cheats_enabled"] = "disabled",
+            ["dolphin_gc_sp1"] = "255", ["dolphin_skip_gc_bios"] = "enabled", ["dolphin_emulation_speed"] = "1.0",
+            ["dolphin_efb_access_enable"] = "disabled", ["dolphin_bbox_enabled"] = "disabled", ["dolphin_per_queries_enable"] = "disabled",
+            ["dolphin_efb_to_texture"] = "enabled", ["dolphin_xfb_to_texture_enable"] = "enabled",
         },
     };
 

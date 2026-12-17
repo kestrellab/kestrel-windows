@@ -1263,7 +1263,9 @@ public sealed partial class AppModel
         var folder = MatchFolder;
         if (Directory.Exists(folder)) Directory.Delete(folder, true);
         Directory.CreateDirectory(folder);
-        var into = ArcadeSets.NvramName(game) is string set ? Path.Combine(folder, "mame", "nvram", set) : folder;
+        // A GameCube game's are slot A's .gci files, in the GCI folder Dolphin is given (KESTREL_NETPLAY_GCI_A).
+        var into = ArcadeSets.NvramName(game) is string set ? Path.Combine(folder, "mame", "nvram", set)
+            : game.System == GameSystem.gamecube ? EmulatorSession.MatchGciFolder(folder) : folder;
         foreach (var (name, bytes) in files)
         {
             // The names were checked as the package arrived (no slashes, no ".."); "battery" is save memory MAME has none of.
@@ -1286,7 +1288,7 @@ public sealed partial class AppModel
         {
             Log.Write("match: the saves couldn't be put in place: " + error.Message);
             net.Dispose();
-            Environment.SetEnvironmentVariable("KESTREL_NETPLAY_RTC", null);
+            EmulatorSession.ClearMatchEnvironment();
             Window.Aurora.Animating = true;
             Window.Show();
             Window.ShowHome();
@@ -1304,7 +1306,7 @@ public sealed partial class AppModel
                 _match = null;
                 CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null;
                 stuck.start.Net.Dispose();
-                Environment.SetEnvironmentVariable("KESTREL_NETPLAY_RTC", null);
+                EmulatorSession.ClearMatchEnvironment();
                 Window.ShowToast("The game didn't start again for the match, so the room is closed");
             }
         }
@@ -1316,6 +1318,17 @@ public sealed partial class AppModel
         try
         {
             for (var i = 0; i < 150 && !session.Finished; i++) Thread.Sleep(100);
+            // GameCube: the match's slot A goes back to the game's own region's slot A, file by file.
+            if (game.System == GameSystem.gamecube)
+            {
+                var gci = EmulatorSession.MatchGciFolder(MatchFolder);
+                if (!Directory.Exists(gci) || game.MediaId is not { Length: 6 } id) return;
+                var card = AppPaths.Ensure(GameCubeCard.Folder(GameCubeCard.SuggestedRegion(id), "Card A"));
+                var kept = 0;
+                foreach (var file in Directory.EnumerateFiles(gci, "*.gci")) { File.Copy(file, Path.Combine(card, Path.GetFileName(file)), true); kept++; }
+                Log.Write($"match: {kept} GameCube saves kept from the match");
+                return;
+            }
             if (ArcadeSets.NvramName(game) is not string set) return;
             var from = Path.Combine(MatchFolder, "mame", "nvram", set);
             // Only the flat folder named after the set (mame_mame_paths_enable is off in a match); a set on another BIOS
@@ -1703,7 +1716,7 @@ public sealed partial class AppModel
             {
                 CoreChoice.ForOnline = null;
                 lost.start.Net.Dispose();
-                Environment.SetEnvironmentVariable("KESTREL_NETPLAY_RTC", null);
+                EmulatorSession.ClearMatchEnvironment();
             }
             if (joining is { } failed) { CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null; _ = failed.session.DeclineAsync("the game didn't start on their PC"); }
             if (hosting != null) { CoreChoice.ForOnline = null; CoreChoice.OptionsForOnline = null; hosting.Dispose(); }
@@ -1754,7 +1767,7 @@ public sealed partial class AppModel
             if (match is { } ended)
             {
                 // The match is over: the next game starts on its own clock, with MAME's recompiler.
-                Environment.SetEnvironmentVariable("KESTREL_NETPLAY_RTC", null);
+                EmulatorSession.ClearMatchEnvironment();
                 if (ended.start.Net.IsHost) _ = Task.Run(() => BringBackMatchSaves(game, session));
             }
             if (_restartOnline is { } online && online.session == session)
