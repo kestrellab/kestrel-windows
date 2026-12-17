@@ -1569,7 +1569,6 @@ public sealed partial class AppModel
             "bios" => $"You need the same {console?.Name()} BIOS as your friend ({need}) in System files.",
             _ => builds.Count == 0 ? "This PC has no emulator that can play this game online." : null,
         };
-        (IReadOnlyDictionary<string, byte[]> files, long clock, Action done)? match = null;
         var opening = false;
         string? ended = null;
         var list = new PadList(Window);
@@ -1585,11 +1584,10 @@ public sealed partial class AppModel
             list.ShowLines($"{wanted.Title} · room {net.Code}", why ?? $"Waiting for {host} to start", lines, null, lines.Count - 1);
         }
         net.LobbyChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(Draw);
-        net.Opening += start => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        net.Opening += () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (ended != null) return;
             opening = true;
-            match = start;
             list.Close();
         });
         net.Ended += text => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -1626,7 +1624,6 @@ public sealed partial class AppModel
             return;
         }
         Log.Write($"netplay: the host started on {room.Build}; opening {game.DisplayTitle}");
-        if (match is { } large) { await OpenMatchAsync(game, net, large.files, large.clock, room.Options, large.done, theirs); return; }
         _joining = (net, room);
         try { await PlayAsync(game); }
         finally

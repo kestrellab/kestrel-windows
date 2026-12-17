@@ -148,9 +148,8 @@ public sealed class NetplaySession : IDisposable
     public string? RoomBuild { get { lock (_lock) return _roomBuild; } }
     /// The lobby changed: someone took a seat, left or said they are ready, or the host started.
     public event Action? LobbyChanged;
-    /// The joiner in the lobby: the host started, so the game opens now. Small consoles: null, the host's state is
-    /// arriving. Large ones: the match's saves, the room's clock, and what to call once the game waits before frame 0.
-    public event Action<(IReadOnlyDictionary<string, byte[]> files, long clock, Action done)?>? Opening;
+    /// The joiner in the lobby: the host started, so the game opens now (the host's state or match saves are arriving).
+    public event Action? Opening;
     private string? _roomBuild;
     private List<LobbySeat> _seats = new();
     private bool _lobbyWaiting, _startAfterChange;
@@ -891,7 +890,7 @@ public sealed class NetplaySession : IDisposable
                 _syncing = true;
                 Active = true;
                 // Waiting in the lobby: the host started, and its state is on the way while the game opens.
-                if (_startClock == null && _lobbyWaiting) { _lobbyWaiting = false; Opening?.Invoke(null); }
+                if (_startClock == null && _lobbyWaiting) { _lobbyWaiting = false; Opening?.Invoke(); }
                 break;
             case MsgChunk when !IsHost && body.Length >= 8 && _chunks != null:
                 if (BinaryPrimitives.ReadInt32LittleEndian(body) != _generation) break;
@@ -1021,14 +1020,15 @@ public sealed class NetplaySession : IDisposable
         }
     }
 
-    /// The joiner has a large console's match package: the game in the window starts again from it, or, waiting in the
-    /// lobby, the game opens with it. Under _lock.
+    /// The joiner has a large console's match package: the game in the window starts again from it. Waiting in the
+    /// lobby, the game opens first and then starts again for the match, as the host's does: a GameCube game opened
+    /// straight into the match (Dolphin's first start in the app) parted from the host's at frame 480. Under _lock.
     private void StartLarge(IReadOnlyDictionary<string, byte[]> files, long clock)
     {
-        if (!_lobbyWaiting) { _restartFor = (_generation, files, clock); return; }
+        _restartFor = (_generation, files, clock);
+        if (!_lobbyWaiting) return;
         _lobbyWaiting = false;
-        var at = _generation;
-        Opening?.Invoke((files, clock, () => Restarted(at)));
+        Opening?.Invoke();
     }
 
     /// The game has started again for that generation: the host counts itself ready, a joiner tells the host.
