@@ -19,8 +19,9 @@ public sealed partial class AppModel
     public async Task PlayOnlineAsync(Game game)
     {
         _hostOnStart = true;
+        Emulation.OnlinePlay.OffForRoom = game.Id;
         try { await PlayAsync(game); }
-        finally { _hostOnStart = false; }
+        finally { _hostOnStart = false; Emulation.OnlinePlay.OffForRoom = null; }
     }
 
     /// Whether the game window opening now should open a room, once.

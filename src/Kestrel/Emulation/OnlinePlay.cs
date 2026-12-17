@@ -485,8 +485,13 @@ public static class OnlinePlay
 
     /// The launch for a game on `coreName`. `allowed` is false when the game joins a Kestrel netplay game, which
     /// keeps online services off.
+    /// A game started for a Kestrel room (the game page's "Play online with a friend"): this start only, without the
+    /// community servers, which a room can't play alongside. The game's own choice stays.
+    public static Guid? OffForRoom;
+
     public static Launch For(GameSystem system, Guid game, string coreName, bool allowed = true)
     {
+        if (OffForRoom == game) { allowed = false; OffForRoom = null; }
         var on = allowed && IsOn(system, game);
         var options = new Dictionary<string, string>();
         var environment = EnvironmentNames.ToDictionary(name => name, _ => (string?)null);

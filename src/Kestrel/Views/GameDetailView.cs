@@ -155,6 +155,14 @@ public sealed partial class GameDetailView : IPage
         _focus = _focusables.Count - 1;
 
         var cells = new UniformGrid { Columns = 2, Margin = new Thickness(-5) };
+        // The game page's buttons in sections (not in kid mode, which has a few): a small heading over each one's grid.
+        var sections = new List<(string Title, UniformGrid Grid)>();
+        UniformGrid Section(string title)
+        {
+            var grid = new UniformGrid { Columns = 2, Margin = new Thickness(-5) };
+            sections.Add((title, grid));
+            return grid;
+        }
         if (_app.Locked)
         {
             // Kid mode: playing, its achievements and its manual.
@@ -166,6 +174,45 @@ public sealed partial class GameDetailView : IPage
         }
         else
         {
+            var external = Emulation.ExternalEmulator.For(game.System);
+            // In sections, each under a small heading: what playing it needs, its saves, its place in the library,
+            // how it looks, and its file.
+            cells = Section("Play");
+            // First, where it's seen: "Play online with a friend" (the iPhone's game page has it near the top too).
+            AddPlayOnlineCell(cells, game);
+            if (GameSettingsView.Supports(game))
+                cells.Children.Add(Focusable(Cell(GameCheats.For(game.Id).Count(c => c.Enabled) is > 0 and var on ? $"Game settings · {on} cheat{(on == 1 ? "" : "s")} on" : "Game settings", Icons.Sliders),
+                    () => _app.Window.ShowSheet(new GameSettingsView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
+            // The console's buttons and keys (iOS: the game page's Controls row). Xbox 360 and PS3 games use their
+            // emulator's own controller settings.
+            // Its menu picks the profile this game uses (iOS controlsMenu), or opens the console's controls.
+            if (external == null || external.InProcess)
+            {
+                Control? controlsCell = null;
+                controlsCell = Focusable(Cell($"Controls · {_app.Controls.ActiveName(game.System, game.Id)}", Icons.Controller), () =>
+                {
+                    var menu = ControlsMenu(_app, game);
+                    if (ControllerManager.UsingPad)
+                    {
+                        _ = PadList.MenuAsync(_app.Window, "Controls", menu).ContinueWith(_ => Dispatcher.UIThread.Post(Rebuild));
+                        return;
+                    }
+                    menu.Closed += (_, _) => Dispatcher.UIThread.Post(Rebuild);
+                    menu.Open(controlsCell!);
+                }, 18, 1.03);
+                cells.Children.Add(controlsCell.Pad(5, 5, 5, 5));
+            }
+            // RetroAchievements (the iPhone's game page row): what the game had the last time it was played signed in.
+            if (Emulation.Achievements.Available && Emulation.Achievements.ConsoleId(game.System) != null)
+            {
+                var record = Emulation.Achievements.Record(game.Id);
+                var achievementsTitle = record is { Achievements.Count: > 0 } r ? $"Achievements · {r.Achievements.Count(a => a.Unlocked)} of {r.Achievements.Count}" : "Achievements";
+                cells.Children.Add(Focusable(Cell(achievementsTitle, Icons.StarFill), () =>
+                    _app.Window.ShowSheet(new AchievementsView(game, () => _app.Window.ShowSheet(new GameDetailView(_app, _game)), _app)), 18, 1.03).Pad(5, 5, 5, 5));
+            }
+            // Online through community servers (Settings › Playing › Online): this game's own choice.
+            if (Emulation.OnlinePlay.ConsoleOf(game.System) != null)
+                cells.Children.Add(Focusable(Cell(Emulation.OnlinePlay.IsOn(game.System, game.Id) ? "Online play · on" : "Online play · off", Icons.Wifi), () => _ = ChooseOnlineAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             // The same game from another region or of another revision: each keeps its own saves and settings.
             if (_app.Settings.GroupVersions && DiscSets.Versions(game, _app.Library.Games) is { Count: > 1 } editions)
             {
@@ -173,14 +220,14 @@ public sealed partial class GameDetailView : IPage
                 cells.Children.Add(Focusable(Cell($"{DiscSets.VersionLabel(game)} · version {at + 1} of {editions.Count}", Icons.Sync),
                     () => _app.Window.ShowSheet(new GameDetailView(_app, editions[(at + 1) % editions.Count])), 18, 1.03).Pad(5, 5, 5, 5));
             }
-            // First, where it's seen: "Play online with a friend" (the iPhone's game page has it near the top too).
-            AddPlayOnlineCell(cells, game);
-            if (GameSettingsView.Supports(game))
-                cells.Children.Add(Focusable(Cell(GameCheats.For(game.Id).Count(c => c.Enabled) is > 0 and var on ? $"Game settings · {on} cheat{(on == 1 ? "" : "s")} on" : "Game settings", Icons.Sliders),
-                    () => _app.Window.ShowSheet(new GameSettingsView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
-            var external = Emulation.ExternalEmulator.For(game.System);
+            cells = Section("Saves");
             cells.Children.Add(Focusable(Cell(external != null ? $"{external.Name} folder" : "Save files", Icons.Drive), OpenSaves, 18, 1.03).Pad(5, 5, 5, 5));
-            cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));
+            // Every save state, from this PC and the others, to start the game from (Texel 1.0.6's Saves screen); a state
+            // file can be imported there too.
+            if (game.System.SupportsSaveStates() && SaveStateStore.Timeline(game.Id).Count is var states)
+                cells.Children.Add(Focusable(Cell(states > 0 ? $"Saves · {states}" : "Saves", Icons.SaveState), () => _app.Window.ShowSheet(new GameSavesView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
+            var versions = SaveVault.Versions(game.Id).Count;
+            cells.Children.Add(Focusable(Cell(versions == 0 ? "Save history" : $"Save history · {versions}", Icons.History), () => _app.Window.ShowSheet(new SaveHistoryView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
             if (StoresSaves(game.System))
             {
                 // Kept in the console's own storage: exported together as a ZIP, for this game on another PC.
@@ -204,20 +251,7 @@ public sealed partial class GameDetailView : IPage
             // Memory cards and console save files: PS2 cards, Dreamcast VMUs, GameCube card saves, a 3DS save (GameSaveFilesView).
             if (GameSaveFilesView.Supports(game.System))
                 cells.Children.Add(Focusable(Cell(GameSaveFilesView.CellTitle(game.System), Icons.Drive), () => _app.Window.ShowSheet(new GameSaveFilesView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
-            // Every save state, from this PC and the others, to start the game from (Texel 1.0.6's Saves screen); a state
-            // file can be imported there too.
-            if (game.System.SupportsSaveStates() && SaveStateStore.Timeline(game.Id).Count is var states)
-                cells.Children.Add(Focusable(Cell(states > 0 ? $"Saves · {states}" : "Saves", Icons.SaveState), () => _app.Window.ShowSheet(new GameSavesView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
-            var versions = SaveVault.Versions(game.Id).Count;
-            cells.Children.Add(Focusable(Cell(versions == 0 ? "Save history" : $"Save history · {versions}", Icons.History), () => _app.Window.ShowSheet(new SaveHistoryView(_app, _game)), 18, 1.03).Pad(5, 5, 5, 5));
-            // RetroAchievements (the iPhone's game page row): what the game had the last time it was played signed in.
-            if (Emulation.Achievements.Available && Emulation.Achievements.ConsoleId(game.System) != null)
-            {
-                var record = Emulation.Achievements.Record(game.Id);
-                var achievementsTitle = record is { Achievements.Count: > 0 } r ? $"Achievements · {r.Achievements.Count(a => a.Unlocked)} of {r.Achievements.Count}" : "Achievements";
-                cells.Children.Add(Focusable(Cell(achievementsTitle, Icons.StarFill), () =>
-                    _app.Window.ShowSheet(new AchievementsView(game, () => _app.Window.ShowSheet(new GameDetailView(_app, _game)), _app)), 18, 1.03).Pad(5, 5, 5, 5));
-            }
+            cells = Section("Library");
             // Collections (the iPhone's CollectionMenu on the game page) and the game's year, genre and players.
             var inLists = _app.Library.Collections.Count(c => c.GameIds.Contains(game.Id));
             Control? listsCell = null;
@@ -251,33 +285,12 @@ public sealed partial class GameDetailView : IPage
             // Not for a game kept as a folder (PS3, PS Vita): those are always what they are.
             if (File.Exists(game.Path) && game.System is not (GameSystem.ps3 or GameSystem.vita))
                 cells.Children.Add(Focusable(Cell("Change console", Icons.Controller), () => _ = ChangeConsoleAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-            // Online through community servers (Settings › Playing › Online): this game's own choice.
-            if (Emulation.OnlinePlay.ConsoleOf(game.System) != null)
-                cells.Children.Add(Focusable(Cell(Emulation.OnlinePlay.IsOn(game.System, game.Id) ? "Online play · on" : "Online play · off", Icons.Wifi), () => _ = ChooseOnlineAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            cells = Section("Look and manual");
             // The Artwork menu (the iPhone's artworkMenu): change any shape, this game's Cover style, back to automatic.
             cells.Children.Add(Focusable(Cell(_resettingArt ? "Resetting the artwork…" : "Artwork", Icons.Photo), () => _ = ArtworkMenuAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             cells.Children.Add(CoverArt.PathFor(game) != null
                 ? Focusable(Cell("Plain cover", Icons.Close), UsePlainCover, 18, 1.03).Pad(5, 5, 5, 5)
                 : Focusable(Cell("Find box art", Icons.Search), () => _app.Window.ShowSheet(new CoverPickerView(_app, _game, ArtKind.box)), 18, 1.03).Pad(5, 5, 5, 5));
-            // The console's buttons and keys (iOS: the game page's Controls row). Xbox 360 and PS3 games use their
-            // emulator's own controller settings.
-            // Its menu picks the profile this game uses (iOS controlsMenu), or opens the console's controls.
-            if (external == null || external.InProcess)
-            {
-                Control? controlsCell = null;
-                controlsCell = Focusable(Cell($"Controls · {_app.Controls.ActiveName(game.System, game.Id)}", Icons.Controller), () =>
-                {
-                    var menu = ControlsMenu(_app, game);
-                    if (ControllerManager.UsingPad)
-                    {
-                        _ = PadList.MenuAsync(_app.Window, "Controls", menu).ContinueWith(_ => Dispatcher.UIThread.Post(Rebuild));
-                        return;
-                    }
-                    menu.Closed += (_, _) => Dispatcher.UIThread.Post(Rebuild);
-                    menu.Open(controlsCell!);
-                }, 18, 1.03);
-                cells.Children.Add(controlsCell.Pad(5, 5, 5, 5));
-            }
             // The game's manual: opens in the reader, or picks one to add (the iPhone's Manual menu).
             if (Manuals.Find(game) != null)
             {
@@ -296,25 +309,6 @@ public sealed partial class GameDetailView : IPage
                         : Focusable(Cell("Find manual online", Icons.Search), () => _ = FindManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
                 cells.Children.Add(Focusable(Cell("Add manual", Icons.Document), () => _ = AddManualAsync(), 18, 1.03).Pad(5, 5, 5, 5));
             }
-            if (GameVerification.Covers(game.System))
-                cells.Children.Add(Focusable(Cell(_verifying ? "Checking the file…" : verified == null ? "Verify game file" : "Check the file again", Icons.Check),
-                    () => _ = VerifyAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-            // How does it run? (iOS CompatibilityCard): the frame rate last measured and a report email.
-            cells.Children.Add(Focusable(Cell(CompatibilityReportView.CellTitle(game), Icons.Speed), () => _app.Window.ShowSheet(new CompatibilityReportView(_app, game)), 18, 1.03).Pad(5, 5, 5, 5));
-            // Disc images their console's core also reads compressed.
-            if (_app.Shrinking == game.Id)
-            {
-                var cell = Cell(ShrinkText, Icons.Drive);
-                _shrinkLabel = LabelOf(cell, ShrinkText);
-                cells.Children.Add(Focusable(cell, _app.StopShrinking, 18, 1.03).Pad(5, 5, 5, 5));
-            }
-            else if (Emulation.DiscShrink.For(game).Plan is { } shrink)
-                cells.Children.Add(Focusable(Cell($"Shrink to {shrink.Name}", Icons.Drive), () => _ = _app.ShrinkAsync(game), 18, 1.03).Pad(5, 5, 5, 5));
-            // Consoles whose updates, DLC and saves are files of their own: they go where the emulator looks.
-            if (game.System is GameSystem.xbox360 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.ps3 or GameSystem.wiiu or GameSystem.n3ds)
-                cells.Children.Add(Focusable(Cell(game.System == GameSystem.xbox360 ? "Add updates, DLC or saves" : "Add updates or DLC", Icons.Plus),
-                    () => _ = AddContentAsync(), 18, 1.03).Pad(5, 5, 5, 5));
-
             // HD texture packs (iOS: Add HD texture pack): a folder is linked, a .zip unpacked.
             if (TexturePacks.Supports(game.System))
             {
@@ -334,6 +328,26 @@ public sealed partial class GameDetailView : IPage
                 }
                 else cells.Children.Add(Focusable(Cell("Add HD textures", Icons.Photo), () => { _choosingPack = true; Rebuild(); }, 18, 1.03).Pad(5, 5, 5, 5));
             }
+            cells = Section("Game file");
+            cells.Children.Add(Focusable(Cell("Game file", Icons.Folder), ShowFile, 18, 1.03).Pad(5, 5, 5, 5));
+            if (GameVerification.Covers(game.System))
+                cells.Children.Add(Focusable(Cell(_verifying ? "Checking the file…" : verified == null ? "Verify game file" : "Check the file again", Icons.Check),
+                    () => _ = VerifyAsync(), 18, 1.03).Pad(5, 5, 5, 5));
+            // How does it run? (iOS CompatibilityCard): the frame rate last measured and a report email.
+            cells.Children.Add(Focusable(Cell(CompatibilityReportView.CellTitle(game), Icons.Speed), () => _app.Window.ShowSheet(new CompatibilityReportView(_app, game)), 18, 1.03).Pad(5, 5, 5, 5));
+            // Disc images their console's core also reads compressed.
+            if (_app.Shrinking == game.Id)
+            {
+                var cell = Cell(ShrinkText, Icons.Drive);
+                _shrinkLabel = LabelOf(cell, ShrinkText);
+                cells.Children.Add(Focusable(cell, _app.StopShrinking, 18, 1.03).Pad(5, 5, 5, 5));
+            }
+            else if (Emulation.DiscShrink.For(game).Plan is { } shrink)
+                cells.Children.Add(Focusable(Cell($"Shrink to {shrink.Name}", Icons.Drive), () => _ = _app.ShrinkAsync(game), 18, 1.03).Pad(5, 5, 5, 5));
+            // Consoles whose updates, DLC and saves are files of their own: they go where the emulator looks.
+            if (game.System is GameSystem.xbox360 or GameSystem.nintendoSwitch or GameSystem.nintendoSwitch2 or GameSystem.ps3 or GameSystem.wiiu or GameSystem.n3ds)
+                cells.Children.Add(Focusable(Cell(game.System == GameSystem.xbox360 ? "Add updates, DLC or saves" : "Add updates or DLC", Icons.Plus),
+                    () => _ = AddContentAsync(), 18, 1.03).Pad(5, 5, 5, 5));
         }
 
         var notice = playable ? null : KTheme.Body(CoreCatalog.Unplayable(game.System), 13, opacity: 0.65);
@@ -351,7 +365,19 @@ public sealed partial class GameDetailView : IPage
             }));
         }
         var setup = SetupNotice(game, playable);
-        var right = UI.VStack(12, titleBlock, chips, play, notice, setup, cells);
+        Control buttons = cells;
+        if (sections.Count > 0)
+        {
+            var list = UI.VStack(6);
+            foreach (var (title, grid) in sections.Where(x => x.Grid.Children.Count > 0))
+            {
+                list.Children.Add(KTheme.Body(title.ToUpperInvariant(), 11, FontWeight.Heavy, opacity: 0.6)
+                    .With(t => { t.LetterSpacing = 1.2; t.Margin = new Thickness(4, list.Children.Count == 0 ? 2 : 14, 0, 2); }));
+                list.Children.Add(grid);
+            }
+            buttons = list;
+        }
+        var right = UI.VStack(12, titleBlock, chips, play, notice, setup, buttons);
         right.MaxWidth = 520;
         right.VerticalAlignment = VerticalAlignment.Center;
 

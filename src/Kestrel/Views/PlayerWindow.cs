@@ -1124,7 +1124,8 @@ public sealed class PlayerWindow : Window
             }) : null;
             // Kestrel netplay: host this game for friends with a code, or leave.
             var net = _session.Netplay;
-            Control? onlineRow = net != null || (!_session.IsOnline && _session.SupportsNetplay && Netplay.LobbyClient.Available && !_session.PlayedAsGuest)
+            // Shown with the community servers on too: choosing it then says how to play with a friend instead.
+            Control? onlineRow = net != null || (_session.SupportsNetplay && Netplay.LobbyClient.Available && !_session.PlayedAsGuest)
                 ? ActionRow(PauseItem.online, net == null ? "Play online · friends join with a code"
                     : net.IsHost ? $"Online · room {net.Code} · {net.Players} playing · stop" : "Online · leave the game", Icons.Wifi).With(b =>
                 {
@@ -2787,6 +2788,12 @@ public sealed class PlayerWindow : Window
             current.Dispose();
             ShowToast(current.IsHost ? "Stopped playing online" : "Left the online game");
             BuildPauseCard();
+            return;
+        }
+        // Playing on the community servers (the game page's Online play · on): a room can't run alongside them.
+        if (_session.IsOnline)
+        {
+            ShowToast("This game is on the community servers. Close it and choose Play online with a friend on its page: it starts without them, just for that game.", 7);
             return;
         }
         if (Achievements.IsHardcore) { ShowToast("Online play isn't available in RetroAchievements hardcore"); return; }
