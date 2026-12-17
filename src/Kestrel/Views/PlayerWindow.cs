@@ -1294,7 +1294,7 @@ public sealed class PlayerWindow : Window
     private void RunTestScript(string script) => TestScripts.Run(this, script, OnKeyDown, OnKeyUp, other: async (step, _) =>
     {
         if (step == "host" && _session.Netplay == null) await ToggleOnlineAsync();
-        if (step == "lobby" && _session.Netplay is { IsHost: true } room) _ = ShowLobbyAsync(room);
+        if (step == "lobby" && _session.Netplay is { IsHost: true } room) { var shown = ShowLobbyAsync(room); }
         if (step == "start" && _session.Netplay is { IsHost: true } starting) await StartRoomAsync(starting);
     });
 
