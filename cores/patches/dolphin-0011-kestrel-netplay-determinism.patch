@@ -1,6 +1,6 @@
 Kestrel Lab netplay (GameCube, lockstep): a shared clock (KESTREL_NETPLAY_RTC, the host's time) for the RTC,
 the default SRAM and the memory card's format time, and the host's saves in a GCI folder for slot A
-(KESTREL_NETPLAY_GCI_A). Unset, nothing changes. The Android app's dolphin-0010-kestrel-netplay-determinism, made
+(KESTREL_NETPLAY_GCI_A), and NTSC-U for a title without a region of its own. Unset, nothing changes. The Android app's dolphin-0010-kestrel-netplay-determinism, made
 to build with MSVC: the variables are read from the live process environment (Common::KestrelWFC::Env, dolphin-0010).
 
 diff --git a/Source/Core/Core/HW/EXI/EXI.cpp b/Source/Core/Core/HW/EXI/EXI.cpp
@@ -110,7 +110,7 @@ diff --git a/Source/Core/DolphinLibretro/Boot.cpp b/Source/Core/DolphinLibretro/
 index 02f83de..8da199e 100644
 --- a/Source/Core/DolphinLibretro/Boot.cpp
 +++ b/Source/Core/DolphinLibretro/Boot.cpp
-@@ -510,6 +510,26 @@ bool retro_load_game(const struct retro_game_info* game)
+@@ -510,6 +510,30 @@ bool retro_load_game(const struct retro_game_info* game)
        Config::SetBase(Config::MAIN_ENABLE_CHEATS, true);
    }
  
@@ -132,6 +132,10 @@ index 02f83de..8da199e 100644
 +                    Config::MAIN_SLOT_A.GetDefaultValue());
 +    Config::SetBase(Config::MAIN_SLOT_B, netplay ? ExpansionInterface::EXIDeviceType::None :
 +                    Config::MAIN_SLOT_B.GetDefaultValue());
++    // A title without a region of its own (a homebrew DOL, a region-free disc) runs as NTSC-U on every device of a
++    // match, not in the region each device's locale picks (Dolphin's fallback region; PAL where none is set).
++    Config::SetBase(Config::MAIN_FALLBACK_REGION, netplay ? DiscIO::Region::NTSC_U :
++                    Config::MAIN_FALLBACK_REGION.GetDefaultValue());
 +  }
 +
    // SYSCONF.IPL
