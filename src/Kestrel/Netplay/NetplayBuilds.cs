@@ -26,14 +26,15 @@ public static partial class NetplayBuilds
         "mednafen_saturn_libretro",
     };
 
-    /// Shared cores whose patch set isn't k1. MAME's k2 is mame-0001 and 0002 plus the netplay clock: in a room
+    /// Shared cores whose patch set isn't k1. MAME's k3 is k2 plus mame-timer-index (disabled timers' saved index is a real
+    /// number, not leftover memory, so two devices' states hash the same). MAME's k2 is mame-0001 and 0002 plus the netplay clock: in a room
     /// (KESTREL_NETPLAY_RTC set) the machine's clock starts from the room's, in universal time, and the front end adds
     /// -nodrc, so the room's MAME turns its recompiler off (the emulators chat's patch). The same on Android (ps2
-    /// a36070d) and the iPhone. MAME stays out of Recompilers, so its build reads mame_libretro@cbcc8281+k2:interp.
+    /// a36070d) and the iPhone. MAME stays out of Recompilers, so its build reads mame_libretro@cbcc8281+k3:interp.
     /// Saturn's k2 is Beetle Saturn 673f3e5b with no change (mednafen_saturn_libretro@673f3e5b+k2:interp). Nintendo 64's
     /// shared build is k2 too (mupen64plus_next_libretro@15bada85+k2:interp, its SharedMode on SharedDlls' copy).
     private static readonly Dictionary<string, string> PatchSets = new(StringComparer.OrdinalIgnoreCase)
-        { ["mame_libretro"] = "k2", ["mednafen_saturn_libretro"] = "k2", ["mupen64plus_next_libretro"] = "k2", ["dolphin_libretro"] = "k2" };
+        { ["mame_libretro"] = "k3", ["mednafen_saturn_libretro"] = "k2", ["mupen64plus_next_libretro"] = "k2", ["dolphin_libretro"] = "k2" };
 
     /// Cores whose shared build runs from a second copy of the core: the same source and patches built for exactness.
     /// Nintendo 64: mupen64plus_next_online, without -ffast-math and with -ffp-contract=off, so its fractions are the
