@@ -369,11 +369,11 @@ public sealed partial class GameDetailView : IPage
         if (sections.Count > 0)
         {
             var list = UI.VStack(6);
-            foreach (var (title, grid) in sections.Where(x => x.Grid.Children.Count > 0))
+            foreach (var (heading, group) in sections.Where(x => x.Grid.Children.Count > 0))
             {
-                list.Children.Add(KTheme.Body(title.ToUpperInvariant(), 11, FontWeight.Heavy, opacity: 0.6)
+                list.Children.Add(KTheme.Body(heading.ToUpperInvariant(), 11, FontWeight.Heavy, opacity: 0.6)
                     .With(t => { t.LetterSpacing = 1.2; t.Margin = new Thickness(4, list.Children.Count == 0 ? 2 : 14, 0, 2); }));
-                list.Children.Add(grid);
+                list.Children.Add(group);
             }
             buttons = list;
         }
