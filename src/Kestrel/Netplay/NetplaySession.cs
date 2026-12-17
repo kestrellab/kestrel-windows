@@ -394,12 +394,12 @@ public sealed class NetplaySession : IDisposable
     /// The host: the build to start on. Its own if every ready player lists it, else the first of `mine` that all of them
     /// list; with none, who has nothing in common with it. Players already in the game play the room's build, so it
     /// can't change while anyone is.
-    public (string? Build, List<string> Lacking) PickBuild(IReadOnlyList<string> mine, bool ownFirst = true)
+    public (string? Build, List<string> Lacking) PickBuild(IReadOnlyList<string> mine)
     {
         lock (_lock)
         {
             var ready = _peers.Where(p => p is { V3: true, Seated: true, Status: "ready" } && !p.InGame).Select(p => p!).ToList();
-            if (ownFirst && Game?.Build is { } own && ready.All(p => p.Builds.Contains(own, StringComparer.OrdinalIgnoreCase))) return (own, new());
+            if (Game?.Build is { } own && ready.All(p => p.Builds.Contains(own, StringComparer.OrdinalIgnoreCase))) return (own, new());
             if (!_peers.Any(p => p is { InGame: true }))
                 foreach (var build in mine)
                     if (ready.All(p => p.Builds.Contains(build, StringComparer.OrdinalIgnoreCase))) return (build, new());

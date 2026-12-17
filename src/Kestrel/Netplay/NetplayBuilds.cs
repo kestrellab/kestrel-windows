@@ -79,18 +79,6 @@ public static partial class NetplayBuilds
         },
     };
 
-    /// Cores whose rooms always play the shared build, even between two PCs: GameCube's recompiler doesn't stay in step
-    /// between two machines (tested PC to PC, the games parted within seconds), its shared build does. Playing alone keeps
-    /// the fast one.
-    private static readonly HashSet<string> ExactRooms = new(StringComparer.OrdinalIgnoreCase) { "dolphin_libretro" };
-
-    /// The builds to offer a room, best first: for ExactRooms' cores the shared builds come first.
-    public static List<string> RoomOrder(IReadOnlyList<string> builds) =>
-        builds.OrderBy(build => ExactRooms.Contains(CoreOf(build)) && build != ForShared(CoreOf(build)) ? 1 : 0).ToList();
-
-    /// Whether a room of this core takes the shared build over the host's own.
-    public static bool Exact(string core) => ExactRooms.Contains(core) && ForShared(core) != null;
-
     /// The options that make `core` play as its shared build, or null when it has no other mode.
     public static IReadOnlyDictionary<string, string>? SharedMode(string core) => SharedModes.TryGetValue(core, out var mode) ? mode : null;
 
