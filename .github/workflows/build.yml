@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [mesen, mesens, mgba, clownmdemu, pcsx_rearmed, melonds, mupen64plus_next, flycast, gearsystem, mednafen_pce_fast, stella, handy,
+        core: [mesen, mesens, mgba, clownmdemu, pcsx_rearmed, melonds, mupen64plus_next, mupen64plus_next_online, flycast, gearsystem, mednafen_pce_fast, stella, handy,
                mednafen_vb, mednafen_ngp, mednafen_wswan, virtualjaguar, mednafen_saturn]
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +32,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/cores/${{ matrix.core }}
-          key: core-${{ matrix.core }}-${{ hashFiles('cores/build-core.sh', format('cores/patches/{0}-*.patch', matrix.core)) }}
+          key: core-${{ matrix.core }}-${{ hashFiles('cores/build-core.sh', format('cores/patches/{0}-*.patch', matrix.core == 'mupen64plus_next_online' && 'mupen64plus_next' || matrix.core)) }}
 
       - name: Set up MSYS2 (MinGW-w64 GCC)
         if: steps.cache.outputs.cache-hit != 'true'
@@ -1105,7 +1105,8 @@ jobs:
           foreach ($pair in @(@('fceumm_libretro', 'selftest.nes'), @('nestopia_libretro', 'selftest.nes'), @('bsnes_libretro', 'selftest.sfc'),
               @('gambatte_libretro', 'selftest.gb'), @('sameboy_libretro', 'selftest.gb'), @('gpsp_libretro', 'selftest.gba'),
               @('geargrafx_libretro', 'selftest.pce'), @('desmume_libretro', 'selftest.nds'), @('swanstation_libretro', 'selftest.exe'),
-              @('pokedaisy_gbc_libretro', 'selftest.gb'), @('pokedaisy_gbc_libretro', 'selftest.gba'))) {
+              @('pokedaisy_gbc_libretro', 'selftest.gb'), @('pokedaisy_gbc_libretro', 'selftest.gba'),
+              @('mupen64plus_next_online_libretro', 'selftest.z64'))) {
             if (-not (Test-Path "test-app/cores/$($pair[0]).dll")) { "::warning::$($pair[0]).dll is missing"; continue }
             $report = "selftest-$($pair[0])-$([IO.Path]::GetExtension($pair[1]).TrimStart('.')).txt"
             $p = Start-Process -FilePath (Resolve-Path test-app/KestrelLab.exe) -WorkingDirectory $PWD -ArgumentList '--selftest', "test-app/cores/$($pair[0]).dll", "test-roms/$($pair[1])", $report, "frame-alt-$($pair[0]).bmp" -PassThru
