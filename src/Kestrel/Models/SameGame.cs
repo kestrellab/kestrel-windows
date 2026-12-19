@@ -146,20 +146,29 @@ public static class SameGame
     public static Dictionary<Guid, Game> Copies(Library library, IReadOnlyList<Game> adding, Func<string, bool>? exists = null)
     {
         var copies = new Dictionary<Guid, Game>();
+        foreach (var game in adding)
+            if (library.Find(game) is { } here) copies[game.Id] = here;
+        LaterDiscs();
+        // Then the games being added among themselves, a disc's sheet first: of two files of one game, it is the one to
+        // keep. After the library, so a copy's second disc isn't taken for the one a set here is missing.
         var batch = new Library(Array.Empty<Game>(), exists);
-        // A disc's sheet first: of two files of one game in one add, it is the one to keep.
-        foreach (var game in adding.OrderBy(g => Path.GetExtension(g.Path).ToLowerInvariant() is ".cue" or ".gdi" or ".m3u" ? 0 : 1))
+        foreach (var game in adding.Where(g => !copies.ContainsKey(g.Id)).OrderBy(g => Path.GetExtension(g.Path).ToLowerInvariant() is ".cue" or ".gdi" or ".m3u" ? 0 : 1).ToList())
         {
-            if ((library.Find(game) ?? batch.Find(game)) is { } here) copies[game.Id] = here;
+            if (batch.Find(game) is { } here) copies[game.Id] = here;
             else batch.Add(game);
         }
+        LaterDiscs();
+        return copies;
+
         // The later discs of a set whose first disc is a copy go with it; alone they would be games that can't start.
         // Not when they belong to the very set that is here, which may be waiting for them.
-        var sets = adding.Where(g => copies.ContainsKey(g.Id) && DiscSets.SetKey(g) is { } key && key != DiscSets.SetKey(copies[g.Id]))
-            .GroupBy(g => DiscSets.SetKey(g)!).ToDictionary(s => s.Key, s => copies[s.First().Id]);
-        foreach (var game in adding)
-            if (!copies.ContainsKey(game.Id) && DiscSets.Number(game.Path) > 1 && DiscSets.SetKey(game) is { } set && sets.TryGetValue(set, out var first)) copies[game.Id] = first;
-        return copies;
+        void LaterDiscs()
+        {
+            var sets = adding.Where(g => DiscSets.Number(g.Path) == 1 && copies.ContainsKey(g.Id) && DiscSets.SetKey(g) is { } key && key != DiscSets.SetKey(copies[g.Id]))
+                .GroupBy(g => DiscSets.SetKey(g)!).ToDictionary(s => s.Key, s => copies[s.First().Id]);
+            foreach (var game in adding)
+                if (!copies.ContainsKey(game.Id) && DiscSets.Number(game.Path) > 1 && DiscSets.SetKey(game) is { } set && sets.TryGetValue(set, out var first)) copies[game.Id] = first;
+        }
     }
 
     /// `KestrelLab.exe --same-game-check <report.txt>` (the package check): the Android app's SameGameTest cases.
