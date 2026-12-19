@@ -137,7 +137,7 @@ public sealed class MainWindow : Window
                 {
                     if (step == "join") { var joining = Model.JoinOnlineAsync(argument); }
                     else if (step == "search") (_sheet as SettingsView)?.FocusSearch(argument);
-                    else if (step == "add") await Model.ImportAsync(argument.Split('|'));
+                    else if (step == "add") { var adding = Model.ImportAsync(argument.Split('|')); } // not awaited: its list waits for an answer
                     // Update now, as the button does, without the question.
                     else if (step == "update" && await Models.UpdateCheck.CheckAsync() is { } release) await Model.InstallUpdateAsync(release);
                 });

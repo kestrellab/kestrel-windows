@@ -395,13 +395,31 @@ public sealed partial class SettingsView
         return $"{string.Join(", ", parts)} · {Game.FormatBytes(bytes)} · from {Counted(systems.Distinct().Count(), "console", "consoles")}";
     }
 
-    private void AddCloudMarked()
+    private async void AddCloudMarked()
     {
         if (_app.Syncing) { _app.Window.ShowToast("A sync is running. Try again when it finishes."); return; }
         if (CloudLibrary() is not { } library) return;
         var games = library.Games.Where(g => _app.CloudPickedGames.Contains(g.Key)).ToList();
         var files = _cloudFiles.Where(f => _app.CloudPickedFiles.Contains(f.Group)).ToList();
         if (games.Count + files.Count == 0) { _app.Window.ShowToast("Mark the games or system files to add first."); return; }
+        // Other copies of games already here (SameGame): the player says whether they come too.
+        var here = new SameGame.Library(_app.Library.Games.ToList());
+        var copies = games.Where(g => AppModel.CopyHere(g.Value, here) != null).ToList();
+        if (copies.Count > 0)
+        {
+            var one = copies.Count == 1;
+            var answer = await PadList.ChooseAsync(_app.Window, one ? $"You already have {copies[0].Value.Title}" : $"You already have {copies.Count} of these games",
+                new[] { one ? "Leave it out" : "Leave them out", one ? "Add it anyway" : "Add them anyway" }, -1,
+                one ? "It's the same game as one in your library, perhaps from another region or version."
+                    : string.Join(", ", copies.Take(4).Select(c => c.Value.Title)) + (copies.Count > 4 ? "…" : ""));
+            if (answer < 0 || _app.Syncing) return;
+            if (answer == 0)
+            {
+                foreach (var copy in copies) { games.Remove(copy); _app.CloudPickedGames.Remove(copy.Key); }
+                Build();
+                if (games.Count + files.Count == 0) return;
+            }
+        }
         // What's in the folder comes now; the rest is asked for.
         var askGames = games.Where(g => _cloudOffered.ContainsKey(g.Key)).Select(g => g.Key).ToList();
         var askFiles = files.Where(f => f.Device != null).ToList();

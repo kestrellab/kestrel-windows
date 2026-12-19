@@ -274,8 +274,19 @@ public sealed partial class AppModel
         var room = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(AppPaths.Root))!).AvailableFreeSpace - (2L << 30);
         var games = new List<Sync.SyncedGame>();
         var noRoom = new List<string>();
+        var copies = new List<string>();
+        var library = new SameGame.Library(ready.Games.Count > 0 ? Library.Games.ToList() : new());
         foreach (var game in ready.Games.Where(g => !_cloudTried.Contains(g.Key)))
         {
+            // Sent by another device, not asked for here, and a copy of a game this PC has (SameGame): it counts as
+            // answered, and stays in the cloud library to add by hand.
+            if (!Settings.SyncWantGames.Contains(game.Key) && CopyHere(game, library) != null)
+            {
+                _cloudTried.Add(game.Key);
+                if (!Settings.SyncAdded.Contains(game.Key)) { Settings.SyncAdded.Add(game.Key); Settings.Save(); }
+                copies.Add(game.Title);
+                continue;
+            }
             var size = game.Files.Values.Sum(f => f.Size);
             _cloudTried.Add(game.Key);
             if (size > room) { noRoom.Add(game.Title); continue; }
@@ -283,6 +294,8 @@ public sealed partial class AppModel
             games.Add(game);
         }
         foreach (var file in files) _cloudTried.Add("file:" + file);
+        if (copies.Count > 0)
+            Window.ShowToast($"Not added: {(copies.Count == 1 ? "you already have " + copies[0] : $"you already have {copies.Count} of the games sent")}. Add {(copies.Count == 1 ? "it" : "them")} anyway in Settings › Cloud Sync.");
         if (noRoom.Count > 0)
             Window.ShowToast($"Not enough space for {(noRoom.Count == 1 ? noRoom[0] : noRoom.Count + " games")} your other device sent. Add them later in Settings › Cloud Sync.");
         if (games.Count + files.Count > 0) _ = AddFromCloud(games, files);
@@ -290,6 +303,10 @@ public sealed partial class AppModel
             // More of this PC's games to read before the other devices can see them all.
             Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromMinutes(3));
     }
+
+    /// The game here that a cloud game is another copy of (SameGame), or null.
+    public static Game? CopyHere(Sync.SyncedGame game, SameGame.Library library) => GameSystems.FromRawValue(game.System) is GameSystem system
+        ? library.Find(new Game { Title = game.Title, System = system, Path = game.Launch.Replace('/', Path.DirectorySeparatorChar) }) : null;
 
     /// Asks the other devices for games and system files they have and haven't uploaded. They come once one of them syncs.
     public bool AskFor(IReadOnlyCollection<string> games, IReadOnlyDictionary<string, string> files)
@@ -358,7 +375,11 @@ public sealed partial class AppModel
                 {
                     var path = await Task.Run(() => NewEngine(folder, writer)
                         .DownloadGame(game, text => Avalonia.Threading.Dispatcher.UIThread.Post(() => { SyncStatus = text + count; SyncChanged?.Invoke(); })));
+                    var library = new SameGame.Library(Library.Games.ToList());
+                    var before = Library.Games.Select(g => g.Id).ToHashSet();
                     var (added, _) = Library.AddFiles(new[] { path });
+                    // A copy that got this far was asked for anyway.
+                    foreach (var fresh in Library.Games.Where(g => !before.Contains(g.Id))) fresh.KeepApart = library.Find(fresh) != null;
                     Library.NotifyChanged();
                     _ = Library.HashMissingAsync();
                     done++;
@@ -395,7 +416,9 @@ public sealed partial class AppModel
         Window = window;
         GamePreferences.DefaultAspect = () => Settings.DefaultAspect;
         ApplyMotionSettings();
-        ArcadeSets.Library = () => Library.Games.ToList().Where(game => game.System.IsRomSet()).Select(game => game.Path).ToList();
+        // Sets left out of the library count too: a game may need its parent's files.
+        ArcadeSets.Library = () => Library.Games.ToList().Where(game => game.System.IsRomSet()).Select(game => game.Path)
+            .Concat(Settings.LeftOutGames.ToList().Where(path => Path.GetExtension(path).ToLowerInvariant() is ".zip" or ".7z")).ToList();
         Manuals.Library = () => Library.Games.ToList();
         Audio = new MenuAudio(() => Settings.SoundLevel, () => Settings.MusicLevel);
         Audio.SetTrack(Settings.MenuTrack);
@@ -921,7 +944,7 @@ public sealed partial class AppModel
             });
         }, cancel.Token));
         var paths = new HashSet<string>(Library.Games.Select(game => game.Path), StringComparer.OrdinalIgnoreCase);
-        var added = found.Where(game => paths.Add(game.Path)).ToList();
+        var (added, leftOut) = await WithoutCopiesAsync(found.Where(game => paths.Add(game.Path)).ToList());
         Library.Games.AddRange(added);
         Library.NotifyChanged();
         var stopped = cancel.IsCancellationRequested;
@@ -929,7 +952,7 @@ public sealed partial class AppModel
         ScanningDrive = null;
         ScanChanged?.Invoke();
         var drive = root.TrimEnd('\\');
-        Window.ShowToast(added.Count == 0 ? $"No new games on {drive}" : $"Added {added.Count} game{(added.Count == 1 ? "" : "s")} from {drive}{(stopped ? " (stopped early)" : "")}");
+        Window.ShowToast((added.Count == 0 ? $"No new games on {drive}" : $"Added {added.Count} game{(added.Count == 1 ? "" : "s")} from {drive}{(stopped ? " (stopped early)" : "")}") + (leftOut == null ? "" : "; " + leftOut));
         _ = Library.HashMissingAsync();
         FetchCovers();
         FindNewManuals();
@@ -1134,9 +1157,11 @@ public sealed partial class AppModel
             Window.ShowToast(folders.Count == 1 ? "Looking in your game folder…" : $"Looking in your {folders.Count} game folders…");
         }
         var known = KnownForScans();
-        var added = Library.Add(await Task.Run(() => folders.SelectMany(folder => Library.FindNew(folder, known)).ToList()));
+        var (fresh, leftOut) = await WithoutCopiesAsync(await Task.Run(() => folders.SelectMany(folder => Library.FindNew(folder, known)).ToList()));
+        var added = Library.Add(fresh);
         if (added > 0) Library.NotifyChanged();
-        if (report) Window.ShowToast(added == 0 ? "No new games in your folders" : added == 1 ? "Added 1 new game" : $"Added {added} new games");
+        if (report) Window.ShowToast((added == 0 ? "No new games in your folders" : added == 1 ? "Added 1 new game" : $"Added {added} new games") + (leftOut == null ? "" : "; " + leftOut));
+        else if (leftOut != null) Window.ShowToast(char.ToUpperInvariant(leftOut[0]) + leftOut[1..]);
         _ = Library.HashMissingAsync();
         FetchCovers();
         FindNewManuals();

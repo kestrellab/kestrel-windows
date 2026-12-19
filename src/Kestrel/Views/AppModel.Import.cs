@@ -148,7 +148,9 @@ public sealed partial class AppModel
 
     /// Shows the games an add found (the iPhone's AddGamesView) and takes out those the player leaves out, who then stay
     /// out of folder scans. Returns how many were left out.
-    private async Task<int> ReviewNewGamesAsync(IReadOnlyCollection<Guid> before, int already)
+    /// Copies of games already here (SameGame) start unticked. `onlyCopies`: the player chose the files already, so only
+    /// the copies among them are asked about.
+    private async Task<int> ReviewNewGamesAsync(IReadOnlyCollection<Guid> before, int already, bool onlyCopies = false)
     {
         HookDatabaseNames();
         var fresh = Library.Games.Where(game => !before.Contains(game.Id)).ToList();
@@ -156,8 +158,17 @@ public sealed partial class AppModel
         if (fresh.Count == 0) return 0;
         // Games added again after being left out once are wanted now.
         if (Settings.LeftOutGames.RemoveAll(path => fresh.Any(game => string.Equals(game.Path, path, StringComparison.OrdinalIgnoreCase))) > 0) Settings.Save();
-        if (fresh.Count > LongestReview) return 0;
-        var leftOut = await AddGamesReview.ShowAsync(this, fresh, already);
+        var here = Library.Games.Where(game => before.Contains(game.Id)).ToList();
+        var (library, copies) = await Task.Run(() =>
+        {
+            var index = new SameGame.Library(here);
+            return (index, SameGame.Copies(index, fresh));
+        });
+        if (onlyCopies) fresh = fresh.Where(game => copies.ContainsKey(game.Id)).ToList();
+        if (fresh.Count == 0) return 0;
+        // A list too long to show: the copies are left out, the rest go in.
+        var leftOut = fresh.Count > LongestReview ? fresh.Where(game => copies.ContainsKey(game.Id)).ToList()
+            : await AddGamesReview.ShowAsync(this, fresh, already, library, copies);
         foreach (var game in leftOut)
         {
             Library.Games.Remove(game);
@@ -168,6 +179,35 @@ public sealed partial class AppModel
         }
         if (leftOut.Count > 0) Settings.Save();
         return leftOut.Count;
+    }
+
+    /// Games the player chose one by one elsewhere (Google Drive): asks about the copies among them, but not those they
+    /// were already told about and still wanted (`anyway`, by path). Returns how many were left out.
+    public Task<int> AskAboutCopiesAsync(IReadOnlyCollection<Guid> before, IReadOnlyCollection<string> anyway)
+    {
+        var told = new HashSet<Guid>(before);
+        foreach (var game in Library.Games.Where(game => !before.Contains(game.Id) && anyway.Contains(game.Path, StringComparer.OrdinalIgnoreCase)))
+        {
+            game.KeepApart = true;
+            told.Add(game.Id);
+        }
+        return ReviewNewGamesAsync(told, 0, onlyCopies: true);
+    }
+
+    /// Games a folder or drive scan found, without the copies of games already here (SameGame). Those stay out of later
+    /// scans too; their files are left alone.
+    private async Task<(List<Game> Fresh, string? LeftOut)> WithoutCopiesAsync(List<Game> found)
+    {
+        if (found.Count == 0) return (found, null);
+        var here = Library.Games.ToList();
+        var copies = await Task.Run(() => SameGame.Copies(new SameGame.Library(here), found));
+        if (copies.Count == 0) return (found, null);
+        var left = found.Where(game => copies.ContainsKey(game.Id)).ToList();
+        foreach (var game in left) Log.Write($"library: left out {game.Path}, a copy of {copies[game.Id].Path}");
+        Settings.LeftOutGames.AddRange(left.Select(game => game.Path).Except(Settings.LeftOutGames, StringComparer.OrdinalIgnoreCase).ToList());
+        Settings.Save();
+        return (found.Except(left).ToList(), (left.Count == 1 ? $"left out a copy of {copies[left[0].Id].DisplayTitle}" : $"left out {left.Count} copies of games you have")
+            + $" (use Add files to add {(left.Count == 1 ? "it" : "them")} anyway)");
     }
 
     // MARK: Manuals

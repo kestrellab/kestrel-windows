@@ -173,6 +173,9 @@ public sealed class AddGamesReview
         public required Button System;
         public bool Guessed;
         public string Original = "";
+        /// The game this one is a copy of (SameGame), if any, and whether the player has set the tick themselves.
+        public Game? CopyOf;
+        public bool Chosen;
     }
 
     private readonly AppModel _app;
@@ -181,19 +184,24 @@ public sealed class AddGamesReview
     private readonly Button _add = new() { IsDefault = true, MinWidth = 140 };
     private readonly CancellationTokenSource _closing = new();
     private bool _confirmed;
+    private readonly SameGame.Library _library;
+    private readonly IReadOnlyDictionary<Guid, Game> _copies;
+    private readonly TextBlock _copiesNote = KTheme.Body("", 13, opacity: 0.8).With(t => t.TextWrapping = TextWrapping.Wrap);
+    /// The ticks are being set here, not by the player.
+    private bool _setting;
 
     /// Covers looked up while the list is open, for the first rows; the rest come after, as every new game's do.
     private const int CoversWhileOpen = 60;
     /// Cartridges up to this size are checked against No-Intro while the list is open (a read of the whole file).
     private const long CheckedWhileOpen = 64L << 20;
 
-    private AddGamesReview(AppModel app) => _app = app;
+    private AddGamesReview(AppModel app, SameGame.Library library, IReadOnlyDictionary<Guid, Game> copies) => (_app, _library, _copies) = (app, library, copies);
 
     /// Shows the games and returns those the player left out (every one of them when the list is cancelled). Titles and
     /// systems changed in the list are already on the games.
-    public static async Task<List<Game>> ShowAsync(AppModel app, IReadOnlyList<Game> games, int already)
+    public static async Task<List<Game>> ShowAsync(AppModel app, IReadOnlyList<Game> games, int already, SameGame.Library library, IReadOnlyDictionary<Guid, Game> copies)
     {
-        var review = new AddGamesReview(app);
+        var review = new AddGamesReview(app, library, copies);
         return await review.RunAsync(games, already);
     }
 
@@ -202,6 +210,7 @@ public sealed class AddGamesReview
         var form = new StackPanel { Spacing = 10, Margin = new Thickness(22), Width = 720 };
         form.Children.Add(KTheme.Display("Add games", 19, FontWeight.SemiBold));
         form.Children.Add(KTheme.Body(already > 0 ? $"{games.Count} found · {already} already in library" : games.Count == 1 ? "1 found" : $"{games.Count} found", 13, opacity: 0.65));
+        form.Children.Add(_copiesNote);
         var list = new StackPanel { Spacing = 6 };
         foreach (var game in games) list.Children.Add(Build(game));
         form.Children.Add(new ScrollViewer { Content = list, MaxHeight = 520, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
@@ -210,7 +219,7 @@ public sealed class AddGamesReview
         _add.Click += (_, _) => { if (_rows.Any(r => r.Include.IsChecked == true)) { _confirmed = true; _dialog.Close(); } };
         form.Children.Add(Dialogs.Buttons(cancel, _add));
         UpdateCount();
-        Dialogs.Wire(_dialog, form, _app.Window, "review", () => _add);
+        Dialogs.Wire(_dialog, form, _app.Window, "review", () => _add.IsEnabled ? _add : cancel);
         _dialog.Opened += (_, _) => { _ = CheckFilesAsync(); _ = FetchCoversAsync(); };
         _dialog.Closed += (_, _) => _closing.Cancel();
         await _dialog.ShowDialog(_app.Window);
@@ -221,6 +230,8 @@ public sealed class AddGamesReview
             var typed = (row.Title.Text ?? "").Trim();
             if (typed.Length > 0 && typed != row.Original && typed != row.Game.Title) row.Game.CustomTitle = typed[..Math.Min(typed.Length, 120)];
         }
+        // A copy added anyway stays a game of its own.
+        foreach (var row in _rows.Where(r => r.CopyOf != null && r.Include.IsChecked == true)) row.Game.KeepApart = true;
         return _rows.Where(r => r.Include.IsChecked != true).Select(r => r.Game).ToList();
     }
 
@@ -229,6 +240,9 @@ public sealed class AddGamesReview
         var count = _rows.Count(r => r.Include.IsChecked == true);
         _add.Content = count == 0 ? "Nothing selected" : count == 1 ? "Add 1 game" : $"Add {count} games";
         _add.IsEnabled = count > 0;
+        var copies = _rows.Count(r => r.CopyOf != null);
+        _copiesNote.IsVisible = copies > 0;
+        _copiesNote.Text = copies == 1 ? "1 is a game you already have, so it isn't ticked. Tick it to add it anyway." : $"{copies} are games you already have, so they aren't ticked. Tick one to add it anyway.";
     }
 
     private Control Build(Game game)
@@ -244,9 +258,11 @@ public sealed class AddGamesReview
         // A file whose console isn't certain from its contents: the console its type is most often for.
         try { row.Guessed = File.Exists(game.Path) && RomIdentifier.Classify(game.Path, strict: true) != game.System; }
         catch (Exception) { row.Guessed = false; }
+        row.CopyOf = _copies.GetValueOrDefault(game.Id);
+        include.IsChecked = row.CopyOf == null;
         _rows.Add(row);
         system.Click += (_, _) => _ = ChooseSystemAsync(row);
-        include.PropertyChanged += (_, e) => { if (e.Property == ToggleButton.IsCheckedProperty) UpdateCount(); };
+        include.PropertyChanged += (_, e) => { if (e.Property != ToggleButton.IsCheckedProperty) return; if (!_setting) row.Chosen = true; UpdateCount(); };
         ShowSystem(row);
         ShowMarks(row);
 
@@ -270,11 +286,30 @@ public sealed class AddGamesReview
     private static void ShowMarks(Row row)
     {
         var parts = new List<string>();
+        if (row.CopyOf is { } here) parts.Add($"⚠ You already have this game: {here.DisplayTitle} ({Path.GetFileName(here.Path)})");
         if (GameVerification.For(row.Game) is { Status: VerifyStatus.verified, DatabaseName: not null }) parts.Add("✓ Identified from the file's contents");
         else if (row.Guessed) parts.Add("⚠ Check the console: Kestrel Lab guessed it. Click the system to change it.");
         row.Marks.Text = string.Join("  ", parts);
         row.Marks.IsVisible = parts.Count > 0;
         row.Marks.Foreground = parts.Count > 0 && parts[0].StartsWith('⚠') ? new SolidColorBrush(Color.FromRgb(0xFF, 0xB3, 0x40)) : new SolidColorBrush(Colors.White);
+    }
+
+    /// Looks for copies again: a game has turned out to have another name or console. A tick the player set stays.
+    private async Task FindCopiesAsync()
+    {
+        var games = _rows.Select(r => r.Game).ToList();
+        var copies = await Task.Run(() => SameGame.Copies(_library, games));
+        _setting = true;
+        foreach (var row in _rows)
+        {
+            var here = copies.GetValueOrDefault(row.Game.Id);
+            if (here == row.CopyOf) continue;
+            row.CopyOf = here;
+            if (!row.Chosen) row.Include.IsChecked = here == null;
+            ShowMarks(row);
+        }
+        _setting = false;
+        UpdateCount();
     }
 
     private async Task ChooseSystemAsync(Row row)
@@ -292,6 +327,7 @@ public sealed class AddGamesReview
         }
         ShowSystem(row);
         ShowMarks(row);
+        await FindCopiesAsync();
     }
 
     /// Checks the cartridges in the list against No-Intro, one at a time, while it is open: a match gives the
@@ -314,6 +350,7 @@ public sealed class AddGamesReview
                 }
                 row.Guessed = false;
                 ShowMarks(row);
+                await FindCopiesAsync();
             }
             catch (OperationCanceledException) { return; }
             catch (Exception error) { Log.Write($"review: {Path.GetFileName(game.Path)}: {error.Message}"); }

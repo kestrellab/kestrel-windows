@@ -125,6 +125,8 @@ public static class Program
             // zRIFs and licence files, and pairs packages with licences, without running Vita3K (the package check).
             return Kestrel.Emulation.VitaPackages.SelfCheck(args[1]);
         }
+        // `KestrelLab.exe --same-game-check <report.txt>`: made-up names told apart as the Android app does (SameGame).
+        if (args.Length > 1 && args[0] == "--same-game-check") return Kestrel.Models.SameGame.SelfCheck(args[1]);
         if (args.Length > 1 && args[0] == "--verify-check")
         {
             // `KestrelLab.exe --verify-check <report.txt>`: made-up No-Intro and Redump lists and made-up games, matched

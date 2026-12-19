@@ -15,8 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Arcade, N64, Saturn and GameCube online with Android",
-            "Play arcade, Nintendo 64, Saturn and GameCube games online with a friend on the Android app. Arcade and GameCube games start fresh on both devices with the host's saves and settings."),
+        (Icons.Document, "No more adding the same game twice",
+            "Kestrel Lab now checks a new game's name as well as its file. A copy of a game you already have, even from another region or version, starts unticked in the Add games list. Tick it to add it anyway. Games already in your library stay as they are."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
