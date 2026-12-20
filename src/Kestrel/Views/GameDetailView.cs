@@ -1,3 +1,4 @@
+using Avalonia.VisualTree;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
@@ -98,7 +99,8 @@ public sealed partial class GameDetailView : IPage
         }
         var left = UI.VStack(12, cover, secondary);
         left.Width = Math.Max(coverWidth, 280);
-        left.VerticalAlignment = VerticalAlignment.Center;
+        // At the top: the buttons beside it can be several screens long.
+        left.VerticalAlignment = VerticalAlignment.Top;
 
         // MARK: Right: title, details, Play, buttons.
         var pill = KTheme.Capsule(UI.HStack(4,
@@ -371,7 +373,7 @@ public sealed partial class GameDetailView : IPage
         right.Margin = new Thickness(24, 0, 0, 0);
         columns.Children.Add(left);
         columns.Children.Add(right);
-        var scroll = new ScrollViewer { Content = columns, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var scroll = _scroll = new ScrollViewer { Content = columns, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         background.Children.Add(scroll);
 
         // A close button, top left (the landscape sheet has one on iOS).
@@ -432,8 +434,12 @@ public sealed partial class GameDetailView : IPage
     private void Rebuild()
     {
         var focus = _focus;
+        var at = _scroll?.Offset ?? default;
         Build();
         SetFocus(focus);
+        // The page stays where it was scrolled to, once the new one has its size.
+        var scroll = _scroll;
+        if (at.Y > 0) Dispatcher.UIThread.Post(() => { if (scroll != null) scroll.Offset = at; }, DispatcherPriority.Loaded);
     }
 
     private FocusRing Focusable(Control content, Action action, double radius, double scale)
@@ -853,6 +859,26 @@ public sealed partial class GameDetailView : IPage
         for (var i = 0; i < _focusables.Count; i++) _focusables[i].ring.Focused = i == _focus && _app.Pad.IsConnected;
     }
 
+    private ScrollViewer? _scroll;
+
+    /// Scrolls the page so a controller's button is in sight, with some of what is round it. Back to the very top, where
+    /// the title is, when the button shows from there.
+    private void ShowFocused()
+    {
+        if (_scroll is not { Content: Control page } scroll) return;
+        var ring = _focusables[_focus].ring;
+        var tall = scroll.Viewport.Height;
+        // The close button isn't part of what scrolls.
+        if (!page.IsVisualAncestorOf(ring) || ring.TranslatePoint(default, page) is not Point corner) { scroll.Offset = default; return; }
+        var top = corner.Y + page.Margin.Top;
+        var bottom = top + ring.Bounds.Height;
+        var y = scroll.Offset.Y;
+        if (bottom + 24 <= tall) y = 0;
+        else if (bottom + 64 > y + tall) y = bottom + 64 - tall;
+        else if (top - 64 < y) y = top - 64;
+        scroll.Offset = new Vector(0, Math.Clamp(y, 0, Math.Max(0, scroll.Extent.Height - tall)));
+    }
+
     /// The nearest button that way on the page, as it looks; the same one when there is none.
     private int Toward(PadCommand way)
     {
@@ -880,6 +906,8 @@ public sealed partial class GameDetailView : IPage
             var aside = across
                 ? Math.Max(0, Math.Max(to.Y - from.Bottom, from.Y - to.Bottom))
                 : Math.Max(0, Math.Max(to.X - from.Right, from.X - to.Right));
+            // Not from far down the page to the cover's buttons at its top.
+            if (across && aside > 300) continue;
             var centre = across ? Math.Abs(to.Center.Y - from.Center.Y) : Math.Abs(to.X - from.X);
             var cost = Math.Max(0, ahead) + aside * 4 + centre * 0.1;
             if (cost < least) { least = cost; best = i; }
@@ -900,6 +928,7 @@ public sealed partial class GameDetailView : IPage
             case PadCommand.up or PadCommand.left or PadCommand.down or PadCommand.right:
                 SetFocus(Toward(command));
                 _focusables[_focus].ring.Focused = true;
+                ShowFocused();
                 break;
             case PadCommand.confirm:
                 _focusables[_focus].action();

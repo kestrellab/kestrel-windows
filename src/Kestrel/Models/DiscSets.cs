@@ -27,7 +27,7 @@ public static partial class DiscSets
 
     /// The same for every disc of one game in one edition: its console and file name without the disc, and the folder
     /// type (a .chd isn't put in a set of .cue files). Null for a file that isn't one of several discs.
-    private static string? SetKey(Game game) =>
+    internal static string? SetKey(Game game) =>
         Takes(game.System) && Number(game.Path) != null && !Archives.IsArchive(game.Path)
             ? game.System + "|" + DiscTag().Replace(Path.GetFileNameWithoutExtension(game.Path), "").Trim().ToLowerInvariant() + "|" + Path.GetExtension(game.Path).ToLowerInvariant()
             : null;

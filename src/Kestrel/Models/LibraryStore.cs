@@ -824,8 +824,8 @@ public sealed class LibraryStore
     private void RemoveDuplicates()
     {
         var removed = 0;
-        var groups = Games.Where(g => g.ContentKey != null).GroupBy(g => (g.System, key: g.ContentKey!)).Where(g => g.Count() > 1).ToList()
-            .Concat(Games.Where(g => EditionKey(g) != null).GroupBy(g => (g.System, key: EditionKey(g)!)).Where(g => g.Count() > 1).ToList());
+        var groups = Games.Where(g => !g.KeepApart && g.ContentKey != null).GroupBy(g => (g.System, key: g.ContentKey!)).Where(g => g.Count() > 1).ToList()
+            .Concat(Games.Where(g => !g.KeepApart && EditionKey(g) != null).GroupBy(g => (g.System, key: EditionKey(g)!)).Where(g => g.Count() > 1).ToList());
         foreach (var group in groups)
         {
             if (group.Count(g => Games.Contains(g)) < 2) continue; // already folded by the first kind of match

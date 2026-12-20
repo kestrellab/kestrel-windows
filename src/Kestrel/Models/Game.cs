@@ -30,6 +30,9 @@ public sealed class Game
     /// same edition such as a CHD and a BIN/CUE). Scans skip them so they don't come back as separate games.
     public List<string>? OtherCopies { get; set; }
 
+    /// The player added this copy of a game they already had on purpose (SameGame): it is never folded into the other.
+    public bool KeepApart { get; set; }
+
     /// The other discs of a game on several, in order after `Path` (DiscSets).
     public List<string>? MoreDiscs { get; set; }
 

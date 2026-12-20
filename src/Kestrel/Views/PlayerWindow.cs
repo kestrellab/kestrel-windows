@@ -1291,11 +1291,20 @@ public sealed class PlayerWindow : Window
     /// KESTREL_TEST_OUT), "close". The window opens at 1280x800 instead of full screen.
     private static string? TestScript => TestScripts.Script;
 
-    private void RunTestScript(string script) => TestScripts.Run(this, script, OnKeyDown, OnKeyUp, other: async (step, _) =>
+    private void RunTestScript(string script) => TestScripts.Run(this, script, OnKeyDown, OnKeyUp, other: async (step, argument) =>
     {
         if (step == "host" && _session.Netplay == null) await ToggleOnlineAsync();
         if (step == "lobby" && _session.Netplay is { IsHost: true } room) { var shown = ShowLobbyAsync(room); }
         if (step == "start" && _session.Netplay is { IsHost: true } starting) await StartRoomAsync(starting);
+        // "loadstate": the newest manual save state. "frame name": the game's picture as name.png in KESTREL_TEST_OUT.
+        if (step == "loadstate" && SaveStateStore.Slots(_session.Game.Id).FirstOrDefault() is { } slot && SaveStateStore.Read(slot) is { } state)
+            Log.Write("test: load state " + (await _session.LoadStateAsync(state) ? "ok" : "failed"));
+        if (step == "frame")
+        {
+            if (_gpu != null) await _session.CaptureAsync();
+            if (Thumbnail() is { } png)
+                File.WriteAllBytes(Path.Combine(Environment.GetEnvironmentVariable("KESTREL_TEST_OUT") ?? ".", argument + ".png"), png);
+        }
     });
 
     // MARK: Core options

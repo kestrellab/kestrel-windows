@@ -210,7 +210,18 @@ public sealed class GoogleDriveView : IPage
             _pickedGames.Clear();
             // Ticked from the start: games not in the library yet.
             var have = _app.Library.Games.Select(g => Path.GetFileName(g.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var game in found.Where(f => !have.Contains(f.File.Name))) _pickedGames.Add(game.File.Id);
+            // Nor another copy of a game that's there (SameGame), where the file's name says its console.
+            var games = _app.Library.Games.ToList();
+            _copies = await Task.Run(() =>
+            {
+                var library = new SameGame.Library(games);
+                var copies = new Dictionary<string, string>();
+                foreach (var file in found.Select(f => f.File))
+                    if (file.System is GameSystem system && library.Find(new Game { Title = Game.CleanTitle(file.Name), System = system, Path = file.Name }) is { } here)
+                        copies[file.Id] = here.DisplayTitle;
+                return copies;
+            });
+            foreach (var game in found.Where(f => !have.Contains(f.File.Name) && !_copies.ContainsKey(f.File.Id))) _pickedGames.Add(game.File.Id);
             ShowFound();
         }
         catch (OperationCanceledException) { }
@@ -250,9 +261,12 @@ public sealed class GoogleDriveView : IPage
                 ShowFound();
             };
             var system = game.File.System is { } s ? s.Name() + " · " : "";
-            _body.Children.Add(Line(box, Game.CleanTitle(game.File.Name), $"{system}{Game.FormatBytes(game.TotalSize)} · {game.FolderName}", null));
+            _body.Children.Add(Line(box, Game.CleanTitle(game.File.Name), $"{system}{Game.FormatBytes(game.TotalSize)} · {game.FolderName}{(_copies.TryGetValue(game.File.Id, out var mine) ? $" · you already have {mine}" : "")}", null));
         }
     }
+
+    /// Found games that are copies of one in the library: the Drive file's ID, and the library game's title.
+    private Dictionary<string, string> _copies = new();
 
     private async Task DownloadAsync(List<GoogleDrive.Found> games)
     {
@@ -292,7 +306,11 @@ public sealed class GoogleDriveView : IPage
             }
         }
         finally { _downloading = false; }
+        var before = _app.Library.Games.Select(g => g.Id).ToHashSet();
         var (added, _) = _app.Library.AddFiles(paths);
+        // Copies the list showed as such were ticked on purpose; any found out only now are asked about.
+        var told = games.Where(g => _copies.ContainsKey(g.File.Id)).Select(g => g.File.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        added = Math.Max(0, added - await _app.AskAboutCopiesAsync(before, paths.Where(p => told.Contains(Path.GetFileName(p))).ToList()));
         _app.Library.NotifyChanged();
         _ = _app.Library.HashMissingAsync();
         _app.FetchCovers();

@@ -1197,6 +1197,15 @@ jobs:
           $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--verify-check', "$PWD/verify-check.txt" -Wait -PassThru
           if (Test-Path verify-check.txt) { Get-Content verify-check.txt } else { "no report" }
           if ($p.ExitCode -ne 0) { "::warning::Verified games check failed"; exit 1 }
+      # The same game added twice: made-up names, as the Android app tells them apart.
+      - name: Same game check (report only)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:KESTREL_DATA_FOLDER = "$env:RUNNER_TEMP/same-game-check-data"
+          $p = Start-Process -FilePath (Resolve-Path out/KestrelLab/KestrelLab.exe) -ArgumentList '--same-game-check', "$PWD/same-game-check.txt" -Wait -PassThru
+          if (Test-Path same-game-check.txt) { Get-Content same-game-check.txt } else { "no report" }
+          if ($p.ExitCode -ne 0) { "::warning::Same game check failed"; exit 1 }
       # Save history: made-up saves kept after a session, put back, named and tidied.
       - name: Save history check (report only)
         continue-on-error: true

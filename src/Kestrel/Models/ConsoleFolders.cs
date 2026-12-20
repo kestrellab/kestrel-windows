@@ -70,7 +70,7 @@ public static class ConsoleFolders
     /// An engine game kept as a folder is named after its folder (the iPhone's cleanTitle(fromFolder:)), not after the
     /// file its engine opens (RPG_RT.ldb, Doukutsu.exe, VSWAP.WL6, 000.LFL). Doom 3's base, Quake's id1 and Quake II's baseq2 are skipped
     /// up to the game's own folder. A .scummvm file and Doom's WADs keep their names.
-    private static string? EngineFolder(string path, GameSystem system)
+    internal static string? EngineFolder(string path, GameSystem system)
     {
         var name = Path.GetFileName(path).ToLowerInvariant();
         var folder = Path.GetDirectoryName(path);
