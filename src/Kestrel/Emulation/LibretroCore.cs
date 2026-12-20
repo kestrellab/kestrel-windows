@@ -686,10 +686,15 @@ public sealed unsafe class LibretroCore : IDisposable
     {
         // RetroArch's order: the game is unloaded while its GL context still works (Dolphin's unload stops its CPU
         // and video threads, which need it), then the context goes.
+        // Azahar needs the other order: its context_destroy releases the renderer of a game it still thinks is loaded
+        // (unload_game leaves its game_loaded flag set), so after the unload it freed a renderer that was already gone
+        // and the app crashed on every 3DS exit. Its context goes first, while the game still runs.
+        var contextFirst = _contextDestroy != null && Name == "Azahar" && (_gl != null || (_vk != null && _vkContextReset));
+        if (contextFirst) { try { _contextDestroy!(); } catch { } }
         if (_loaded) _unloadGame();
-        if (_gl != null && _contextDestroy != null) { try { _contextDestroy(); } catch { } }
+        if (_gl != null && _contextDestroy != null && !contextFirst) { try { _contextDestroy(); } catch { } }
         // Vulkan: the core's context_destroy before the device goes (only once its context_reset ran).
-        if (_vk != null && _vkContextReset && _contextDestroy != null) { try { _contextDestroy(); } catch { } }
+        if (_vk != null && _vkContextReset && _contextDestroy != null && !contextFirst) { try { _contextDestroy(); } catch { } }
         _vkContextReset = false;
         if (_initialized) _deinit();
         _loaded = _initialized = false;
