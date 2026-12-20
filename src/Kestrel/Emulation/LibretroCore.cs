@@ -690,7 +690,7 @@ public sealed unsafe class LibretroCore : IDisposable
         // (unload_game leaves its game_loaded flag set), so after the unload it freed a renderer that was already gone
         // and the app crashed on every 3DS exit. Its context goes first, while the game still runs.
         var contextFirst = _contextDestroy != null && Name == "Azahar" && (_gl != null || (_vk != null && _vkContextReset));
-        if (contextFirst) { try { _contextDestroy!(); } catch { } }
+        if (contextFirst) { try { _contextDestroy(); } catch { } }
         if (_loaded) _unloadGame();
         if (_gl != null && _contextDestroy != null && !contextFirst) { try { _contextDestroy(); } catch { } }
         // Vulkan: the core's context_destroy before the device goes (only once its context_reset ran).
