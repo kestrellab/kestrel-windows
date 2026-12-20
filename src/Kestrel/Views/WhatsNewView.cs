@@ -17,6 +17,8 @@ public sealed class WhatsNewView : IPage
     {
         (Icons.Document, "No more adding the same game twice",
             "Kestrel Lab now checks a new game's name as well as its file. A copy of a game you already have, even from another region or version, starts unticked in the Add games list. Tick it to add it anyway. Games already in your library stay as they are."),
+        (Icons.Controller, "The game page follows your controller",
+            "Moving down a game's page with the left stick or d-pad now scrolls to the buttons further down."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
