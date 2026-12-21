@@ -15,10 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Document, "No more adding the same game twice",
-            "Kestrel Lab now checks a new game's name as well as its file. A copy of a game you already have, even from another region or version, starts unticked in the Add games list. Tick it to add it anyway. Games already in your library stay as they are."),
-        (Icons.Controller, "The game page follows your controller",
-            "Moving down a game's page with the left stick or d-pad now scrolls to the buttons further down."),
+        (Icons.Controller, "Smoother 3DS games with automatic saves",
+            "On 3DS, the automatic save no longer stops the game for a moment while you play, which could turn characters black in battle. It waits until you open the pause menu, and your place is still saved when you leave the game."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
