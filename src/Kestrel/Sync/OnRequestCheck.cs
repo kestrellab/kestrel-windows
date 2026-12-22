@@ -82,8 +82,20 @@ internal static class OnRequestCheck
         expect(Mine("catalog.json")?.GetProperty("onRequest") is { } numbers && numbers.GetProperty("wants").GetUInt64() == Generation("wants.json")
             && numbers.GetProperty("offers").GetUInt64() == Generation("offers.json") && numbers.GetProperty("saves").GetUInt64() == Generation("saves.json"), "the catalog names the three files' generations");
         var before = (Generation("catalog.json"), Generation("offers.json"), Generation("wants.json"), Generation("saves.json"));
+        var mark = WifiSyncServer.Mark(root, pc);
         Sync();
+        expect(WifiSyncServer.Mark(root, pc) == mark, "a second sync leaves what /hello calls changed as it was");
+        PhoneList(request: new OnRequest(1, null, null));
+        Sync();
+        expect(WifiSyncServer.Mark(root, pc) == mark, "a phone's new list, and the sync after it, leave it too");
         expect(before == (Generation("catalog.json"), Generation("offers.json"), Generation("wants.json"), Generation("saves.json")), "a second sync writes nothing");
+
+        // A game was closed here: its save is newer.
+        File.WriteAllText(Battery(first.Game), "pc save, played on");
+        Sync();
+        var newer = WifiSyncServer.Mark(root, pc);
+        expect(newer != mark && newer.Length <= 64, "a save written here changes it");
+        before = (Generation("catalog.json"), Generation("offers.json"), Generation("wants.json"), Generation("saves.json"));
 
         // A lost file of this PC's comes back with a higher number.
         var revision = Mine("saves.json")!.Value.GetProperty("saves").GetProperty(first.Key).GetProperty("battery").GetProperty("id").GetString();

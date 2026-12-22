@@ -186,6 +186,8 @@ public sealed partial class AppModel
                 Settings.SyncForget.RemoveAll(engine.Forgot.Contains);
                 Settings.Save();
             }
+            // A pass that stopped later on may have written its lists already.
+            await Task.Run(() => Sync.WifiSyncServer.NoteLists(writer));
             _syncCancel?.Dispose();
             _syncCancel = null;
             Syncing = false;
@@ -461,6 +463,7 @@ public sealed partial class AppModel
         if (Settings.PhoneControllers) Controller.PhonePadServer.Start(Pad);
         if (Settings.WifiSync)
         {
+            Sync.WifiSyncServer.NoteLists(Settings.SyncDeviceId);
             try { Sync.WifiSyncServer.Start(); }
             catch (Exception error) { Models.Log.Write("wifi sync: " + error.Message); }
         }

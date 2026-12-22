@@ -15,8 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Cloud, "Save inside 3DS games after loading a state from another device",
-            "The game's own Save now works after you load a 3DS state made on another device, or one made before you moved the data folder."),
+        (Icons.Cloud, "Your iPhone can sync when you close a game here",
+            "Keep Kestrel Lab open on this PC and on the iPhone, with Wi-Fi sync on. It needs the next iPhone version."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

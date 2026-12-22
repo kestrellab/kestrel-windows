@@ -31,11 +31,16 @@ Blobs aren't signed: the phone checks them against the SHA-256 in their names.
 
 | Request | Does |
 |---|---|
-| `GET /hello` | `{name, format}`, unsigned |
+| `GET /hello` | `{name, format, changed}`, unsigned |
 | `GET /list` | JSON array of every file's path, `/`-separated, hidden files left out |
 | `GET /file?name=` | the file |
 | `PUT /file?name=` | writes the body there (staged, then moved into place) |
 | `DELETE /file?name=` | removes it |
 | `POST /move?name=&to=` | renames; if `to` exists the source is deleted (same hash, same bytes) |
+
+`changed` (at most 64 characters, opaque) is different whenever the PC's own lists in the folder are: a phone that is open
+asks for it every 10 seconds and syncs when it isn't what it was as its last sync began. It is worked out after each
+pass, stays the same over a restart, and leaves the phones' own lists out. `/hello` doesn't keep the PC awake. A reply
+without `changed` is from an older version, which does: don't ask that one again and again.
 
 Names are checked like `SyncedGame.safePath`: no `\`, `:`, empty or dot-leading parts; they must stay inside the folder.
