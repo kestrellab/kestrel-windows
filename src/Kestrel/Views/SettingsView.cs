@@ -1586,12 +1586,6 @@ public sealed partial class SettingsView : IPage
 
         // The console's profiles and the one it uses (iOS MappingListView).
         Control? Tick(bool on) => on ? KTheme.Icon(Icons.Check, 16, new SolidColorBrush(KTheme.V)) : null;
-        Control Titled(string title, string detail)
-        {
-            var text = UI.VStack(2, KTheme.Body(title, 15).With(t => t.TextTrimming = TextTrimming.CharacterEllipsis), KTheme.Body(detail, 12.5, opacity: 0.6));
-            text.Margin = new Thickness(0, 8);
-            return text;
-        }
         void UseProfile(ControlProfiles.Named? profile)
         {
             controls.Use(system, profile);
@@ -1850,7 +1844,9 @@ public sealed partial class SettingsView : IPage
             form.Children.Add(Section(null, null, Labeled("Couldn't read the sync folder", error.Message)));
             return;
         }
-        var devices = library.Catalogs.Select(c => DeviceRow(c)).ToArray();
+        var wifi = string.Equals(Path.GetFullPath(syncRoot), Path.GetFullPath(Sync.WifiSyncServer.Folder), StringComparison.OrdinalIgnoreCase);
+        var known = Sync.SyncDevice.Read(syncRoot, wifi ? Sync.WifiSyncServer.Phones() : null);
+        var devices = library.Catalogs.Select(c => DeviceRow(c, known.GetValueOrDefault(c.Catalog.Writer))).ToArray();
         form.Children.Add(Section("Devices",
             "Every device syncing with this folder. An older copy of a device can show up here if it was set up again; forget it so its games aren't listed twice."
                 + (library.Problems.Count == 0 ? "" : " " + string.Join(" ", library.Problems)),
@@ -1863,10 +1859,10 @@ public sealed partial class SettingsView : IPage
     }
 
     /// A device in the sync folder, with Forget for the others (its list leaves the folder at the next sync).
-    private Control DeviceRow(DeviceCatalog device)
+    private Control DeviceRow(DeviceCatalog device, Sync.SyncDevice? known)
     {
         var id = device.Catalog.Writer;
-        var name = device.FileName.StartsWith("Devices/", StringComparison.Ordinal)
+        var name = known != null && device.FileName.StartsWith("Devices/", StringComparison.Ordinal) ? known.Name : device.FileName.StartsWith("Devices/", StringComparison.Ordinal)
             ? SyncLibrary.DeviceFolderName(device.FileName[..device.FileName.LastIndexOf('/')]) : device.DeviceName ?? "Older device";
         var detail = $"{device.Catalog.Games.Count} games · {device.Catalog.Saves.Sum(s => s.Value.Count)} saves";
         if (id == _app.Settings.SyncDeviceId) return Labeled(name + " (this PC)", detail);
@@ -1882,7 +1878,7 @@ public sealed partial class SettingsView : IPage
                 _app.ForgetDevice(id);
                 Build();
             }
-        }, Icons.Trash);
+        }, content: Titled(name, known?.Dates ?? ""));
     }
 
     private bool _backingUp;
@@ -2004,13 +2000,19 @@ public sealed partial class SettingsView : IPage
                 server.NewCode();
                 Build();
             }, Icons.Key));
-            foreach (var phone in Sync.WifiSyncServer.Phones())
-                rows.Add(Row(phone.Name, Chevron("Remove"), () =>
+            var phones = Sync.WifiSyncServer.Phones();
+            var known = Sync.SyncDevice.Read(Sync.WifiSyncServer.Folder, phones);
+            foreach (var phone in phones)
+            {
+                var device = Guid.TryParse(phone.Id, out var id) ? known.GetValueOrDefault(id) : null;
+                var name = device?.Name ?? phone.Name;
+                rows.Add(Row(name, Chevron("Remove"), () =>
                 {
                     Sync.WifiSyncServer.Forget(phone.Id);
-                    _app.Window.ShowToast($"Removed {phone.Name}");
+                    _app.Window.ShowToast($"Removed {name}");
                     Build();
-                }, Icons.Controller));
+                }, content: Titled(name, device?.Dates ?? "")));
+            }
         }
         form.Children.Add(Section("Wi-Fi sync",
             "Syncs with the iPhone app over your home network, no cloud account needed. Turn it on, press Pair a phone, and type the code on the iPhone in Settings › Cloud Sync › Your PC (Wi-Fi). The folder it serves is " + Sync.WifiSyncServer.Folder + ". Windows may ask to let Kestrel Lab through the firewall on private networks.",
@@ -2179,6 +2181,14 @@ public sealed partial class SettingsView : IPage
             if (at == accessory) break;
         }
         return false;
+    }
+
+    /// A row's content with a smaller second line.
+    private static Control Titled(string title, string detail)
+    {
+        var text = UI.VStack(2, KTheme.Body(title, 15).With(t => t.TextTrimming = TextTrimming.CharacterEllipsis), KTheme.Body(detail, 12.5, opacity: 0.6));
+        text.Margin = new Thickness(0, 8);
+        return text;
     }
 
     private static Control Labeled(string title, string value)

@@ -27,7 +27,24 @@ public sealed class WifiSyncServer : IDisposable
     public static string Folder => Path.Combine(Models.AppPaths.Root, "Wi-Fi Sync", SyncLibrary.FolderName);
     private static string PairingsFile => Path.Combine(Models.AppPaths.Root, "Wi-Fi Sync", "paired-phones.json");
 
-    public sealed record Phone(string Id, string Name, string Key, DateTime Paired);
+    public sealed record Phone(string Id, string Name, string Key, DateTime Paired)
+    {
+        /// When it last read this folder's list, the start of each sync (UTC). Null: not since this was noted.
+        public DateTime? LastSync { get; init; }
+    }
+
+    private static readonly object PhonesLock = new();
+
+    /// Notes that a phone is syncing, at most once a minute.
+    private static void NoteSync(Phone phone)
+    {
+        if (phone.LastSync is DateTime last && DateTime.UtcNow - last < TimeSpan.FromMinutes(1)) return;
+        try
+        {
+            lock (PhonesLock) SavePhones(Phones().Select(p => p.Id == phone.Id ? p with { LastSync = DateTime.UtcNow } : p).ToList());
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Models.Log.Write("wi-fi sync: last sync not noted: " + error.Message); }
+    }
 
     private readonly TcpListener _listener = new(IPAddress.Any, Port);
     private readonly CancellationTokenSource _stop = new();
@@ -57,7 +74,10 @@ public sealed class WifiSyncServer : IDisposable
     private static void SavePhones(List<Phone> phones)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(PairingsFile)!);
-        File.WriteAllText(PairingsFile, JsonSerializer.Serialize(phones));
+        // Written aside, then swapped in: a request reading the file never finds it half written.
+        var aside = PairingsFile + ".new";
+        File.WriteAllText(aside, JsonSerializer.Serialize(phones));
+        File.Move(aside, PairingsFile, overwrite: true);
     }
 
     /// Whether a VPN is connected. Tailscale and the like leave the home network alone, so they aren't counted.
@@ -76,7 +96,10 @@ public sealed class WifiSyncServer : IDisposable
         }
     }
 
-    public static void Forget(string id) => SavePhones(Phones().Where(p => p.Id != id).ToList());
+    public static void Forget(string id)
+    {
+        lock (PhonesLock) SavePhones(Phones().Where(p => p.Id != id).ToList());
+    }
 
     public static WifiSyncServer Start()
     {
@@ -257,6 +280,7 @@ public sealed class WifiSyncServer : IDisposable
             switch (request.Method, request.Path)
             {
                 case ("GET", "/list"):
+                    NoteSync(phone);
                     var names = Directory.Exists(Folder)
                         ? Directory.EnumerateFiles(Folder, "*", SearchOption.AllDirectories)
                             .Select(f => Path.GetRelativePath(Folder, f).Replace('\\', '/'))
@@ -404,9 +428,12 @@ public sealed class WifiSyncServer : IDisposable
             var sealedKey = new byte[32];
             var tag = new byte[16];
             using (var aes = new AesGcm(codeKey, 16)) aes.Encrypt(nonce, key, sealedKey, tag, Encoding.UTF8.GetBytes(phoneId));
-            var phones = Phones().Where(p => p.Id != phoneId).ToList();
-            phones.Add(new Phone(phoneId, name, Convert.ToBase64String(key), DateTime.UtcNow));
-            SavePhones(phones);
+            lock (PhonesLock)
+            {
+                var phones = Phones().Where(p => p.Id != phoneId).ToList();
+                phones.Add(new Phone(phoneId, name, Convert.ToBase64String(key), DateTime.UtcNow));
+                SavePhones(phones);
+            }
             _code = null;
             var reply = JsonSerializer.Serialize(new
             {

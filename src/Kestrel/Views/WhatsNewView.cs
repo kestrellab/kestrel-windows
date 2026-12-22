@@ -15,8 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Controller, "Smoother 3DS games with automatic saves",
-            "On 3DS, the automatic save no longer stops the game for a moment while you play, which could turn characters black in battle. It waits until you open the pause menu, and your place is still saved when you leave the game."),
+        (Icons.Cloud, "Tell your synced phones apart",
+            "Settings › Cloud Sync now shows when each phone and device was added and when it last synced. Devices with the same name get a number, so an old iPhone is easy to spot."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
