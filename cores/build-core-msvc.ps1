@@ -71,7 +71,7 @@ switch ($Core) {
       '-DCITRA_WARNINGS_AS_ERRORS=OFF', '-DCITRA_USE_PRECOMPILED_HEADERS=OFF')
     # A header that uses std::string without including it; newer MSVC headers no longer bring it in.
     $cxxflags = "/FI$root/cores/msvc/std-compat.h"
-    $target = 'azahar_libretro'; $patches = @('azahar-0003-*', 'azahar-0004-*', 'azahar-0006-*', 'azahar-0007-*', 'azahar-0008-*', 'azahar-0009-*', 'azahar-0010-*', 'azahar-0011-*', 'azahar-0015-*'); $license = 'license.txt'
+    $target = 'azahar_libretro'; $patches = @('azahar-0003-*', 'azahar-0004-*', 'azahar-0006-*', 'azahar-0007-*', 'azahar-0008-*', 'azahar-0009-*', 'azahar-0010-*', 'azahar-0011-*', 'azahar-0015-*', 'azahar-0016-*'); $license = 'license.txt'
     # Upstream makes some warnings errors (/we4189...); the libretro build leaves variables unused that the desktop
     # build uses, so they stay warnings here.
     $prepare = { (Get-Content "$src/src/CMakeLists.txt") -replace '/we(\d{4})', '/w1$1' | Set-Content "$src/src/CMakeLists.txt" }

@@ -15,8 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Cloud, "Large save states open on your iPhone",
-            "Save states over 8 MB, such as those of many 3DS games, are now packed in a way the iPhone app can open. States you already made still open on this PC; the next iPhone version will open those too."),
+        (Icons.Cloud, "Save inside 3DS games after loading a state from another device",
+            "The game's own Save now works after you load a 3DS state made on another device, or one made before you moved the data folder."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";
