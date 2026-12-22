@@ -220,7 +220,8 @@ Windows keeps its files under the same names (`%APPDATA%\Kestrel Lab\Saves\<GAME
 
 **Save state contents.** A `state` file is the core's `retro_serialize` output. States larger than 8 MB may be
 stored compressed: a file starting with the 4 bytes `TXL4` is Apple LZ4 (`COMPRESSION_LZ4`, Apple's block framing),
-`TXLZ` is LZFSE. Windows can't read those two yet; NES and Super NES states are always far smaller and stored raw.
+`TXLZ` is LZFSE. Windows reads both and writes `TXL4`. Write LZ4 blocks of at most 64 KB: Apple's decoder refuses
+larger ones. Read any size: Windows builds up to 612 wrote 1 MB blocks.
 States are only portable between the same core at the same revision, which is why the Windows cores are built from
 the iPhone app's pins with its patches.
 

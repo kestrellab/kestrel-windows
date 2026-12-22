@@ -104,14 +104,18 @@ public static class AppleLz4
 
     // MARK: Encoding
 
-    private const int BlockSize = 1 << 20;
+    /// Apple's decoder refuses a block over 64 KB, and its encoder writes 64 KB ones. (Builds up to 612 wrote 1 MB blocks,
+    /// which `Decode` still reads, as it does any size.)
+    private const int BlockSize = 1 << 16;
+    /// Cleared for every block, so it is sized for a 64 KB one.
+    private const int HashBits = 14;
 
     /// The stream for `data`, or null when it doesn't get smaller.
     public static byte[]? Encode(ReadOnlySpan<byte> data)
     {
         using var stream = new MemoryStream(data.Length / 3 + 64);
         var buffer = new byte[BlockSize + BlockSize / 255 + 64];
-        var table = new int[1 << 16];
+        var table = new int[1 << HashBits];
         Span<byte> header = stackalloc byte[12];
         for (var start = 0; start < data.Length; start += BlockSize)
         {
@@ -147,7 +151,7 @@ public static class AppleLz4
         while (ip < limit)
         {
             var sequence = BitConverter.ToUInt32(source.Slice(ip, 4));
-            var hash = (int)((sequence * 2654435761u) >> 16);
+            var hash = (int)((sequence * 2654435761u) >> (32 - HashBits));
             var candidate = table[hash];
             table[hash] = ip;
             if (candidate < 0 || ip - candidate > 65535 || BitConverter.ToUInt32(source.Slice(candidate, 4)) != sequence)
