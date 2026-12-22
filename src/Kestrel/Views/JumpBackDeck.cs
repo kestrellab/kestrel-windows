@@ -36,7 +36,8 @@ public sealed class JumpBackDeck : Canvas
     private readonly Image _heroA = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
     private readonly Image _heroB = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
     private readonly Border _hero, _heroShade;
-    private readonly ContentControl _info = new();
+    // Not clipped to its own box, as controls with a template are: that cut the Play button's glow off square.
+    private readonly ContentControl _info = new() { ClipToBounds = false };
     private readonly TextBlock _upNext = KTheme.Body("UP NEXT ›", 10.5, FontWeight.Heavy, 0.55);
     private int _infoFor = -1;
     private double _k = 1;

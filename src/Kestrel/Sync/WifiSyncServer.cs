@@ -46,6 +46,36 @@ public sealed class WifiSyncServer : IDisposable
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Models.Log.Write("wi-fi sync: last sync not noted: " + error.Message); }
     }
 
+    /// `changed` in /hello: a phone asks for it now and then, and syncs when it isn't what it was. Kept in memory, so a
+    /// question costs nothing.
+    private static volatile string _changed = Mark(null, null);
+
+    /// Works out `changed` again: once at the start and after each pass, never while one is writing.
+    public static void NoteLists(Guid? device)
+    {
+        try { _changed = Mark(Folder, device); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Models.Log.Write("wi-fi sync: this PC's lists: " + error.Message); }
+    }
+
+    /// A hash over the names and contents of the lists this PC itself keeps in a sync folder. The phones' own lists don't
+    /// count, or each phone's sync would set off another.
+    public static string Mark(string? root, Guid? device)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var devices = root == null ? "" : Path.Combine(root, "Devices");
+        if (device is Guid id && Directory.Exists(devices))
+            foreach (var file in Directory.EnumerateDirectories(devices)
+                .Where(d => d.EndsWith($"[{id}]", StringComparison.OrdinalIgnoreCase))
+                .SelectMany(d => Directory.EnumerateFiles(d, "*.json"))
+                .Where(f => !Path.GetFileName(f).StartsWith('.'))
+                .OrderBy(f => f, StringComparer.Ordinal))
+            {
+                hash.AppendData(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetRelativePath(devices, file))));
+                hash.AppendData(SHA256.HashData(File.ReadAllBytes(file)));
+            }
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+    }
+
     private readonly TcpListener _listener = new(IPAddress.Any, Port);
     private readonly CancellationTokenSource _stop = new();
     private IntPtr _bonjour;
@@ -233,14 +263,15 @@ public sealed class WifiSyncServer : IDisposable
 
         async Task HandleLogged()
         {
-        // A long transfer keeps the PC awake: each request resets Windows' sleep timer (the screen may still turn off).
-        SetThreadExecutionState(0x00000001);
-        if (request.Method == "POST" && request.Path == "/pair") { await Pair(request, stream); return; }
         if (request.Method == "GET" && request.Path == "/hello")
         {
-            await Send(200, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { name = Environment.MachineName, format = SyncLibrary.CurrentFormat })), null);
+            await Send(200, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { name = Environment.MachineName, format = SyncLibrary.CurrentFormat, changed = _changed })), null);
             return;
         }
+        // A long transfer keeps the PC awake: each request resets Windows' sleep timer (the screen may still turn off).
+        // Not /hello, which an open phone asks every few seconds.
+        SetThreadExecutionState(0x00000001);
+        if (request.Method == "POST" && request.Path == "/pair") { await Pair(request, stream); return; }
         var phone = Phones().FirstOrDefault(p => request.Headers.TryGetValue("X-Kestrel-Phone", out var id) && id == p.Id);
         if (phone == null) { await Drain(request, stream); await Send(401, Array.Empty<byte>(), null); return; }
         var key = Convert.FromBase64String(phone.Key);

@@ -1990,7 +1990,7 @@ public sealed partial class SettingsView : IPage
             settings.Save();
             try
             {
-                if (settings.WifiSync) Sync.WifiSyncServer.Start(); else Sync.WifiSyncServer.Stop();
+                if (settings.WifiSync) { Sync.WifiSyncServer.NoteLists(settings.SyncDeviceId); Sync.WifiSyncServer.Start(); } else Sync.WifiSyncServer.Stop();
             }
             catch (Exception error)
             {
