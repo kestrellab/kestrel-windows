@@ -482,7 +482,25 @@ public sealed class PlayerWindow : Window
         // A joiner's game is the host's: it isn't kept as this PC's auto-save.
         // Nor while a netplay room plays: saving a state on one PC only can move its game on a frame (mupen64plus_next).
         if (interval <= 0 || _paused || _session.Fault != null || _autoSaving || _session.PlayedAsGuest || _session.Netplay is { Active: true }) return;
-        if (++_playedSeconds < interval) return;
+        if (_playedSeconds < interval) _playedSeconds++;
+        if (_playedSeconds < interval) return;
+        // 3DS: a state stops the game for a moment (Azahar empties its GPU caches to save one), and in battle that stall
+        // could draw the models black. Its timed save waits for the pause menu instead (AutoSaveOnPause).
+        if (_session.Game.System == GameSystem.n3ds) return;
+        await AutoSaveNow();
+    }
+
+    /// The timed save held back while a 3DS game ran, made when the player pauses.
+    private async void AutoSaveOnPause()
+    {
+        var interval = _app.Settings.AutoSaveSeconds;
+        if (interval <= 0 || _playedSeconds < interval || _session.Game.System != GameSystem.n3ds || _session.Fault != null || _autoSaving
+            || _session.PlayedAsGuest || _session.Netplay is { Active: true }) return;
+        await AutoSaveNow();
+    }
+
+    private async Task AutoSaveNow()
+    {
         _playedSeconds = 0;
         _autoSaving = true;
         try
@@ -741,6 +759,7 @@ public sealed class PlayerWindow : Window
         if (_closing) return;
         _paused = true;
         _session.Paused = true;
+        AutoSaveOnPause();
         LibretroCore.Computer.ReleaseAll();
         LightGun.Release();
         _app.Pad.GameHasInput = false;

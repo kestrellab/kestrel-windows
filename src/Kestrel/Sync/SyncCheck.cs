@@ -47,6 +47,8 @@ public static class SyncCheck
                 Directory.CreateDirectory(Path.GetDirectoryName(ListOf(device))!);
                 File.WriteAllBytes(ListOf(device), SyncWire.Catalog(catalog));
             }
+            var twins = SyncDevice.Read(root, Array.Empty<WifiSyncServer.Phone>(), true);
+            Expect(twins.Count == 0, "an empty folder has no devices");
             SyncEngine.Result Sync() => new SyncEngine(work, pc, "PC", CancellationToken.None).Run(new[] { game }, new HashSet<Guid>(), null, _ => { });
             SyncCatalog? Mine()
             {
@@ -60,6 +62,10 @@ public static class SyncCheck
             var newer = new SaveRevision(Guid.NewGuid(), leaves, "Phone", new() { [keeps] = 1, [leaves] = 1 }, DateTime.UtcNow.AddDays(-1), new() { ["sav"] = Save("newer save") });
             Write(keeps, 1, old);
             Write(leaves, 5, newer);
+            twins = SyncDevice.Read(root, new[] { new WifiSyncServer.Phone(leaves.ToString().ToUpperInvariant(), "iPhone", "", DateTime.UtcNow.AddDays(-9)) { LastSync = DateTime.UtcNow.AddDays(1) } }, true);
+            Expect(twins.Count == 2 && twins[leaves].Paired == true && twins[keeps].Paired == false, "a phone that is paired and has a list is one device");
+            Expect(twins[leaves].Name == "Phone (1)" && twins[keeps].Name == "Phone (2)", "two devices with one name are numbered, the first added first");
+            Expect(twins[leaves].Synced > DateTime.UtcNow && twins[keeps].Synced != null, "a device's last sync is the newer of its list and its latest visit");
             Sync();
             Expect(Here() == "newer save", "the newest save is installed");
 

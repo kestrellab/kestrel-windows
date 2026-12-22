@@ -1586,12 +1586,6 @@ public sealed partial class SettingsView : IPage
 
         // The console's profiles and the one it uses (iOS MappingListView).
         Control? Tick(bool on) => on ? KTheme.Icon(Icons.Check, 16, new SolidColorBrush(KTheme.V)) : null;
-        Control Titled(string title, string detail)
-        {
-            var text = UI.VStack(2, KTheme.Body(title, 15).With(t => t.TextTrimming = TextTrimming.CharacterEllipsis), KTheme.Body(detail, 12.5, opacity: 0.6));
-            text.Margin = new Thickness(0, 8);
-            return text;
-        }
         void UseProfile(ControlProfiles.Named? profile)
         {
             controls.Use(system, profile);
@@ -1843,18 +1837,23 @@ public sealed partial class SettingsView : IPage
                 }, Icons.Drive)));
         BuildSyncBothWays(form);
 
-        SyncLibrary library;
+        SyncLibrary? library = null;
         try { library = SyncLibrary.Read(folder); }
-        catch (Exception error)
-        {
-            form.Children.Add(Section(null, null, Labeled("Couldn't read the sync folder", error.Message)));
-            return;
-        }
-        var devices = library.Catalogs.Select(c => DeviceRow(c)).ToArray();
+        catch (Exception error) { form.Children.Add(Section(null, null, Labeled("Couldn't read the sync folder", error.Message))); }
+        // One list: the devices with a list in the folder and the phones paired for Wi-Fi sync, each once.
+        var wifi = string.Equals(Path.GetFullPath(syncRoot), Path.GetFullPath(Sync.WifiSyncServer.Folder), StringComparison.OrdinalIgnoreCase);
+        var catalogs = (library?.Catalogs ?? new()).ToDictionary(c => c.Catalog.Writer);
+        var known = new Dictionary<Guid, Sync.SyncDevice>();
+        try { known = Sync.SyncDevice.Read(library == null ? "" : syncRoot, Sync.WifiSyncServer.Phones(), wifi); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Log.Write("devices: " + error.Message); }
+        var devices = known.Values.Where(d => d.Paired == true || catalogs.ContainsKey(d.Id))
+            .OrderBy(d => d.Id == settings.SyncDeviceId ? 0 : 1).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(d => DeviceRow(d, catalogs.GetValueOrDefault(d.Id))).ToArray();
         form.Children.Add(Section("Devices",
-            "Every device syncing with this folder. An older copy of a device can show up here if it was set up again; forget it so its games aren't listed twice."
-                + (library.Problems.Count == 0 ? "" : " " + string.Join(" ", library.Problems)),
+            "Every device that syncs with this PC. If one shows up twice, the one that last synced longer ago is the old one: remove it so its games aren't listed twice."
+                + (library == null || library.Problems.Count == 0 ? "" : " " + string.Join(" ", library.Problems)),
             devices.Length == 0 ? new[] { Labeled("No devices have synced to this folder yet", "") } : devices));
+        if (library == null) return;
 
         form.Children.Add(Section("Choose what to sync",
             "Pick system files and games console by console. Games are matched by the file's contents, as on iPhone, and downloads go into your data folder.",
@@ -1862,27 +1861,33 @@ public sealed partial class SettingsView : IPage
             Row(CloudToPage, Chevron(settings.SyncSendGames.Count is var n && n > 0 ? n + " marked" : ""), () => GoTo(CloudToPage), Icons.Controller)));
     }
 
-    /// A device in the sync folder, with Forget for the others (its list leaves the folder at the next sync).
-    private Control DeviceRow(DeviceCatalog device)
+    /// A device that syncs with this PC. Remove (not on this PC's own) unpairs a phone and takes its list out of the
+    /// folder at the sync that follows, together.
+    private Control DeviceRow(Sync.SyncDevice device, DeviceCatalog? list)
     {
-        var id = device.Catalog.Writer;
-        var name = device.FileName.StartsWith("Devices/", StringComparison.Ordinal)
-            ? SyncLibrary.DeviceFolderName(device.FileName[..device.FileName.LastIndexOf('/')]) : device.DeviceName ?? "Older device";
-        var detail = $"{device.Catalog.Games.Count} games · {device.Catalog.Saves.Sum(s => s.Value.Count)} saves";
+        var (id, name) = (device.Id, device.Name);
+        var paired = device.Paired == true;
+        var games = list?.Catalog.Games.Count ?? 0;
+        var detail = list == null ? "" : $"{Counted(games, "game", "games")} · {Counted(list.Catalog.Saves.Sum(s => s.Value.Count), "save", "saves")}";
         if (id == _app.Settings.SyncDeviceId) return Labeled(name + " (this PC)", detail);
-        if (_app.Settings.SyncForget.Contains(id)) return Labeled(name, "Goes at the next sync");
-        if (!_app.Settings.SyncBothWays) return Labeled(name, detail);
-        return Row(name, Chevron(detail + " · Forget"), async () =>
+        if (!paired && _app.Settings.SyncForget.Contains(id)) return Labeled(name, "Goes at the next sync");
+        // Only a two-way sync writes to the folder, so without it a list can't be taken out.
+        var takesList = list != null && _app.Settings.SyncBothWays;
+        if (!paired && !takesList) return Labeled(name, detail + "\n" + device.Dates);
+        return Row(name, Chevron(detail.Length == 0 ? "Remove" : detail + " · Remove"), async () =>
         {
             if (_app.Syncing) { _app.Window.ShowToast("Wait for the sync to finish"); return; }
-            if (await TextPrompt.ConfirmAsync(_app.Window, $"Forget {name}?",
-                    $"Its list of {device.Catalog.Games.Count} games leaves the sync folder, so they stop showing under From your other devices. Game files stay, and nothing on this PC changes. If that device syncs again, it comes back.",
-                    "Forget", "Cancel"))
-            {
-                _app.ForgetDevice(id);
-                Build();
-            }
-        }, Icons.Trash);
+            var message = device.Dates + ".\n\n"
+                + (paired ? "It can't sync with this PC over Wi-Fi until you pair it again. " : "")
+                + (takesList ? $"Its list of {Counted(games, "game", "games")} leaves the sync folder. " : list != null ? "Its list of games stays in the sync folder while Sync saves both ways is off. " : "")
+                + "Your game files and the saves on this PC stay."
+                + (paired ? "" : " If it syncs again, it comes back.");
+            if (!await TextPrompt.ConfirmAsync(_app.Window, $"Remove {name}?", message, "Remove", "Cancel")) return;
+            foreach (var phone in Sync.WifiSyncServer.Phones().Where(p => Guid.TryParse(p.Id, out var other) && other == id)) Sync.WifiSyncServer.Forget(phone.Id);
+            if (takesList) _app.ForgetDevice(id);
+            _app.Window.ShowToast($"Removed {name}");
+            Build();
+        }, content: Titled(name, device.Dates));
     }
 
     private bool _backingUp;
@@ -2004,16 +2009,9 @@ public sealed partial class SettingsView : IPage
                 server.NewCode();
                 Build();
             }, Icons.Key));
-            foreach (var phone in Sync.WifiSyncServer.Phones())
-                rows.Add(Row(phone.Name, Chevron("Remove"), () =>
-                {
-                    Sync.WifiSyncServer.Forget(phone.Id);
-                    _app.Window.ShowToast($"Removed {phone.Name}");
-                    Build();
-                }, Icons.Controller));
         }
         form.Children.Add(Section("Wi-Fi sync",
-            "Syncs with the iPhone app over your home network, no cloud account needed. Turn it on, press Pair a phone, and type the code on the iPhone in Settings › Cloud Sync › Your PC (Wi-Fi). The folder it serves is " + Sync.WifiSyncServer.Folder + ". Windows may ask to let Kestrel Lab through the firewall on private networks.",
+            "Syncs with the iPhone app over your home network, no cloud account needed. Turn it on, press Pair a phone, and type the code on the iPhone in Settings › Cloud Sync › Your PC (Wi-Fi). Paired phones are listed under Devices below. The folder it serves is " + Sync.WifiSyncServer.Folder + ". Windows may ask to let Kestrel Lab through the firewall on private networks.",
             rows.ToArray()));
     }
 
@@ -2179,6 +2177,14 @@ public sealed partial class SettingsView : IPage
             if (at == accessory) break;
         }
         return false;
+    }
+
+    /// A row's content with a smaller second line.
+    private static Control Titled(string title, string detail)
+    {
+        var text = UI.VStack(2, KTheme.Body(title, 15).With(t => t.TextTrimming = TextTrimming.CharacterEllipsis), KTheme.Body(detail, 12.5, opacity: 0.6));
+        text.Margin = new Thickness(0, 8);
+        return text;
     }
 
     private static Control Labeled(string title, string value)
