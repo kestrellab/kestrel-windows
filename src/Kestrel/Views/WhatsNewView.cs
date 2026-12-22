@@ -15,8 +15,8 @@ public sealed class WhatsNewView : IPage
     // Only this build's additions: each build replaces the list (the owner's rule).
     private static readonly (string glyph, string title, string detail)[] Items =
     {
-        (Icons.Cloud, "Tell your synced phones apart",
-            "Settings › Cloud Sync now shows when each phone and device was added and when it last synced. Devices with the same name get a number, so an old iPhone is easy to spot."),
+        (Icons.Cloud, "One list for your synced devices",
+            "Settings › Cloud Sync now lists each phone and device once, under Devices. Remove unpairs it and clears its old list in one step. Your game files and the saves on this PC stay."),
     };
 
     private static string Version => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "";

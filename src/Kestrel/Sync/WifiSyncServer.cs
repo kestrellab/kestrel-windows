@@ -56,6 +56,8 @@ public sealed class WifiSyncServer : IDisposable
     public static WifiSyncServer? Running { get; private set; }
     /// Set by the UI to hear when a phone paired or synced ("Sam's iPhone paired", "Sam's iPhone synced").
     public static Action<string>? Notice;
+    /// Set by the UI: a phone (its ID) has just paired.
+    public static Action<Guid>? PhonePaired;
 
     /// What a paired phone said it is doing in its latest request ("Uploading Mario Kart · game 2 of 5 · …"), and when.
     public static string? PhoneProgress { get; private set; }
@@ -443,6 +445,7 @@ public sealed class WifiSyncServer : IDisposable
                 tag = Convert.ToBase64String(tag),
             });
             await Reply(stream, 200, Encoding.UTF8.GetBytes(reply), null);
+            PhonePaired?.Invoke(Guid.Parse(phoneId));
             Notice?.Invoke($"{name} paired");
         }
         catch (Exception error) when (error is JsonException or FormatException or KeyNotFoundException or InvalidOperationException)

@@ -434,6 +434,12 @@ public sealed partial class AppModel
             // The phone has just published its catalog to the served folder: take its saves now.
             if (text.EndsWith(" synced", StringComparison.Ordinal)) SyncNow(quiet: true);
         });
+        // Paired again before the sync that would have dropped its old list: it is wanted now.
+        Sync.WifiSyncServer.PhonePaired = id => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (Settings.SyncForget.Remove(id)) Settings.Save();
+            SyncChanged?.Invoke();
+        });
         Sync.WifiSyncServer.PhoneProgressChanged = () => Avalonia.Threading.Dispatcher.UIThread.Post(() => SyncChanged?.Invoke());
         Avalonia.Threading.DispatcherTimer.RunOnce(() => SyncNow(quiet: true), TimeSpan.FromSeconds(5));
         Avalonia.Threading.DispatcherTimer.RunOnce(() => _ = CheckForUpdatesAsync(quiet: true), TimeSpan.FromSeconds(5));
